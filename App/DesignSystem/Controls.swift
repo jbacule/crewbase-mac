@@ -454,3 +454,84 @@ struct CBStatusDot: View {
         }
     }
 }
+
+// MARK: - Text editor
+
+/// Multi-line text field: the text field look, min height 40, grows with content up to `maxHeight`.
+struct CBTextEditor: View {
+    let placeholder: String
+    @Binding var text: String
+    var minHeight: CGFloat = 40
+    var maxHeight: CGFloat = 220
+    var monospaced = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if text.isEmpty {
+                Text(placeholder)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.faint)
+                    .padding(.top, 8)
+                    .allowsHitTesting(false)
+            }
+            TextEditor(text: $text)
+                .font(.system(size: 13, design: monospaced ? .monospaced : .default))
+                .foregroundStyle(Theme.text)
+                .scrollContentBackground(.hidden)
+                .background(Color.clear)
+                .focused($focused)
+                .focusEffectDisabled()
+                .padding(.vertical, 7)
+                .padding(.horizontal, -5)
+        }
+        .frame(minHeight: minHeight, maxHeight: maxHeight)
+        .fixedSize(horizontal: false, vertical: true)
+        .modifier(CBFieldChrome(focused: focused, height: nil))
+        .accessibilityLabel(placeholder)
+    }
+}
+
+/// A small label above a field, used in narrow panels.
+struct CBFieldLabel<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 12)).foregroundStyle(Theme.muted)
+            content()
+        }
+    }
+}
+
+/// Eight color swatches as a radio group.
+struct CBSwatchPicker: View {
+    @Binding var selection: String
+    var colors: [String]
+    var size: CGFloat = 18
+
+    var body: some View {
+        HStack(spacing: 7) {
+            ForEach(colors, id: \.self) { hex in
+                let on = hex.lowercased() == selection.lowercased()
+                Button {
+                    selection = hex
+                } label: {
+                    Circle()
+                        .fill(Color(hexString: hex))
+                        .frame(width: size, height: size)
+                        .overlay(Circle().strokeBorder(Theme.text, lineWidth: on ? 2 : 0).padding(-3))
+                        .padding(3)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .accessibilityLabel("Color \(hex)")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Color")
+    }
+}

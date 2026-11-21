@@ -19,7 +19,24 @@ struct Composer: View {
                     .foregroundStyle(Theme.error)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack(alignment: .bottom, spacing: 10) {
+            let files = model.pendingAttachments[agent.id] ?? []
+            if !files.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(files, id: \.self) { url in
+                            AttachmentChip(name: url.lastPathComponent) { model.removeAttachment(url, agentId: agent.id) }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(alignment: .bottom, spacing: 6) {
+                Button(action: model.chooseAttachments) {
+                    Image(systemName: "paperclip").font(.system(size: 15))
+                }
+                .buttonStyle(CBIconButtonStyle(size: 32))
+                .help("Attach Files")
+                .accessibilityLabel("Attach Files")
                 ZStack(alignment: .topLeading) {
                     if text.isEmpty {
                         Text("Message \(agent.name)")
@@ -49,7 +66,7 @@ struct Composer: View {
                     .help("Stop")
                     .accessibilityLabel("Stop")
                 } else {
-                    let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty
                     Button(action: submit) {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 14, weight: .bold))
@@ -65,7 +82,7 @@ struct Composer: View {
                     .accessibilityLabel("Send")
                 }
             }
-            .padding(.leading, 14)
+            .padding(.leading, 6)
             .padding(.trailing, 8)
             .padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
@@ -82,7 +99,8 @@ struct Composer: View {
     private func submit() {
         guard !busy else { return }
         let value = text
-        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let hasFiles = !(model.pendingAttachments[agent.id] ?? []).isEmpty
+        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasFiles else { return }
         text = ""
         model.send(value)
     }
@@ -206,5 +224,27 @@ final class FocusTextView: NSTextView {
         let ok = super.resignFirstResponder()
         if ok { onFocusChange?(false) }
         return ok
+    }
+}
+
+/// A file waiting to be sent, or one sent with a message.
+struct AttachmentChip: View {
+    let name: String
+    var remove: (() -> Void)?
+
+    var body: some View {
+        CBChip {
+            Image(systemName: "doc").font(.system(size: 10)).foregroundStyle(Theme.muted)
+            Text(name).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
+            if let remove {
+                Button(action: remove) {
+                    Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted)
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .accessibilityLabel("Remove \(name)")
+            }
+        }
+        .frame(height: 24)
     }
 }

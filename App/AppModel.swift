@@ -75,6 +75,29 @@ final class AppModel {
 
     var area: Area = .agents
     var agents: [AgentSummary] = []
+    // Client spaces (PRD 7.13)
+    var spaces: [Space] = []
+    var spaceFilter: SpaceFilter = SpaceFilter.restore() {
+        didSet { spaceFilter.persist() }
+    }
+    var collapsedSections: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "collapsedSpaceSections") ?? []) {
+        didSet { UserDefaults.standard.set(Array(collapsedSections), forKey: "collapsedSpaceSections") }
+    }
+    /// Space shown in Settings › Spaces.
+    var settingsSpaceId: String?
+    var skills: [Skill] = []
+    // Agent settings inspector
+    var inspectorOpen = false
+    var inspectorPage: InspectorPage = .main
+    /// The dialog shown over the main window.
+    var mainSheet: MainSheet?
+    /// Files waiting to be sent with the next message, per agent.
+    var pendingAttachments: [String: [URL]] = [:]
+    // Library
+    var libraryScope: LibraryScope = .all
+    var librarySpaceFilter: SpaceFilter = .all
+    var libraryFiles: [LibraryFile] = []
+    var libraryPreview: LibraryFile?
     var selectedAgentId: String?
     /// The open thread per agent; nil means a new, unsaved chat.
     var selectedThreadByAgent: [String: String] = [:]
@@ -128,10 +151,12 @@ final class AppModel {
         do {
             let db = try AppDatabase.openStandard()
             database = db
-            let queue = RunQueue(database: db, detector: detector, secrets: secrets)
+            let toolServer = Bundle.main.executablePath.map { ToolServerLaunch(executable: $0) }
+            let queue = RunQueue(database: db, detector: detector, secrets: secrets, toolServer: toolServer)
             self.queue = queue
             log.info("Database open at \(db.paths.databaseURL.path, privacy: .public)")
             observeAgents(db)
+            observeSpaces(db)
             observeAccounts(db)
             listen(queue)
             loadAPIKeyState()
@@ -230,27 +255,45 @@ final class AppModel {
         composerFocusToken += 1
     }
 
-    func createAgent() {
-        guard let db = database else { return }
+    /// Creates an agent in `spaceId`, or by default in the space the agents list shows, and opens its
+    /// settings.
+    @discardableResult
+    func createAgent(inSpace spaceId: String?? = nil, name: String = String(localized: "New Agent"),
+                     openSettings: Bool = true) -> Agent? {
+        guard let db = database else { return nil }
         do {
             let provider = providerSettings.defaultProvider
-            let agent = try db.createAgent(name: String(localized: "New Agent"), provider: provider,
-                                           model: providerSettings.defaultModel(provider))
+            let target = spaceId ?? spaceFilter.spaceId
+            let agent = try db.createAgent(name: name, provider: provider,
+                                           model: providerSettings.defaultModel(provider), spaceId: target)
             selectedAgentId = agent.id
             selectedThreadByAgent[agent.id] = nil
             area = .agents
+            if case .space(let id) = spaceFilter, id != target { spaceFilter = .all }
+            if spaceFilter == .personal, target != nil { spaceFilter = .all }
+            if openSettings {
+                inspectorPage = .main
+                inspectorOpen = true
+            }
+            return agent
         } catch {
             sendError = error.localizedDescription
+            return nil
         }
     }
 
     // MARK: Chat
 
     func send(_ raw: String) {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let db = database, let queue, let agentId = selectedAgentId else { return }
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let db = database, let queue, let agentId = selectedAgentId, let agent = selectedAgent else { return }
+        let files = pendingAttachments[agentId] ?? []
+        guard !text.isEmpty || !files.isEmpty else { return }
+        if text.isEmpty { text = String(localized: "Please take a look at the attached files.") }
         sendError = nil
         do {
+            let attachments = try LibraryScanner.copyIntoUploads(files, workspace: URL(fileURLWithPath: agent.workspaceDir))
+            pendingAttachments[agentId] = nil
             let threadId: String
             if let existing = selectedThreadId {
                 threadId = existing
@@ -262,7 +305,7 @@ final class AppModel {
             busyThreads[threadId] = agentId
             Task { [weak self] in
                 do {
-                    try await queue.send(agentId: agentId, threadId: threadId, text: text)
+                    try await queue.send(agentId: agentId, threadId: threadId, text: text, attachments: attachments)
                 } catch RunQueueError.stopped {
                     // Stopped while queued.
                 } catch {

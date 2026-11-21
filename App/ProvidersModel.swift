@@ -4,13 +4,14 @@ import Foundation
 import Observation
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, providers, agentDefaults, memory, vault, dock
+    case general, providers, spaces, agentDefaults, memory, vault, dock
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: String(localized: "General")
         case .providers: String(localized: "Providers")
+        case .spaces: String(localized: "Spaces")
         case .agentDefaults: String(localized: "Agent Defaults")
         case .memory: String(localized: "Memory")
         case .vault: String(localized: "Vault")
@@ -22,6 +23,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .providers: "cpu"
+        case .spaces: "square.stack.3d.up"
         case .agentDefaults: "person.crop.circle"
         case .memory: "brain"
         case .vault: "key"
@@ -108,9 +110,19 @@ extension AppModel {
         return list.first { $0.isDefault } ?? list.first { $0.isSystem } ?? list.first
     }
 
-    /// The account an agent is set to (before pooling).
+    /// The account an agent is set to (before pooling): its own, else its space's default, else the
+    /// provider's default.
     func account(for agent: Agent) -> Account? {
         if let id = agent.accountId, let account = accounts.first(where: { $0.id == id && $0.provider == agent.provider }) {
+            return account
+        }
+        return fallbackAccount(for: agent)
+    }
+
+    /// What "Default" means for an agent: its space's default account, else the provider's default.
+    func fallbackAccount(for agent: Agent) -> Account? {
+        if let id = space(for: agent)?.defaultAccountId(for: agent.provider),
+           let account = accounts.first(where: { $0.id == id && $0.provider == agent.provider }) {
             return account
         }
         return defaultAccount(for: agent.provider)

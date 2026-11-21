@@ -7,6 +7,7 @@ struct ChatView: View {
     @State private var threads: [ChatThread] = []
     @State private var messages: [ChatMessage] = []
     @State private var draft = ""
+    @State private var dropTargeted = false
 
     var body: some View {
         if let agent = model.selectedAgent {
@@ -17,6 +18,23 @@ struct ChatView: View {
                 Composer(agent: agent, text: $draft)
             }
             .background(Theme.ground)
+            .overlay {
+                if dropTargeted {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                        .background(Theme.accent.opacity(0.06))
+                        .overlay(Text("Drop to attach to your next message").font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.accentText))
+                        .padding(10)
+                        .allowsHitTesting(false)
+                }
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                let files = urls.filter(\.isFileURL)
+                guard !files.isEmpty else { return false }
+                model.attach(files, agentId: agent.id)
+                return true
+            } isTargeted: { dropTargeted = $0 }
             .task(id: agent.id) { await observeThreads(agent.id) }
             .task(id: model.selectedThreadId) { await observeMessages(model.selectedThreadId) }
         } else {
@@ -55,19 +73,22 @@ private struct ChatHeader: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            CBMenuButton(accessibilityLabel: String(localized: "Agent \(agent.name)")) {
+            Button {
+                model.inspectorPage = .main
+                model.inspectorOpen.toggle()
+            } label: {
                 HStack(spacing: 8) {
-                    AgentAvatar(emoji: agent.avatar, color: agent.color, size: 26)
+                    AgentAvatar(emoji: agent.avatar, color: agent.color, size: 26, spaceColor: model.spaceColor(for: agent))
                     Text(agent.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+                        .lineLimit(1)
                 }
                 .contentShape(Rectangle())
-            } menu: {
-                CBMenu {
-                    CBMenuRow(title: String(localized: "Reveal Workspace in Finder"), symbol: "folder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: agent.workspaceDir)])
-                    }
-                }
             }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .help(model.space(for: agent).map { "\(agent.name) · \($0.name)" } ?? agent.name)
+            .layoutPriority(1)
+            .accessibilityLabel("Agent \(agent.name), open settings")
 
             Text("/").foregroundStyle(Theme.faint)
 
@@ -109,15 +130,18 @@ private struct ChatHeader: View {
             Spacer()
 
             ModelChip(agent: agent, providers: model.providers)
+                .fixedSize()
 
             Button { model.newChat() } label: { Image(systemName: "square.and.pencil") }
                 .buttonStyle(CBIconButtonStyle(bordered: true))
                 .help("New Chat")
                 .accessibilityLabel("New Chat")
-            Button {} label: { Image(systemName: "slider.horizontal.3") }
-                .buttonStyle(CBIconButtonStyle(bordered: true))
-                .disabled(true)
-                .help("Agent Settings (coming in a later phase)")
+            Button {
+                model.inspectorPage = .main
+                model.inspectorOpen.toggle()
+            } label: { Image(systemName: "slider.horizontal.3") }
+                .buttonStyle(CBIconButtonStyle(on: model.inspectorOpen, bordered: true))
+                .help("Agent Settings")
                 .accessibilityLabel("Agent Settings")
         }
         .padding(.leading, 18)
@@ -182,7 +206,7 @@ struct ModelChip: View {
                 if agent.provider.supportsAccounts {
                     CBMenuSeparator()
                     CBMenuGroupLabel(String(localized: "Account"))
-                    let fallback = model.defaultAccount(for: agent.provider)
+                    let fallback = model.fallbackAccount(for: agent)
                     CBMenuRow(title: String(localized: "Default"), subtitle: fallback?.displayName,
                               checked: agent.accountId == nil) {
                         model.setAgentAccount(agentId: agent.id, accountId: nil)
