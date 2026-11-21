@@ -6,12 +6,51 @@ public enum DockEdge: String, Codable, Sendable, CaseIterable {
     case left, right
 }
 
+/// A global shortcut: a virtual key code plus modifiers, with the key's name as it was recorded.
+public struct HotKeySpec: Codable, Sendable, Hashable {
+    /// kVK_Space.
+    public static let spaceKeyCode: UInt32 = 49
+    /// ⌥⌘Space, also macOS's default "Show Finder search window" shortcut.
+    public static let `default` = HotKeySpec(keyCode: spaceKeyCode, key: "Space", command: true, option: true)
+
+    public var keyCode: UInt32
+    /// The key's display name ("Space", "K", "F5").
+    public var key: String
+    public var command: Bool
+    public var option: Bool
+    public var control: Bool
+    public var shift: Bool
+
+    public init(keyCode: UInt32, key: String, command: Bool = false, option: Bool = false, control: Bool = false,
+                shift: Bool = false) {
+        self.keyCode = keyCode
+        self.key = key
+        self.command = command
+        self.option = option
+        self.control = control
+        self.shift = shift
+    }
+
+    /// Modifier symbols in the order macOS menus show them (⌃⌥⇧⌘), then the key.
+    public var display: String {
+        var out = ""
+        if control { out += "⌃" }
+        if option { out += "⌥" }
+        if shift { out += "⇧" }
+        if command { out += "⌘" }
+        return out + key
+    }
+
+    /// A global shortcut needs ⌘, ⌥ or ⌃; Shift alone would swallow ordinary typing.
+    public var isValid: Bool { (command || option || control) && !key.isEmpty }
+}
+
 /// Settings › Dock, stored as one JSON value under `DockSettings.key`.
 public struct DockSettings: Codable, Sendable, Equatable {
     public static let key = "dock"
     /// The tab shows at most this many pinned agents.
     public static let maxPinned = 6
-    public static let defaultHotKey = "⌥⌘Space"
+    public static let defaultHotKey = HotKeySpec.default.display
 
     public var showDock: Bool
     public var edge: DockEdge
@@ -19,12 +58,16 @@ public struct DockSettings: Codable, Sendable, Equatable {
     public var order: [String]
     /// Where the tab sits along the edge: 0 at the bottom of the usable screen area, 1 at the top.
     public var position: Double
+    /// The shortcut that toggles the dock from any app.
+    public var hotKey: HotKeySpec
 
-    public init(showDock: Bool = true, edge: DockEdge = .right, order: [String] = [], position: Double = 0.5) {
+    public init(showDock: Bool = true, edge: DockEdge = .right, order: [String] = [], position: Double = 0.5,
+                hotKey: HotKeySpec = .default) {
         self.showDock = showDock
         self.edge = edge
         self.order = order
         self.position = DockLayout.clamp(position)
+        self.hotKey = hotKey
     }
 
     // Missing keys fall back to defaults, so older stored values keep decoding.
@@ -34,6 +77,8 @@ public struct DockSettings: Codable, Sendable, Equatable {
         edge = (try? c.decodeIfPresent(DockEdge.self, forKey: .edge)) ?? .right
         order = try c.decodeIfPresent([String].self, forKey: .order) ?? []
         position = DockLayout.clamp(try c.decodeIfPresent(Double.self, forKey: .position) ?? 0.5)
+        hotKey = (try? c.decodeIfPresent(HotKeySpec.self, forKey: .hotKey)).flatMap { $0 }.flatMap { $0.isValid ? $0 : nil }
+            ?? .default
     }
 }
 

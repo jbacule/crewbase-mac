@@ -63,6 +63,51 @@ public struct TaskRecord: Codable, Sendable, Hashable, Identifiable, FetchableRe
     }
 }
 
+/// The Tasks screen's groups, in order (PRD 7.5).
+public enum TaskGroup: String, Sendable, CaseIterable, Identifiable {
+    case needsYou, working, waiting, failedOrStopped, done
+
+    public var id: String { rawValue }
+
+    public init(_ status: TaskStatus) {
+        switch status {
+        case .needsYou: self = .needsYou
+        case .working: self = .working
+        case .waiting: self = .waiting
+        case .failed, .stopped: self = .failedOrStopped
+        case .done: self = .done
+        }
+    }
+
+    /// Non-empty groups in screen order, each newest first.
+    public static func grouped(_ tasks: [TaskRecord]) -> [(group: TaskGroup, tasks: [TaskRecord])] {
+        let byGroup = Dictionary(grouping: tasks) { TaskGroup($0.status) }
+        return allCases.compactMap { group in
+            guard let items = byGroup[group], !items.isEmpty else { return nil }
+            return (group, items.sorted { $0.updatedAt > $1.updatedAt })
+        }
+    }
+
+    /// The count shown on the sidebar's Tasks badge and the Dock tile.
+    public static func badgeCount(_ tasks: [TaskRecord]) -> Int {
+        tasks.filter { $0.status == .needsYou }.count
+    }
+
+    /// The Dock tile's badge text: nil (no badge) at zero.
+    public static func badgeLabel(_ tasks: [TaskRecord]) -> String? {
+        let count = badgeCount(tasks)
+        return count > 0 ? "\(count)" : nil
+    }
+}
+
+extension TaskStatus {
+    /// Opening a task's chat: a finished, unread task becomes done; other states keep theirs.
+    public var opened: TaskStatus { self == .needsYou ? .done : self }
+
+    /// True while the task's run is queued or running.
+    public var isActive: Bool { self == .waiting || self == .working }
+}
+
 /// A finished reply for the menu bar's recent list.
 public struct RecentReply: Sendable, Hashable, Identifiable {
     public var messageId: String
@@ -121,6 +166,28 @@ extension AppDatabase {
         }
     }
 
+    /// Marks a task done when its chat is opened, if it was waiting for the person.
+    public func markTaskOpened(id: String) throws {
+        try writer.write { db in
+            guard var task = try TaskRecord.fetchOne(db, key: id), task.status.opened != task.status else { return }
+            task.status = task.status.opened
+            task.updatedAt = nowMillis()
+            try task.update(db)
+        }
+    }
+
+    public func deleteTask(id: String) throws {
+        _ = try writer.write { db in try TaskRecord.deleteOne(db, key: id) }
+    }
+
+    /// Marks tasks left queued or running by a quit or crash as stopped.
+    public func stopInterruptedTasks() throws {
+        try writer.write { db in
+            try db.execute(sql: "UPDATE task SET status = 'stopped', updatedAt = ? WHERE status IN ('waiting', 'working')",
+                           arguments: [nowMillis()])
+        }
+    }
+
     public func observeTasks(limit: Int = 200) -> AsyncThrowingStream<[TaskRecord], Error> {
         observeValue { db in try TaskRecord.order(Column("updatedAt").desc).limit(limit).fetchAll(db) }
     }
@@ -150,12 +217,14 @@ extension AppDatabase {
         }
     }
 
-    /// The active routine with the earliest next run, if any (routines arrive in Phase 5).
+    /// The active routine with the earliest next run, if any. Routines of archived spaces are paused.
     public func nextRoutine() throws -> UpcomingRoutine? {
         try writer.read { db in
             guard let row = try Row.fetchOne(db, sql: """
-                SELECT name, agentId, nextRun FROM routine
-                WHERE active = 1 AND nextRun IS NOT NULL ORDER BY nextRun LIMIT 1
+                SELECT r.name AS name, r.agentId AS agentId, r.nextRun AS nextRun
+                FROM routine r JOIN agent a ON a.id = r.agentId LEFT JOIN space s ON s.id = a.spaceId
+                WHERE r.active = 1 AND r.nextRun IS NOT NULL AND COALESCE(s.archived, 0) = 0
+                ORDER BY r.nextRun LIMIT 1
                 """) else { return nil }
             return UpcomingRoutine(name: row["name"], agentId: row["agentId"], nextRun: row["nextRun"])
         }
