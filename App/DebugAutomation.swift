@@ -42,6 +42,15 @@ import SwiftUI
 ///   -debugReopenMain YES                reopen the main window at the end (like the Dock icon)
 ///   -debugMenuBarSnapshot /tmp/menu.png render the menu bar extra's content (and its icon) to PNGs
 ///   -debugLoginItem status|cycle        log launch-at-login status; cycle registers then unregisters
+///   -debugDeleteRoutines "A,B"          delete routines by name (cleanup); -debugDeleteTasks all|"text"
+///   -debugTask "Agent|prompt"           start a background task and wait for it to end
+///   -debugRoutine "Name|Agent|freq[:day]|HH:mm|instruction"  create (or update) a routine; freq is
+///                                        hourly|daily|weekdays|weekly:<0-6>|monthly:<1-28>
+///   -debugRoutineDueNextMinute YES      move that routine to the next minute and wait for the scheduler
+///   -debugRoutineTestRun "Name"         Test Run a routine and wait for its note
+///   -debugRoutineEditor "Name"|new      open the routine editor
+///   -debugScheduleAgent "Name"          show Schedule filtered to an agent (like the inspector's row)
+///   -debugHotKey default|<keyCode>:cmd,opt,ctrl,shift  set the dock shortcut (only saved if it registers)
 ///   -debugQuitWhenDone YES              quit after the automation finishes
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
 ///                                        shot-2.png, shot-3.png, …) when done
@@ -62,7 +71,9 @@ enum DebugAutomation {
         let phase3 = ["debugCreateSpace", "debugNewAgent", "debugSelectAgent", "debugSpaceSettings", "debugDumpPrompt",
                       "debugDeleteAgents", "debugDeleteSpaces", "debugInspector", "debugArea", "debugSpaceFilter",
                       "debugDock", "debugPinAgents", "debugUnpinAgents", "debugMenuBarSnapshot", "debugLoginItem",
-                      "debugWindowSize", "debugDockEdge"]
+                      "debugWindowSize", "debugDockEdge", "debugTask", "debugRoutine", "debugRoutineTestRun",
+                      "debugRoutineEditor", "debugDeleteRoutines", "debugDeleteTasks", "debugScheduleAgent",
+                      "debugHotKey"]
             .contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
                 || popover || snapshot != nil || phase3 else { return }
@@ -126,6 +137,7 @@ enum DebugAutomation {
             }
             await runAfterSend(model, defaults: defaults)
             await runDock(model, defaults: defaults)
+            await runTasksAndSchedule(model, defaults: defaults)
             if let snapshot {
                 try? await Task.sleep(for: .seconds(2.5))
                 writeSnapshots(to: snapshot)
@@ -357,6 +369,139 @@ enum DebugAutomation {
             model.showMainWindow()
             await pause(1200)
             log.info("debug: main window reopened visible=\(model.mainWindow?.isVisible == true)")
+        }
+    }
+
+    // MARK: Phase 5: tasks, routines, schedule, notifications, hotkey
+
+    private static func routine(named name: String, _ model: AppModel) -> Routine? {
+        model.routines.first { $0.routine.name.caseInsensitiveCompare(name) == .orderedSame }?.routine
+    }
+
+    private static func runTasksAndSchedule(_ model: AppModel, defaults: UserDefaults) async {
+        let pause = { (ms: Int) in try? await Task.sleep(for: .milliseconds(ms)) }
+        guard let db = model.database else { return }
+        // Let the routine observation deliver its first value.
+        await pause(500)
+        for name in (defaults.string(forKey: "debugDeleteRoutines") ?? "").split(separator: ",") {
+            if let r = routine(named: String(name), model) {
+                model.deleteRoutine(id: r.id)
+                log.info("debug: deleted routine \(name, privacy: .public)")
+            }
+        }
+        if let arg = defaults.string(forKey: "debugDeleteTasks") {
+            for task in model.tasks where arg == "all" || task.prompt.localizedCaseInsensitiveContains(arg) {
+                model.removeTask(task)
+            }
+            log.info("debug: deleted tasks matching \(arg, privacy: .public)")
+        }
+        await pause(300)
+        if let arg = defaults.string(forKey: "debugHotKey") {
+            let spec: HotKeySpec?
+            if arg == "default" {
+                spec = .default
+            } else {
+                let parts = arg.split(separator: ":")
+                let mods = parts.count > 1 ? parts[1].split(separator: ",").map(String.init) : []
+                spec = UInt32(parts.first ?? "").map {
+                    HotKeySpec(keyCode: $0, key: "K\($0)", command: mods.contains("cmd"), option: mods.contains("opt"),
+                               control: mods.contains("ctrl"), shift: mods.contains("shift"))
+                }
+            }
+            if let spec {
+                let ok = model.setDockHotKey(spec)
+                let stored = (try? db.setting(DockSettings.key, as: DockSettings.self))?.hotKey.display ?? "-"
+                log.info("debug: hotkey \(spec.display, privacy: .public) ok=\(ok) registered=\(model.hotKeyState.registered) failure=\(model.hotKeyState.failure ?? "-", privacy: .public) conflict=\(model.hotKeyState.conflict ?? "-", privacy: .public) stored=\(stored, privacy: .public)")
+            }
+        }
+        if let arg = defaults.string(forKey: "debugTask") {
+            let parts = arg.components(separatedBy: "|")
+            if parts.count >= 2, let agent = agent(named: parts[0], model) {
+                let task = model.startTask(agentId: agent.id, prompt: parts.dropFirst().joined(separator: "|"))
+                log.info("debug: task started id=\(task?.id ?? "-", privacy: .public)")
+                let start = Date()
+                while let id = task?.id, model.tasks.first(where: { $0.id == id })?.status.isActive != false,
+                      Date().timeIntervalSince(start) < 240 {
+                    await pause(300)
+                }
+                await pause(800)
+                if let id = task?.id, let ended = model.tasks.first(where: { $0.id == id }) {
+                    log.info("debug: task ended status=\(ended.status.rawValue, privacy: .public) summary=\(ended.summary, privacy: .public) badge=\(model.tasksBadgeCount) dockBadge=\(NSApp.dockTile.badgeLabel ?? "-", privacy: .public)")
+                }
+                logNotifier(model)
+            }
+        }
+        if let arg = defaults.string(forKey: "debugRoutine") {
+            let parts = arg.components(separatedBy: "|")
+            if parts.count >= 5, let agent = agent(named: parts[1], model) {
+                let freqParts = parts[2].split(separator: ":")
+                let freq = RoutineFrequency(rawValue: String(freqParts.first ?? "")) ?? .daily
+                let day = freqParts.count > 1 ? Int(freqParts[1]) : nil
+                var next = routine(named: parts[0], model)
+                    ?? Routine(agentId: agent.id, name: parts[0], instruction: "")
+                let isNew = routine(named: parts[0], model) == nil
+                next.agentId = agent.id
+                next.freq = freq
+                next.weekday = freq == .weekly ? day : 1
+                next.monthday = freq == .monthly ? day : 1
+                next.time = parts[3]
+                next.instruction = parts[4...].joined(separator: "|")
+                next.active = true
+                if defaults.bool(forKey: "debugRoutineDueNextMinute") {
+                    // Daily at the next whole minute (at least 20 s away) in the schedule's time zone.
+                    let calendar = model.scheduleCalendar
+                    let target = Date().addingTimeInterval(80)
+                    let c = calendar.dateComponents([.hour, .minute], from: target)
+                    next.freq = .daily
+                    next.time = String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+                }
+                let saved = model.saveRoutine(next, isNew: isNew)
+                log.info("debug: routine \(parts[0], privacy: .public) saved time=\(saved?.time ?? "-", privacy: .public) next=\(saved?.nextRun ?? 0) upcoming=\(model.upcomingRoutine?.name ?? "-", privacy: .public)")
+                if defaults.bool(forKey: "debugRoutineDueNextMinute"), let saved {
+                    let start = Date()
+                    let before = (try? db.routineRuns(routineId: saved.id).count) ?? 0
+                    while ((try? db.routineRuns(routineId: saved.id).count) ?? 0) == before, Date().timeIntervalSince(start) < 180 {
+                        await pause(500)
+                    }
+                    log.info("debug: scheduler fired after \(Date().timeIntervalSince(start), format: .fixed(precision: 0))s next=\((try? db.routine(id: saved.id))?.nextRun ?? 0)")
+                    await waitForRoutine(saved.id, model, db: db)
+                }
+            }
+            await pause(500)
+        }
+        if let name = defaults.string(forKey: "debugRoutineTestRun"), let r = routine(named: name, model) {
+            let next = r.nextRun
+            model.runRoutine(id: r.id)
+            await waitForRoutine(r.id, model, db: db)
+            log.info("debug: test run kept nextRun=\((try? db.routine(id: r.id))?.nextRun == next)")
+        }
+        if let name = defaults.string(forKey: "debugScheduleAgent"), let agent = agent(named: name, model) {
+            model.openSchedule(agentId: agent.id)
+        }
+        if let name = defaults.string(forKey: "debugRoutineEditor") {
+            await pause(300)
+            model.mainSheet = .routine(id: name == "new" ? nil : routine(named: name, model)?.id)
+        }
+    }
+
+    private static func waitForRoutine(_ id: String, _ model: AppModel, db: AppDatabase) async {
+        let start = Date()
+        while model.runningRoutineIds.contains(id), Date().timeIntervalSince(start) < 240 {
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        try? await Task.sleep(for: .milliseconds(500))
+        if let run = try? db.routineRuns(routineId: id, limit: 1).first {
+            let day = Calendar.current.isDateInToday(Date(timeIntervalSince1970: TimeInterval(run.at) / 1000))
+            log.info("debug: routine run status=\(run.status.rawValue, privacy: .public) today=\(day) note=\(run.note ?? "-", privacy: .public) thread=\(run.threadId ?? "-", privacy: .public)")
+        }
+        logNotifier(model)
+    }
+
+    private static func logNotifier(_ model: AppModel) {
+        if let last = model.notifier?.lastRequest {
+            log.info("debug: notification request kind=\(last.target.kind.rawValue, privacy: .public) title=\(last.title, privacy: .public) body=\(last.body.prefix(80), privacy: .public) thread=\(last.target.threadId ?? "-", privacy: .public) auth=\(model.notifier?.authorization ?? "-", privacy: .public)")
+        } else {
+            log.info("debug: no notification requested auth=\(model.notifier?.authorization ?? "-", privacy: .public)")
         }
     }
 

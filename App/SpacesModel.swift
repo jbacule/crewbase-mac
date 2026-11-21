@@ -58,6 +58,9 @@ enum MainSheet: Identifiable {
     case deleteAgent(String)
     case newSpace
     case deleteFile(LibraryFile)
+    /// The routine editor; nil creates a routine.
+    case routine(id: String?)
+    case deleteRoutine(String)
 
     var id: String {
         switch self {
@@ -65,6 +68,8 @@ enum MainSheet: Identifiable {
         case .deleteAgent(let a): "delete-\(a)"
         case .newSpace: "new-space"
         case .deleteFile(let f): "delete-file-\(f.id)"
+        case .routine(let id): "routine-\(id ?? "new")"
+        case .deleteRoutine(let id): "delete-routine-\(id)"
         }
     }
 }

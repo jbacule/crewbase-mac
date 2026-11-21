@@ -7,7 +7,6 @@ import SwiftUI
 struct MenuBarContent: View {
     @Environment(AppModel.self) private var model
     @State private var window: NSWindow?
-    @State private var nextRoutine: UpcomingRoutine?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -19,13 +18,21 @@ struct MenuBarContent: View {
             CBMenuSeparator()
             CBMenuGroupLabel(String(localized: "Next Routine"))
             Group {
-                if let nextRoutine {
-                    let date = Date(timeIntervalSince1970: TimeInterval(nextRoutine.nextRun) / 1000)
-                    MenuInfoRow(symbol: "calendar", title: nextRoutine.name,
-                                detail: date.formatted(date: .abbreviated, time: .shortened))
+                if let next = model.upcomingRoutine {
+                    let date = Date(timeIntervalSince1970: TimeInterval(next.nextRun) / 1000)
+                    let agentName = model.agent(id: next.agentId)?.name
+                    MenuActionRow(symbol: "calendar", title: next.name,
+                                  detail: [agentName, date.formatted(date: .abbreviated, time: .shortened)]
+                                    .compactMap { $0 }.joined(separator: " · ")) {
+                        model.openSchedule(agentId: nil)
+                        model.showMainWindow()
+                    }
                 } else {
-                    MenuInfoRow(symbol: "calendar", title: String(localized: "No routines scheduled"),
-                                detail: String(localized: "Routines arrive with Schedule"), muted: true)
+                    MenuActionRow(symbol: "calendar", title: String(localized: "No routines scheduled"),
+                                  detail: String(localized: "Create one in Schedule"), muted: true) {
+                        model.openSchedule(agentId: nil)
+                        model.showMainWindow()
+                    }
                 }
             }
             CBMenuSeparator()
@@ -38,7 +45,7 @@ struct MenuBarContent: View {
             // state the row was drawn with.
             let dockOpen = model.dock?.isExpanded == true
             CBMenuRow(title: dockOpen ? String(localized: "Hide Dock") : String(localized: "Open Dock"),
-                      subtitle: DockSettings.defaultHotKey, symbol: "dock.rectangle") {
+                      subtitle: model.dockSettings.hotKey.display, symbol: "dock.rectangle") {
                 if dockOpen { model.dock?.collapse() } else { model.dock?.toggle() }
             }
             CBMenuSeparator()
@@ -50,7 +57,7 @@ struct MenuBarContent: View {
         .foregroundStyle(Theme.text)
         .background(WindowReader(window: $window))
         .environment(\.cbDismissPopover, CBDismissAction { [window] in window?.close() })
-        .onAppear { nextRoutine = try? model.database?.nextRoutine() }
+        .onAppear { model.upcomingRoutine = try? model.database?.nextRoutine() }
     }
 
     private var header: some View {
@@ -162,6 +169,31 @@ private struct MenuInfoRow: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// An info row that opens something when clicked.
+private struct MenuActionRow: View {
+    let symbol: String
+    let title: String
+    var detail: String?
+    var muted = false
+    let action: () -> Void
+    @Environment(\.cbDismissPopover) private var dismiss
+    @State private var hovering = false
+
+    var body: some View {
+        Button {
+            dismiss()
+            action()
+        } label: {
+            MenuInfoRow(symbol: symbol, title: title, detail: detail, muted: muted)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hovering ? Theme.cardRaised : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .onHover { hovering = $0 }
     }
 }
 
