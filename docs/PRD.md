@@ -19,6 +19,7 @@ The feature set is modeled on an existing commercial app the user likes. Crewbas
 
 **Goals**
 - Chat with several agents, each with its own provider, model, account, instructions, memories and skills.
+- Keep work for different clients apart: client spaces group agents and carry each client's brief, memories, account, app connections, folder and usage.
 - Reuse CLI sign-ins, including several accounts per provider, added through the browser.
 - Let agents work in the background (tasks, routines, workflows) and notify the user when something needs them.
 - Feel like a Mac app: fast, keyboard-friendly, native controls, menu bar presence, Keychain for secrets.
@@ -78,7 +79,7 @@ crewbase-mac/
 **Data locations**
 - `~/Library/Application Support/Crewbase/crewbase.sqlite` (file mode 0600)
 - `~/Library/Application Support/Crewbase/accounts/<account-id>/` (one CLI config folder per account)
-- `~/Crewbase/Agents/<agent-slug>/` (each agent's workspace, visible in Finder; `uploads/` inside holds attachments)
+- `~/Crewbase/<space-slug>/<agent-slug>/` (each agent's workspace, visible in Finder; `uploads/` inside holds attachments). Agents in no space use `~/Crewbase/Personal/<agent-slug>/`. Moving an agent to another space moves its folder.
 - Keychain service `app.crewbase.mac` for app tokens, provider API keys and vault items.
 
 ## 6. Data Model
@@ -89,17 +90,18 @@ All ids are UUID strings; times are Unix milliseconds.
 |---|---|
 | `setting` | key, value (JSON) |
 | `account` | id, provider, label, email, configDir, isDefault, createdAt |
-| `agent` | id, name, title, summary, avatar (emoji), color (hex), provider, model, effort, accountId (nullable = default account), instructions, permission (`standard` \| `full`), pinnedToDock, workspaceDir, createdAt, updatedAt |
+| `space` | id, name, slug, color (hex), icon (SF Symbol name), brief (Markdown), defaultAccountByProvider (JSON: provider → accountId), globalFallbackOff (JSON array of app ids), sortOrder, archived, createdAt, updatedAt |
+| `agent` | id, spaceId (nullable = Personal), name, title, summary, avatar (emoji), color (hex), provider, model, effort, accountId (nullable = default account), instructions, permission (`standard` \| `full`), pinnedToDock, workspaceDir, createdAt, updatedAt |
 | `thread` | id, agentId, title, provider, sessionId (CLI session for resume), source (`chat` \| `task` \| `routine` \| `workflow` \| `test`), createdAt, updatedAt |
 | `message` | id, threadId, role (`user` \| `assistant`), content, meta (JSON: steps, attachments, runId, model, status, error, durationMs), createdAt |
-| `run` | id, agentId, threadId, accountId, source, provider, model, status, error, costUsd, inputTokens, outputTokens, cacheRead, cacheWrite, skills (JSON array of names), startedAt, finishedAt |
+| `run` | id, agentId, spaceId, threadId, accountId, source, provider, model, status, error, costUsd, inputTokens, outputTokens, cacheRead, cacheWrite, skills (JSON array of names), startedAt, finishedAt |
 | `task` | id, agentId, threadId, prompt, status (`waiting` \| `working` \| `needs_you` \| `done` \| `failed` \| `stopped`), summary, createdAt, updatedAt |
 | `routine` | id, agentId, name, instruction, freq (`hourly` \| `daily` \| `weekdays` \| `weekly` \| `monthly`), weekday, monthday, time ("HH:mm"), active, silentToken, nextRun, lastRun, createdAt |
 | `routineRun` | id, routineId, threadId, status (`running` \| `done` \| `silent` \| `error`), note, at |
-| `memory` | id, agentId, text, createdAt |
+| `memory` | id, agentId (nullable), spaceId (nullable), text, createdAt. Exactly one of agentId or spaceId is set: agent memories are private to the agent; space memories are shared by every agent in that space. |
 | `skill` | id, slug (unique), name, summary, body (Markdown), category, source (`marketplace` \| `custom` \| `github`), createdAt |
 | `agentSkill` | agentId, skillId |
-| `appConnection` | id (`gmail` \| `slack` \| `jira` \| `notion` \| `github`), account (display), connectedAt. Secrets live in Keychain. |
+| `appConnection` | id, app (`gmail` \| `slack` \| `jira` \| `notion` \| `github`), spaceId (nullable = Global), account (display), connectedAt. Unique on (app, spaceId). Secrets live in Keychain under a key that includes the space. |
 | `vaultItem` | id, name (unique), kind (`api_key` \| `token` \| `note`), createdAt. Value lives in Keychain. |
 | `workflow` | id, name, graph (JSON: nodes, edges), nextRun, createdAt, updatedAt |
 | `workflowRun` | id, workflowId, status (`running` \| `waiting_approval` \| `done` \| `error` \| `rejected`), trigger, log (JSON), waitingNode, state (JSON), startedAt, finishedAt |
@@ -241,7 +243,7 @@ Port request shapes from `reference/web/server/apps.js`.
 - Upload button and drag-and-drop into an agent's `uploads/`. Hidden folders (`.claude`) are excluded.
 
 ### 7.10 Marketplace
-- **Apps:** Gmail, Slack, Jira, Notion, GitHub, grouped Productivity / Documents / Coding. Connect sheet shows setup help, fields, and "Saved only in your Mac's Keychain. Agents get tools for: …".
+- **Apps:** Gmail, Slack, Jira, Notion, GitHub, grouped Productivity / Documents / Coding. Each app can be connected Globally and/or per client space (a "Connect For" picker in the sheet: Global or a space). Connected rows show where, e.g. "Global · jbacule" and "Acme · acme-bot". Connect sheet shows setup help, fields, and "Saved only in your Mac's Keychain. Agents get tools for: …".
   - GitHub: personal access token, verified with `GET /user`.
   - Slack: bot token `xoxb-…`, verified with `auth.test`.
   - Notion: integration secret, verified with `GET /v1/users/me`.
@@ -269,7 +271,35 @@ Separate window (`Settings` scene) and also reachable from the sidebar.
 - Esc, the hotkey, or clicking elsewhere collapses it. The panel must accept keyboard input without activating the whole app's main window.
 - Optional later: a pill under the camera notch showing running agents.
 
-### 7.13 Usage Rings in the Sidebar
+### 7.13 Client Spaces
+A space groups the agents for one client and holds what they share. Every agent is in exactly one space or in Personal (no space).
+
+**Space settings** (a page opened from the space header's ••• menu or Settings › Spaces):
+- Name, color (8 swatches), SF Symbol icon.
+- **Client Brief:** Markdown shown to every agent in the space, inserted in the system prompt after the agent's own title and before its instructions, under "## Client: <name>".
+- **Shared Memories:** list, add, delete. Every agent in the space receives them under "## What you know about <client>". The tool server adds `save_space_memory(text)` for agents in a space; the system prompt tells the agent to use it for facts about the client and `save_memory` for facts about the person. `memoriesPerAgent` also limits each space.
+- **Default Account per Provider:** new agents created in the space use it; existing agents keep their choice. An agent's own account choice wins over the space default.
+- **App Connections:** connect apps for this space only (e.g. the client's Jira site and GitHub token), with a per-app "Only Use This Space's Connection" switch that turns off Global fallback. See 7.10.
+- **Folder:** shows `~/Crewbase/<space-slug>/` with Reveal in Finder.
+- **Archive Space** hides it and its agents from lists and pauses its routines and scheduled workflows. **Delete Space** works only when it is empty; otherwise offer to move its agents to Personal first.
+
+**Agents list**
+- A space switcher at the top of the agents column: All, each space (color dot and name), Personal. The choice persists and also scopes the dock's "+" new chat.
+- In "All", agents are grouped under collapsible space headers (icon, name, agent count, ••• menu with New Agent in Space, Space Settings). Personal comes last.
+- Drag an agent onto a header to move it; also "Move to Space" in the agent's context menu and agent settings. Moving asks to confirm, moves the workspace folder, keeps chats, and keeps agent memories private (space memories stay with the space).
+- New agents (⇧⌘N, "+", Marketplace "Add") go into the selected space.
+
+**Elsewhere**
+- Each agent shows a small space color mark next to its avatar in the chat header, dock, Tasks, Schedule pills and Usage.
+- Tasks, Schedule, Workflows list, Library and Usage get a Space filter (All, each space, Personal), defaulting to the agents list's current choice.
+- Usage gains a Space breakdown tab and the Space filter. Runs store `spaceId` at run time, so moving an agent later does not rewrite history.
+- Workflows may optionally belong to a space, for filtering.
+
+**Tool server and apps**
+- An agent's app tools come from its space's connections first, then Global connections for apps the space has not connected (unless fallback is off for that app).
+- The system prompt lists the apps the agent can actually use with their account (e.g. "Jira: acme.atlassian.net").
+
+### 7.14 Usage Rings in the Sidebar
 - At the bottom of the sidebar rail, above Marketplace and Settings, show one ring per signed-in account (Claude accounts first, then ChatGPT), separated from the bottom icons by a thin divider.
 - Each ring is a circular gauge around the provider's mark. Fill = share of the account's short-window limit used (Claude: the 5-hour window). Color: green below 70%, amber 70–89%, red 90% and above. Unknown usage shows an empty gray track.
 - Hover (or keyboard focus) shows a popover: provider and account, 5-hour and weekly limits as labeled bars with percentages, time until the next reset, and the number of agents using the account.
@@ -278,8 +308,9 @@ Separate window (`Settings` scene) and also reachable from the sidebar.
 - Data source, ChatGPT: check Codex's JSON events and `codex` status output for rate-limit data on the installed version (Phase 2). If none is exposed, show the ring as gray with "Usage limit not reported by Codex" in the popover.
 - VoiceOver label: "<Provider>, <account>: <N>% of 5-hour limit used".
 - The same data drives account pooling (7.1) and the bars in Settings › Providers.
+- When a space is selected in the agents list, rings for accounts that space uses come first.
 
-### 7.14 Menu Bar and Background
+### 7.15 Menu Bar and Background
 - `MenuBarExtra` with: running agents, Needs You tasks, next routine, New Chat, Open Crewbase, Quit.
 - Closing the main window keeps the app running (routines, tasks, dock). Quit is explicit.
 - Notifications (`UserNotifications`) for task Needs You or Failed, routine errors and workflow approvals; clicking opens the right screen.
@@ -301,12 +332,12 @@ Each phase ends with: `xcodegen generate` succeeds, `xcodebuild -scheme Crewbase
 | # | Phase | Scope | Acceptance |
 |---|---|---|---|
 | 1 | Foundation | XcodeGen project, CrewbaseCore package, GRDB schema and migrations, seed agent, provider detection, Claude and Codex runners and parsers, RunQueue, main window with sidebar rail, Agents list, streaming chat with steps, stop, thread picker, search | Chat with the seeded Claude agent streams live; switching it to ChatGPT works and resumes; stop works; parser unit tests pass on recorded fixtures |
-| 2 | Providers and Accounts | Detection UI, sign-in status, Add Account via browser for Claude and Codex, per-agent account, pooling, API keys in Keychain, Use My Claude Code Setup, model visibility, Test Connection, Gemini and OpenCode text mode, sidebar usage rings (7.13) | A second Claude account can be added through the browser and an agent runs on it; Test Connection succeeds for installed providers; after a Claude run, that account's ring and popover show the 5-hour and weekly usage |
-| 3 | Agent Depth | Agent settings inspector, instructions, MCP tool server with memory tools, memories UI, skills (catalog data, assignment, workspace delivery), attachments, Library | Telling an agent to remember a fact creates a memory via the tool; an assigned skill appears in `.claude/skills`; attached and created files show in Library with Quick Look |
+| 2 | Providers and Accounts | Detection UI, sign-in status, Add Account via browser for Claude and Codex, per-agent account, pooling, API keys in Keychain, Use My Claude Code Setup, model visibility, Test Connection, Gemini and OpenCode text mode, sidebar usage rings (7.14) | A second Claude account can be added through the browser and an agent runs on it; Test Connection succeeds for installed providers; after a Claude run, that account's ring and popover show the 5-hour and weekly usage |
+| 3 | Agent Depth and Client Spaces | Agent settings inspector, instructions, MCP tool server with memory tools (including `save_space_memory`), memories UI, skills (catalog data, assignment, workspace delivery), attachments, Library; client spaces (7.13): migration, space settings (brief, shared memories, default accounts, folder, archive), agents list switcher and grouped sections, move between spaces with folder move, Space filter in Library | An agent in a space receives the client brief and shared memories (unit test on the assembled system prompt); moving an agent to another space moves its folder; telling an agent to remember a fact creates a memory via the tool; an assigned skill appears in `.claude/skills`; attached and created files show in Library with Quick Look |
 | 4 | Dock and Background | Screen-edge dock with quick chat, MenuBarExtra, keep running with window closed, launch at login, global hotkey | Dock shows pinned agents; quick chat sends and streams; app keeps running after closing the window |
-| 5 | Tasks and Schedule | Tasks screen and statuses, badges, notifications, routines editor, scheduler, month calendar with notes | A task finishes and shows in Needs You with a notification; a routine's Test Run leaves a note on today's date |
-| 6 | Usage | Usage queries and screen with Swift Charts and breakdowns | Totals match the sum of `run` rows; breakdown tabs switch |
-| 7 | Marketplace | Apps (5: Gmail, Slack, Jira, Notion, GitHub) with Keychain and tool server tools, Gmail OAuth, agent catalog, skill catalog, create and import skills | Connecting GitHub with a token lists repos through an agent; connecting Jira lets an agent run a JQL search; adding a catalog agent creates it with skills; importing a skill from a GitHub link works |
+| 5 | Tasks and Schedule | Tasks screen and statuses, badges, notifications, routines editor, scheduler, month calendar with notes, Space filters | A task finishes and shows in Needs You with a notification; a routine's Test Run leaves a note on today's date |
+| 6 | Usage | Usage queries and screen with Swift Charts and breakdowns, Space filter and Space breakdown | Totals match the sum of `run` rows; breakdown tabs switch; filtering by a space counts only runs recorded in that space |
+| 7 | Marketplace | Apps (5: Gmail, Slack, Jira, Notion, GitHub) with Keychain and tool server tools, Gmail OAuth, per-space and Global connections with fallback (7.13), agent catalog, skill catalog, create and import skills | Connecting GitHub with a token lists repos through an agent; connecting Jira lets an agent run a JQL search; a Jira connected to space A is not available to agents in space B; adding a catalog agent creates it with skills; importing a skill from a GitHub link works |
 | 8 | Workflows | Canvas editor, node inspector, engine, runs panel, approvals, schedule trigger, webhook listener | Trigger → Prompt → LLM → Condition → Approval → Output runs, pauses for approval, and completes after Approve |
 | 9 | Polish and Ship | App icon, accessibility pass, empty states, keyboard shortcuts, Developer ID signing, notarization script, DMG script, README | `scripts/release.sh` produces a notarized DMG when signing credentials are present (credentials are never committed) |
 
