@@ -3,6 +3,57 @@
 The visual reference for Crewbase for Mac is a private design canvas:
 https://claude.ai/artifact/MMwLrW5rm2Gspm24cu9P53
 
+## Brand
+
+The canvas's "Brand" board shows everything below.
+
+### Logo
+
+The mark is two rounded tiles: a teal front tile with two ink eyes, and a deeper teal tile peeking out behind it with its own small eyes, so the mark reads as a small crew rather than one bot. A thin gap separates the tiles, so the mark works on any background.
+
+| File | Use |
+|---|---|
+| [`brand/logo-mark.svg`](brand/logo-mark.svg) | The mark alone (in-app logo, avatars of the app itself, docs) |
+| [`brand/logo-horizontal.svg`](brand/logo-horizontal.svg) | Mark + "Crewbase" wordmark, for README, website and About window. The wordmark is live text in SF Pro / Inter 700 at −0.03em tracking; outline it before using it outside the Mac. |
+| [`brand/app-icon-1024.svg`](brand/app-icon-1024.svg) | macOS app icon source on the 1024 grid (824 body, 100 margin). Phase 9 renders it into the `AppIcon` asset set (16–1024 at 1x and 2x). |
+| [`brand/menubar-template.svg`](brand/menubar-template.svg) | One-color template image for the `MenuBarExtra` (18 pt; macOS tints it). Phase 4 may use it before Phase 9. |
+
+Wordmark: "Crewbase", weight 700, tracking −0.03em, Text color on dark (`#E8EAED`), `#1F2328` on light.
+
+### Palette
+
+The full token set is in Tokens below. Additions:
+
+| Set | Values |
+|---|---|
+| Accent family | Accent `#2DD4BF`, Accent Light `#5EEAD4` (hover), Accent Deep `#14B8A6` (the mark's back tile only), Ink `#052E2A` (text and eyes on accent) |
+| Agent and space colors | `#2DD4BF` `#60A5FA` `#A78BFA` `#F472B6` `#FB923C` `#FBBF24` `#34D399` `#F87171` (shown at 15% fill with a 40% border on avatars) |
+| Light mode | Ground `#F7F7F6`, Card `#FFFFFF`, Line `#E4E4E1`, Text `#1F2328`, Muted `#5E6670`, same accent |
+
+Labels on colored surfaces use Ink `#0E1012` on light colors and Text `#E8EAED` on dark ones, so they keep at least 4.5:1 contrast.
+
+### Type Scale
+
+SF Pro in the app (Inter as the canvas stand-in).
+
+| Role | Size / Weight |
+|---|---|
+| Display | 34 / 700, tracking −0.02em |
+| Title | 22 / 650 |
+| Section | 15 / 650 |
+| Body | 14 / 400 |
+| Small | 12.5 / 400 |
+| Label | 12 / 600, uppercase, tracking 0.06em |
+
+### Usage Rules
+
+- Clear space around the mark: a quarter of the mark's height on every side.
+- Minimum size 16 px; below 24 px drop the back tile's small eyes (the menu bar template already omits them as cut-outs only).
+- Never recolor the eyes: always Ink `#052E2A`, or cut out in the one-color mark.
+- Never place the teal tile on a teal or busy background; use the dark app icon tile or a neutral surface.
+- Don't stretch, rotate, outline, or add gradients or shadows to the mark.
+- The one-color mark is for templates, print and the menu bar.
+
 | Screen | What It Shows |
 |---|---|
 | Agents and Chat | Sidebar rail with account usage rings and hover popover, space switcher and agents grouped by client space, streaming chat with steps, agent settings inspector |
