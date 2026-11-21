@@ -69,6 +69,16 @@ import SwiftUI
 ///   -debugVaultSheet new                open the New Vault Item dialog (in Settings › Vault)
 ///   -debugFallbackOff "Acme:github"     turn on "Only Use This Space's Connection" for an app
 ///   -debugAppsReport /tmp/apps.json     write connections, the selected agent's app tools and prompt lines
+///   -debugDeleteWorkflows "A,B"        delete workflows by name (cleanup)
+///   -debugWorkflow "Name|acceptance|webhook|agent:AgentName|schedule:HH:mm|empty"  create (or rebuild) a test workflow
+///   -debugOpenWorkflow "Name"|list      open a workflow's editor, or the list
+///   -debugRunWorkflow "Name"            run it and wait until it finishes or pauses
+///   -debugWorkflowMidSnapshot /tmp/w.png  snapshot windows right after that run stops or pauses
+///   -debugApproveWorkflow approve|reject  answer the open workflow's waiting run and wait for the end
+///   -debugWaitWebhookRun 90             wait up to N seconds for a webhook run of the open workflow
+///   -debugWorkflowSelect "Step Title"   select a step (shows the inspector)
+///   -debugWorkflowRuns YES              show the runs panel
+///   -debugWorkflowReport /tmp/wf.json   write workflows, ids, webhook URLs and runs as JSON
 ///   -debugQuitWhenDone YES              quit after the automation finishes
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
 ///                                        shot-2.png, shot-3.png, …) when done
@@ -86,7 +96,7 @@ enum DebugAutomation {
         let sheetArg = defaults.string(forKey: "debugAddAccountSheet")
         let snapshot = defaults.string(forKey: "debugSnapshot")
         let report = defaults.string(forKey: "debugReport")
-        let phase3 = ["debugCreateSpace", "debugNewAgent", "debugSelectAgent", "debugSpaceSettings", "debugDumpPrompt",
+        let phase3 = (["debugCreateSpace", "debugNewAgent", "debugSelectAgent", "debugSpaceSettings", "debugDumpPrompt",
                       "debugDeleteAgents", "debugDeleteSpaces", "debugInspector", "debugArea", "debugSpaceFilter",
                       "debugDock", "debugPinAgents", "debugUnpinAgents", "debugMenuBarSnapshot", "debugLoginItem",
                       "debugWindowSize", "debugDockEdge", "debugTask", "debugRoutine", "debugRoutineTestRun",
@@ -96,6 +106,7 @@ enum DebugAutomation {
                       "debugRemoveApps", "debugFakeApp", "debugMarketplace", "debugConnectSheet", "debugAddCatalogAgent",
                       "debugCreateSkill", "debugDeleteSkills", "debugImportSkill", "debugSkillSearch", "debugSkillSheet",
                       "debugVaultItem", "debugDeleteVault", "debugVaultSheet", "debugFallbackOff", "debugAppsReport"]
+            + DebugAutomation.workflowKeys)
             .contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
                 || popover || snapshot != nil || phase3 else { return }
@@ -163,6 +174,7 @@ enum DebugAutomation {
             await runTasksAndSchedule(model, defaults: defaults)
             await runUsage(model, defaults: defaults)
             await runMarketplaceScreens(model, defaults: defaults)
+            await runWorkflows(model, defaults: defaults)
             if let snapshot {
                 try? await Task.sleep(for: .seconds(2.5))
                 writeSnapshots(to: snapshot)
@@ -788,7 +800,7 @@ enum DebugAutomation {
         }
     }
 
-    private static func writeSnapshots(to path: String) {
+    static func writeSnapshots(to path: String) {
         let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && $0.frame.width > 40 }
         let main = windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } ?? windows.first
         let ordered = (main.map { [$0] } ?? []) + windows.filter { $0 !== main }

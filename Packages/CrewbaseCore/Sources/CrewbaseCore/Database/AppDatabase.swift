@@ -358,6 +358,16 @@ public final class AppDatabase: Sendable {
             // One connection per app per space, and one Global (NULL spaceId) per app.
             try db.execute(sql: "CREATE UNIQUE INDEX appConnection_on_app_space ON appConnection(app, IFNULL(spaceId, ''))")
         }
+        // Workflows may belong to a space for filtering (PRD 7.13); deleting the space keeps the workflow.
+        // Workflow runs still cascade with their workflow; `run` (usage) rows keep no foreign keys.
+        m.registerMigration("v6-workflows") { db in
+            try db.alter(table: "workflow") { t in
+                t.add(column: "spaceId", .text).references("space", onDelete: .setNull)
+            }
+            try db.create(index: "workflow_on_spaceId", on: "workflow", columns: ["spaceId"])
+            try db.create(index: "workflowRun_on_workflowId", on: "workflowRun", columns: ["workflowId", "startedAt"])
+            try db.create(index: "workflowRun_on_status", on: "workflowRun", columns: ["status"])
+        }
         return m
     }
 }

@@ -97,8 +97,16 @@ struct MenuBarContent: View {
         CBMenuGroupLabel(String(localized: "Needs You"))
         let tasks = Array(model.needsYouTasks.prefix(3))
         let unseen = model.unseenReplies.sorted { $0.value > $1.value }.compactMap { model.agent(id: $0.key) }
-        if tasks.isEmpty, unseen.isEmpty {
+        let approvals = Array(model.waitingApprovals.prefix(3))
+        if tasks.isEmpty, unseen.isEmpty, approvals.isEmpty {
             MenuInfoRow(symbol: "checkmark.circle", title: String(localized: "Nothing needs you"), muted: true)
+        }
+        ForEach(approvals) { approval in
+            MenuActionRow(symbol: "checkmark.seal", title: String(localized: "Approve “\(approval.workflowName)”"),
+                          detail: approval.message) {
+                model.openWorkflow(id: approval.workflowId, showRuns: true)
+                model.showMainWindow()
+            }
         }
         ForEach(tasks) { task in
             if let agent = model.agent(id: task.agentId) {

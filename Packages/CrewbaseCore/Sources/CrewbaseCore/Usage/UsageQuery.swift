@@ -176,6 +176,8 @@ public enum UsageLabel {
     public static let noSkill = "No Skill"
     public static let personal = "Personal"
     public static let deletedSpace = "Deleted Space"
+    /// Usage of workflow LLM steps, which have no agent.
+    public static let workflowSteps = "Workflow LLM Steps"
 
     /// "Writer (Deleted)", or the generic label when no name was recorded.
     public static func deleted(_ name: String?, fallback: String) -> String {
@@ -294,8 +296,11 @@ extension AppDatabase {
                                    """,
                                joins: "LEFT JOIN agent a ON a.id = r.agentId")
             .map { key, name, runs, cost, tokens, recorded in
-                UsageGroup(key: key, label: name ?? UsageLabel.deleted(recorded, fallback: UsageLabel.deletedAgent),
-                           runs: runs, costUsd: cost, tokens: tokens, isDeleted: name == nil)
+                // Workflow LLM steps run without an agent.
+                key.isEmpty
+                    ? UsageGroup(key: key, label: UsageLabel.workflowSteps, runs: runs, costUsd: cost, tokens: tokens)
+                    : UsageGroup(key: key, label: name ?? UsageLabel.deleted(recorded, fallback: UsageLabel.deletedAgent),
+                                 runs: runs, costUsd: cost, tokens: tokens, isDeleted: name == nil)
             }
         // A run counts toward every skill assigned when it ran; runs without skills go to "No Skill".
         let skill = try groups(key: "COALESCE(j.value, '')", label: "j.value",
