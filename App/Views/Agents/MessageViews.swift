@@ -59,6 +59,18 @@ private struct UserBubble: View {
     let message: ChatMessage
 
     var body: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            if let files = message.meta.attachments, !files.isEmpty {
+                HStack(spacing: 6) {
+                    Spacer(minLength: 80)
+                    ForEach(files, id: \.self) { AttachmentChip(name: ($0 as NSString).lastPathComponent) }
+                }
+            }
+            bubble
+        }
+    }
+
+    private var bubble: some View {
         HStack {
             Spacer(minLength: 80)
             Text(message.content)
@@ -121,11 +133,7 @@ struct AgentReply: View {
                 TypingIndicator()
             }
             if let error = message.meta.error, !error.isEmpty {
-                Text(error)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(Theme.error)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 4)
+                RunErrorCard(message: message, error: error)
             }
             HStack(spacing: 10) {
                 StepsDisclosure(steps: steps, working: message.isStreaming)
@@ -149,6 +157,73 @@ struct AgentReply: View {
         }
         if message.meta.status == .stopped { parts.append(String(localized: "Stopped")) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// A failed run: one short line, with the CLI's stderr tail under "Show Details".
+struct RunErrorCard: View {
+    let message: ChatMessage
+    let error: String
+    @State private var open = false
+
+    /// Older messages stored the raw stderr tail as the error; summarize those here.
+    private var summary: String {
+        if message.meta.errorDetail != nil || (!error.contains("\n") && error.count <= RunErrorSummary.maxLength) {
+            return error
+        }
+        return RunErrorSummary.summarize(provider: message.meta.provider ?? .claude, error: error)
+    }
+
+    private var detail: String? {
+        if let detail = message.meta.errorDetail, !detail.isEmpty { return detail }
+        return summary == error ? nil : error
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.error)
+                Text(summary)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                Spacer(minLength: 6)
+                if detail != nil {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.15)) { open.toggle() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(open ? "Hide Details" : "Show Details")
+                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                                .rotationEffect(.degrees(open ? 180 : 0))
+                        }
+                    }
+                    .buttonStyle(CBLinkButtonStyle())
+                }
+            }
+            if open, let detail {
+                ScrollView {
+                    Text(detail)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Theme.muted)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                }
+                .frame(maxHeight: 220)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ground))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.line))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.error.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.error.opacity(0.35)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Error: \(summary)")
     }
 }
 

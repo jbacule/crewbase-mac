@@ -611,6 +611,8 @@ enum SettingsSheet {
     case addAccount(SignInFlow)
     case rename(Account)
     case remove(Account)
+    case newSpace
+    case deleteSpace(Space)
 }
 
 struct SettingsSheetView: View {
@@ -619,6 +621,10 @@ struct SettingsSheetView: View {
 
     var body: some View {
         switch sheet {
+        case .newSpace:
+            NewSpaceSheet { model.settingsSheet = nil } created: { model.settingsSpaceId = $0.id }
+        case .deleteSpace(let space):
+            DeleteSpaceSheet(space: space)
         case .addAccount(let flow):
             AddAccountSheet(flow: flow) { model.settingsSheet = nil }
         case .rename(let account):

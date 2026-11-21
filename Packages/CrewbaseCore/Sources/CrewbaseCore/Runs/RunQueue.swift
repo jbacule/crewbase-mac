@@ -60,18 +60,21 @@ public actor RunQueue {
     private let database: AppDatabase
     private let detector: ProviderDetector
     private let secrets: any SecretStore
+    private let toolServer: ToolServerLaunch?
     private var queue: [Job] = []
     private var active: [String: Active] = [:]
     private var subscribers: [UUID: AsyncStream<RunEvent>.Continuation] = [:]
     /// 0 means no limit.
     private var maxConcurrent: Int
 
+    /// `toolServer` is how Claude runs start Crewbase's MCP tool server; nil runs without memory tools.
     public init(database: AppDatabase, detector: ProviderDetector, secrets: any SecretStore = KeychainStore(),
-                maxConcurrent: Int = 0) {
+                maxConcurrent: Int = 0, toolServer: ToolServerLaunch? = nil) {
         self.database = database
         self.detector = detector
         self.secrets = secrets
         self.maxConcurrent = maxConcurrent
+        self.toolServer = toolServer
     }
 
     public func setMaxConcurrent(_ n: Int) {
@@ -110,12 +113,18 @@ public actor RunQueue {
     }
 
     /// Adds the user's message to the thread and queues a run. Returns when the run ends.
+    /// `attachments` are workspace-relative paths of files already copied into the agent's `uploads/`;
+    /// the prompt lists them for the agent.
     @discardableResult
-    public func send(agentId: String, threadId: String, text: String,
+    public func send(agentId: String, threadId: String, text: String, attachments: [String] = [],
                      source: ThreadSource = .chat) async throws -> RunResult {
         if isBusy(threadId: threadId) { throw RunQueueError.alreadyRunning }
-        try database.addUserMessage(threadId: threadId, text: text)
-        return try await enqueue(agentId: agentId, threadId: threadId, prompt: text, source: source)
+        try database.addUserMessage(threadId: threadId, text: text, attachments: attachments)
+        var prompt = text
+        if !attachments.isEmpty, let agent = try database.agent(id: agentId) {
+            prompt += LibraryScanner.attachmentNote(attachments, workspace: agent.workspaceDir)
+        }
+        return try await enqueue(agentId: agentId, threadId: threadId, prompt: prompt, source: source)
     }
 
     /// Queues a run for a prompt whose user message is already stored.
@@ -179,7 +188,7 @@ public actor RunQueue {
         let provider = agent.provider
         let status = await detector.status(provider)
         let account = try database.resolveAccount(for: agent)
-        let env = RunEnvironment.assemble(base: await detector.runEnvironment(), provider: provider,
+        var env = RunEnvironment.assemble(base: await detector.runEnvironment(), provider: provider,
                                           account: account, apiKey: secrets.apiKey(for: provider),
                                           agentId: agent.id)
         let workspace = agent.workspaceDir
@@ -194,10 +203,23 @@ public actor RunQueue {
             }
         }
 
-        let memories = (try? database.memories(agentId: agent.id).map(\.text)) ?? []
-        let timeZone = (try? database.setting("timezone", as: String.self)).flatMap(TimeZone.init(identifier:)) ?? .current
-        let system = SystemPromptBuilder.build(agent: agent, workspace: workspace, memories: memories, timeZone: timeZone)
+        var state0Error: String?
+        let toolServerAvailable = provider == .claude && toolServer != nil
+        let assembled = database.assemblePrompt(for: agent, toolServerAvailable: toolServerAvailable)
+        let system = assembled.system
+        let skills = assembled.skills
+        if provider.info.nativeSkills {
+            do {
+                try SkillSync.sync(workspace: URL(fileURLWithPath: workspace, isDirectory: true), skills: skills)
+            } catch {
+                state0Error = "Couldn't write skills to the workspace: \(error.localizedDescription)"
+            }
+        }
         let settings = (try? database.providerSettings()) ?? ProviderSettings()
+        let mcpConfig = toolServerAvailable ? toolServer?.mcpConfig(agentId: agent.id) : nil
+        // Claude Code's own auto memory would compete with Crewbase's memory tools; keep it off unless the
+        // person runs with their own Claude Code setup.
+        if toolServerAvailable, !settings.useMyClaudeSetup { env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1" }
 
         var history: [(role: MessageRole, content: String)] = []
         if provider.info.mode == .plainText {
@@ -205,12 +227,14 @@ public actor RunQueue {
             history = all.dropLast().suffix(20).map { ($0.role, $0.content) }
         }
 
-        let args = CommandBuilder.arguments(for: RunCommandInput(
-            agent: agent, prompt: job.prompt, systemPrompt: system, resumeId: resumeId, workspace: workspace,
-            history: history, useMyClaudeSetup: settings.useMyClaudeSetup))
+        func arguments(resume: String?) -> [String] {
+            CommandBuilder.arguments(for: RunCommandInput(
+                agent: agent, prompt: job.prompt, systemPrompt: system, resumeId: resume, workspace: workspace,
+                history: history, useMyClaudeSetup: settings.useMyClaudeSetup, mcpConfig: mcpConfig))
+        }
 
-        let run = RunRecord(agentId: agent.id, threadId: thread.id, accountId: account?.id, source: job.source,
-                            provider: provider, model: agent.model)
+        let run = RunRecord(agentId: agent.id, spaceId: agent.spaceId, threadId: thread.id, accountId: account?.id,
+                            source: job.source, provider: provider, model: agent.model, skills: skills.map(\.name))
         let messageId = newID()
         let streamingMeta = MessageMeta(streaming: true, steps: [], runId: run.id, model: agent.model, provider: provider)
         try await database.writer.write { db in
@@ -220,48 +244,31 @@ public actor RunQueue {
         }
         emit(.started(threadId: thread.id, agentId: agent.id, messageId: messageId, runId: run.id))
 
+        var resumeUsed = resumeId
         var state = RunState(sessionId: resumeId)
         var exitCode: Int32 = 0
         var stderrTail = ""
 
         if !status.installed || status.path == nil {
             state.error = "\(provider.info.name) (\(provider.info.binary)) is not installed on this Mac."
+        } else if let message = state0Error {
+            state.error = message
         } else if !entry.stopped, let path = status.path {
-            do {
-                let (process, stdout, stderr) = try ProcessRunner.launch(path, args, env: env,
-                                                                         cwd: URL(fileURLWithPath: workspace))
-                entry.process = process
-                if entry.stopped { process.terminate() }
-                let stderrTask = Task.detached { () -> String in
-                    var tail = ""
-                    for await line in ProcessRunner.lines(stderr) {
-                        tail += line + "\n"
-                        if tail.count > 20_000 { tail = String(tail.suffix(20_000)) }
-                    }
-                    return tail
-                }
-                let parser = Parsers.parser(for: provider)
-                let flusher = Flusher(database: database, messageId: messageId, meta: streamingMeta)
-                for await line in ProcessRunner.lines(stdout) {
-                    let outputs = parser.consume(line, into: &state)
-                    guard !outputs.isEmpty else { continue }
-                    for output in outputs {
-                        switch output {
-                        case .delta(let text):
-                            emit(.delta(threadId: thread.id, messageId: messageId, text: text))
-                        case .step(let step):
-                            emit(.step(threadId: thread.id, messageId: messageId, step: step))
-                        }
-                    }
-                    await flusher.update(text: state.text, steps: state.steps)
-                }
-                exitCode = await process.waitForExit()
-                stderrTail = await stderrTask.value
-                await flusher.cancel()
-            } catch {
-                state.error = error.localizedDescription
-                exitCode = -1
+            let flusher = Flusher(database: database, messageId: messageId, meta: streamingMeta)
+            (state, exitCode, stderrTail) = await runProcess(path: path, args: arguments(resume: resumeUsed), env: env,
+                                                            workspace: workspace, provider: provider,
+                                                            resumeId: resumeUsed, threadId: thread.id,
+                                                            messageId: messageId, entry: entry, flusher: flusher)
+            // A saved Claude session can disappear (e.g. its folder moved); start the chat fresh instead.
+            if resumeUsed != nil, !entry.stopped, state.text.isEmpty,
+               (stderrTail + (state.error ?? "")).localizedCaseInsensitiveContains("no conversation found") {
+                resumeUsed = nil
+                (state, exitCode, stderrTail) = await runProcess(path: path, args: arguments(resume: nil), env: env,
+                                                                workspace: workspace, provider: provider,
+                                                                resumeId: nil, threadId: thread.id,
+                                                                messageId: messageId, entry: entry, flusher: flusher)
             }
+            await flusher.cancel()
         }
 
         let finalStatus: RunStatus
@@ -279,12 +286,19 @@ public actor RunQueue {
         let trimmed = state.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalText = trimmed.isEmpty && finalStatus == .stopped ? "_Stopped._" : trimmed
         let finished = nowMillis()
+        let detail = Self.errorDetail(error: state.error, stderr: stderrTail)
         let finalMeta = MessageMeta(steps: state.steps, runId: run.id, model: agent.model, provider: provider,
-                                    status: finalStatus, error: state.error, durationMs: finished - run.startedAt)
+                                    status: finalStatus,
+                                    error: state.error.map { RunErrorSummary.summarize(provider: provider, error: $0) },
+                                    errorDetail: finalStatus == .error ? detail : nil,
+                                    durationMs: finished - run.startedAt)
         let finalState = state
+        let finalResume = resumeUsed
         try await database.writer.write { db in
-            if let sid = finalState.sessionId, sid != resumeId, provider.info.resumable {
+            if let sid = finalState.sessionId, sid != finalResume, provider.info.resumable {
                 try db.execute(sql: "UPDATE thread SET sessionId = ? WHERE id = ?", arguments: [sid, thread.id])
+            } else if finalResume == nil, resumeId != nil {
+                try db.execute(sql: "UPDATE thread SET sessionId = NULL WHERE id = ?", arguments: [thread.id])
             }
             if var message = try ChatMessage.fetchOne(db, key: messageId) {
                 message.content = finalText
@@ -305,10 +319,63 @@ public actor RunQueue {
             if let rate = finalState.rateLimit, let accountId = account?.id {
                 try AppDatabase.recordRateLimit(db, accountId: accountId, snapshot: rate)
             }
+            // The tool server writes memories from its own process; tell observers to look again.
+            if toolServerAvailable { try db.notifyChanges(in: Table("memory")) }
         }
         emit(.finished(threadId: thread.id, agentId: agent.id, messageId: messageId, status: finalStatus,
                        error: state.error))
         return RunResult(text: finalText, status: finalStatus, runId: run.id, error: state.error)
+    }
+}
+
+extension RunQueue {
+    /// Runs one CLI process to the end, streaming its output as run events.
+    private func runProcess(path: String, args: [String], env: [String: String], workspace: String,
+                            provider: ProviderID, resumeId: String?, threadId: String, messageId: String,
+                            entry: Active, flusher: Flusher) async -> (RunState, Int32, String) {
+        var state = RunState(sessionId: resumeId)
+        do {
+            let (process, stdout, stderr) = try ProcessRunner.launch(path, args, env: env,
+                                                                     cwd: URL(fileURLWithPath: workspace))
+            entry.process = process
+            if entry.stopped { process.terminate() }
+            let stderrTask = Task.detached { () -> String in
+                var tail = ""
+                for await line in ProcessRunner.lines(stderr) {
+                    tail += line + "\n"
+                    if tail.count > 20_000 { tail = String(tail.suffix(20_000)) }
+                }
+                return tail
+            }
+            let parser = Parsers.parser(for: provider)
+            for await line in ProcessRunner.lines(stdout) {
+                let outputs = parser.consume(line, into: &state)
+                guard !outputs.isEmpty else { continue }
+                for output in outputs {
+                    switch output {
+                    case .delta(let text):
+                        emit(.delta(threadId: threadId, messageId: messageId, text: text))
+                    case .step(let step):
+                        emit(.step(threadId: threadId, messageId: messageId, step: step))
+                    }
+                }
+                await flusher.update(text: state.text, steps: state.steps)
+            }
+            let code = await process.waitForExit()
+            return (state, code, await stderrTask.value)
+        } catch {
+            state.error = error.localizedDescription
+            return (state, -1, "")
+        }
+    }
+
+    /// The text behind "Show Details": the error plus the last 40 lines of stderr.
+    static func errorDetail(error: String?, stderr: String) -> String? {
+        let tail = PlainTextParser.stripANSI(stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "\n", omittingEmptySubsequences: false).suffix(40).joined(separator: "\n")
+        if tail.isEmpty { return error }
+        if let error, !tail.contains(error) { return error + "\n\n" + tail }
+        return tail
     }
 }
 

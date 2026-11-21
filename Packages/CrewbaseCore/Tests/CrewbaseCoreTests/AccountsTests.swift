@@ -4,7 +4,7 @@ import XCTest
 
 private func tempPaths() -> AppPaths {
     let base = FileManager.default.temporaryDirectory.appendingPathComponent("crewbase-tests-\(UUID().uuidString)")
-    return AppPaths(supportDir: base.appendingPathComponent("support"), agentsDir: base.appendingPathComponent("agents"))
+    return AppPaths(supportDir: base.appendingPathComponent("support"), workspaceRoot: base.appendingPathComponent("agents"))
 }
 
 private func snapshot(fiveHour: Double?, sevenDay: Double? = nil, resets: Int64?) -> RateLimitSnapshot {
@@ -476,7 +476,7 @@ final class FakeCLIFlowTests: XCTestCase {
             case "$*" in *claude-haiku-5-5*"Reply with exactly: OK"*|*"Reply with exactly: OK"*claude-haiku-5-5*) ;; *) echo "bad args: $*" >&2; exit 3;; esac
             echo '{"type":"result","result":"OK","usage":{}}'
             """#)
-        let paths = AppPaths(supportDir: tempDir.appendingPathComponent("support"), agentsDir: tempDir.appendingPathComponent("agents"))
+        let paths = AppPaths(supportDir: tempDir.appendingPathComponent("support"), workspaceRoot: tempDir.appendingPathComponent("agents"))
         let db = try AppDatabase.inMemory(paths: paths)
         let tester = ConnectionTester(database: db, detector: ProviderDetector(overrides: [.claude: cli]),
                                       secrets: MemorySecretStore())

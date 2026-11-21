@@ -13,6 +13,23 @@ import Foundation
 ///   -debugAddAccountSheet claude         show the Add Account sheet (ready state; nothing is run)
 ///   -debugRingPopover YES                show the first usage ring's popover
 ///   -debugReport /tmp/report.json        write Test Connection results and ring data as JSON
+///   -debugCreateSpace "Name|Brief"      create a space (or reuse one with that name) and show it
+///   -debugSpaceMemory "fact"            add a shared memory to that space
+///   -debugNewAgent "Name"               create an agent in the shown space and select it
+///   -debugSelectAgent "Name"            select an agent by name
+///   -debugMoveToSpace "Name"|personal   move the selected agent (no confirmation)
+///   -debugAssignSkill code-review,…     assign catalog skills to the selected agent
+///   -debugAttach /path/a.txt,/path/b    attach files to the next message
+///   -debugSpaceFilter all|personal|Name show a space in the agents list
+///   -debugInspector main|memories|…     open the agent settings inspector at a page
+///   -debugSheet move:Name|delete|newSpace  show a main-window dialog
+///   -debugArea library                  switch areas (after sending)
+///   -debugLibraryAgent "Name"           show one agent's files in the Library
+///   -debugPreview "file name"           open a Library file's Quick Look preview
+///   -debugSpaceSettings "Name"          open Settings › Spaces at a space
+///   -debugDumpPrompt /tmp/prompt.txt    write the selected agent's system prompt (as a Claude run gets it)
+///   -debugDeleteAgents "A,B"            delete agents by name (cleanup)
+///   -debugDeleteSpaces "A,B"            delete spaces by name, moving any agents to Personal (cleanup)
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
 ///                                        shot-2.png, shot-3.png, …) when done
 @MainActor
@@ -29,10 +46,14 @@ enum DebugAutomation {
         let sheetArg = defaults.string(forKey: "debugAddAccountSheet")
         let snapshot = defaults.string(forKey: "debugSnapshot")
         let report = defaults.string(forKey: "debugReport")
+        let phase3 = ["debugCreateSpace", "debugNewAgent", "debugSelectAgent", "debugSpaceSettings", "debugDumpPrompt",
+                      "debugDeleteAgents", "debugDeleteSpaces", "debugInspector", "debugArea", "debugSpaceFilter"]
+            .contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
-                || popover || snapshot != nil else { return }
+                || popover || snapshot != nil || phase3 else { return }
         Task {
             while model.selectedAgent == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            await runSpaces(model, defaults: defaults)
             guard let agent = model.selectedAgent else { return }
             if let modelArg {
                 let parts = modelArg.split(separator: ":").map(String.init)
@@ -88,12 +109,134 @@ enum DebugAutomation {
                 model.debugPopoverAccountId = model.ringAccounts.first?.id
                 log.info("debug: ring popover for \(model.debugPopoverAccountId ?? "-", privacy: .public)")
             }
+            await runAfterSend(model, defaults: defaults)
             if let snapshot {
                 try? await Task.sleep(for: .seconds(2.5))
                 writeSnapshots(to: snapshot)
             }
             if let report { writeReport(model, to: report) }
             log.info("debug: automation finished")
+        }
+    }
+
+    private static func agent(named name: String, _ model: AppModel) -> Agent? {
+        model.agents.first { $0.agent.name.caseInsensitiveCompare(name) == .orderedSame }?.agent
+    }
+
+    private static func space(named name: String, _ model: AppModel) -> Space? {
+        model.spaces.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    /// Phase 3 setup steps that run before any message is sent.
+    private static func runSpaces(_ model: AppModel, defaults: UserDefaults) async {
+        let pause = { try? await Task.sleep(for: .milliseconds(400)) }
+        for name in (defaults.string(forKey: "debugDeleteAgents") ?? "").split(separator: ",") {
+            if let agent = agent(named: String(name), model) {
+                model.deleteAgent(agent.id)
+                log.info("debug: deleted agent \(name, privacy: .public)")
+                await pause()
+            }
+        }
+        for name in (defaults.string(forKey: "debugDeleteSpaces") ?? "").split(separator: ",") {
+            if let space = space(named: String(name), model) {
+                let error = model.deleteSpace(space, moveAgentsToPersonal: true)
+                log.info("debug: deleted space \(name, privacy: .public) error=\(error ?? "-", privacy: .public)")
+                await pause()
+            }
+        }
+        if let arg = defaults.string(forKey: "debugCreateSpace") {
+            let parts = arg.components(separatedBy: "|")
+            let existing = space(named: parts[0], model)
+            if let target = existing ?? model.createSpace(name: parts[0]) {
+                if parts.count > 1 {
+                    var next = target
+                    next.brief = parts.dropFirst().joined(separator: "|").replacingOccurrences(of: "\\n", with: "\n")
+                    model.updateSpace(next)
+                }
+                if let fact = defaults.string(forKey: "debugSpaceMemory"),
+                   (try? model.database?.spaceMemories(spaceId: target.id).contains { $0.text == fact }) != true {
+                    _ = model.addMemory(spaceId: target.id, text: fact)
+                }
+                await pause()
+                model.spaceFilter = .space(target.id)
+                log.info("debug: space \(target.name, privacy: .public) slug=\(target.slug, privacy: .public)")
+            }
+        }
+        if let filter = defaults.string(forKey: "debugSpaceFilter") {
+            switch filter {
+            case "all": model.spaceFilter = .all
+            case "personal": model.spaceFilter = .personal
+            default: if let s = space(named: filter, model) { model.spaceFilter = .space(s.id) }
+            }
+        }
+        if let name = defaults.string(forKey: "debugNewAgent") {
+            if let existing = agent(named: name, model) {
+                model.selectAgent(existing.id)
+            } else if let agent = model.createAgent(name: name, openSettings: false) {
+                log.info("debug: created agent \(name, privacy: .public) at \(agent.workspaceDir, privacy: .public)")
+            }
+            await pause()
+        }
+        if let name = defaults.string(forKey: "debugSelectAgent"), let agent = agent(named: name, model) {
+            model.selectAgent(agent.id)
+            await pause()
+        }
+        if let target = defaults.string(forKey: "debugMoveToSpace"), let agent = model.selectedAgent {
+            let spaceId = target == "personal" ? nil : space(named: target, model)?.id
+            let error = model.moveAgent(agent.id, toSpace: spaceId)
+            await pause()
+            log.info("debug: moved \(agent.name, privacy: .public) error=\(error ?? "-", privacy: .public) now=\(model.selectedAgent?.workspaceDir ?? "-", privacy: .public)")
+        }
+        if let slugs = defaults.string(forKey: "debugAssignSkill"), let agent = model.selectedAgent {
+            for slug in slugs.split(separator: ",") { model.setSkill(slug: String(slug), assigned: true, agentId: agent.id) }
+            await pause()
+        }
+        if let files = defaults.string(forKey: "debugAttach") {
+            model.attach(files.split(separator: ",").map { URL(fileURLWithPath: String($0)) })
+        }
+        if let path = defaults.string(forKey: "debugDumpPrompt"), let agent = model.selectedAgent, let db = model.database {
+            let prompt = db.assemblePrompt(for: agent, toolServerAvailable: true)
+            try? prompt.system.write(toFile: path, atomically: true, encoding: .utf8)
+            log.info("debug: prompt written to \(path, privacy: .public)")
+        }
+    }
+
+    /// Phase 3 steps that show screens after messages are sent.
+    private static func runAfterSend(_ model: AppModel, defaults: UserDefaults) async {
+        if let page = defaults.string(forKey: "debugInspector") {
+            let pages: [String: InspectorPage] = ["main": .main, "profile": .profile, "instructions": .instructions,
+                                                  "memories": .memories, "skills": .skills]
+            model.inspectorPage = pages[page] ?? .main
+            model.inspectorOpen = true
+        }
+        if let sheet = defaults.string(forKey: "debugSheet"), let agent = model.selectedAgent {
+            if sheet.hasPrefix("move:") {
+                let name = String(sheet.dropFirst(5))
+                model.mainSheet = .moveAgent(agentId: agent.id, toSpace: space(named: name, model)?.id)
+            } else if sheet == "delete" {
+                model.mainSheet = .deleteAgent(agent.id)
+            } else if sheet == "newSpace" {
+                model.mainSheet = .newSpace
+            }
+        }
+        if let area = defaults.string(forKey: "debugArea"), let value = Area(rawValue: area) {
+            model.area = value
+            if let name = defaults.string(forKey: "debugLibraryAgent"), let agent = agent(named: name, model) {
+                model.libraryScope = .agent(agent.id)
+            }
+            if value == .library {
+                model.refreshLibrary()
+                try? await Task.sleep(for: .seconds(1.5))
+                if let name = defaults.string(forKey: "debugPreview") {
+                    model.libraryPreview = model.libraryFiles.first { $0.name == name }
+                }
+                for file in model.libraryFiles.prefix(40) {
+                    log.info("debug: library \(file.relativePath, privacy: .public) agent=\(file.agentId, privacy: .public)")
+                }
+            }
+        }
+        if let name = defaults.string(forKey: "debugSpaceSettings") {
+            model.openSpaceSettings(space(named: name, model)?.id)
         }
     }
 

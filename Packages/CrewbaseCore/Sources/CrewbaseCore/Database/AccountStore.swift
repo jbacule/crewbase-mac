@@ -191,8 +191,10 @@ extension AppDatabase {
         try writer.read { db in
             let accounts = try Self.fetchAccounts(db, provider: agent.provider)
             let settings = try Self.fetchProviderSettings(db)
+            let space = try agent.spaceId.flatMap { try Space.fetchOne(db, key: $0) }
             return AccountPool.select(agent: agent, accounts: accounts,
-                                      poolingEnabled: settings.isPooling(agent.provider), now: now)
+                                      poolingEnabled: settings.isPooling(agent.provider),
+                                      spaceDefaultAccountId: space?.defaultAccountId(for: agent.provider), now: now)
         }
     }
 

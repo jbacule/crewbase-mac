@@ -78,7 +78,7 @@ final class DatabaseTests: XCTestCase {
     }
 
     var paths: AppPaths {
-        AppPaths(supportDir: tempDir.appendingPathComponent("Support"), agentsDir: tempDir.appendingPathComponent("Agents"))
+        AppPaths(supportDir: tempDir.appendingPathComponent("Support"), workspaceRoot: tempDir.appendingPathComponent("Agents"))
     }
 
     func testOpenStandardSeedsAssistantWithPrivateFile() throws {
@@ -90,7 +90,7 @@ final class DatabaseTests: XCTestCase {
         XCTAssertEqual(a.provider, .claude)
         XCTAssertEqual(a.model, "claude-sonnet-5-5")
         XCTAssertEqual(a.effort, "medium")
-        XCTAssertEqual(a.workspaceDir, paths.agentsDir.appendingPathComponent("assistant").path)
+        XCTAssertEqual(a.workspaceDir, paths.personalDir.appendingPathComponent("assistant").path)
         XCTAssertTrue(FileManager.default.fileExists(atPath: a.workspaceDir))
         let attrs = try FileManager.default.attributesOfItem(atPath: paths.databaseURL.path)
         XCTAssertEqual((attrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
@@ -165,7 +165,7 @@ final class RunQueueTests: XCTestCase {
     }
 
     private func makeDatabase() throws -> AppDatabase {
-        try AppDatabase.inMemory(paths: AppPaths(supportDir: tempDir, agentsDir: tempDir.appendingPathComponent("Agents")))
+        try AppDatabase.inMemory(paths: AppPaths(supportDir: tempDir, workspaceRoot: tempDir.appendingPathComponent("Agents")))
     }
 
     func testClaudeRunStoresReplyRunAndSession() async throws {

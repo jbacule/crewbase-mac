@@ -24,6 +24,8 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
     public static let databaseTableName = "agent"
 
     public var id: String
+    /// nil means Personal (no client space).
+    public var spaceId: String?
     public var name: String
     public var title: String
     public var summary: String
@@ -41,13 +43,14 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
     public var updatedAt: Int64
 
     public init(
-        id: String = newID(), name: String, title: String = "", summary: String = "",
+        id: String = newID(), spaceId: String? = nil, name: String, title: String = "", summary: String = "",
         avatar: String = "🤖", color: String = "#2DD4BF", provider: ProviderID = .claude,
         model: String? = nil, effort: String? = "medium", accountId: String? = nil,
         instructions: String = "", permission: Permission = .standard, pinnedToDock: Bool = false,
         workspaceDir: String, createdAt: Int64 = nowMillis(), updatedAt: Int64 = nowMillis()
     ) {
         self.id = id
+        self.spaceId = spaceId
         self.name = name
         self.title = title
         self.summary = summary
@@ -114,12 +117,16 @@ public struct MessageMeta: Codable, Sendable, Hashable {
     public var model: String?
     public var provider: ProviderID?
     public var status: RunStatus?
+    /// A short, one-line description of a failed run.
     public var error: String?
+    /// The CLI's stderr tail behind `error`, shown under "Show Details".
+    public var errorDetail: String?
     public var durationMs: Int64?
 
     public init(streaming: Bool? = nil, steps: [Step]? = nil, attachments: [String]? = nil,
                 runId: String? = nil, model: String? = nil, provider: ProviderID? = nil,
-                status: RunStatus? = nil, error: String? = nil, durationMs: Int64? = nil) {
+                status: RunStatus? = nil, error: String? = nil, errorDetail: String? = nil,
+                durationMs: Int64? = nil) {
         self.streaming = streaming
         self.steps = steps
         self.attachments = attachments
@@ -128,6 +135,7 @@ public struct MessageMeta: Codable, Sendable, Hashable {
         self.provider = provider
         self.status = status
         self.error = error
+        self.errorDetail = errorDetail
         self.durationMs = durationMs
     }
 }
@@ -166,6 +174,8 @@ public struct RunRecord: Codable, Sendable, Hashable, Identifiable, FetchableRec
 
     public var id: String
     public var agentId: String
+    /// The agent's space when the run started; later moves do not rewrite history.
+    public var spaceId: String?
     public var threadId: String
     public var accountId: String?
     public var source: ThreadSource
@@ -182,13 +192,14 @@ public struct RunRecord: Codable, Sendable, Hashable, Identifiable, FetchableRec
     public var startedAt: Int64
     public var finishedAt: Int64?
 
-    public init(id: String = newID(), agentId: String, threadId: String, accountId: String? = nil,
-                source: ThreadSource, provider: ProviderID, model: String, status: RunStatus = .running,
+    public init(id: String = newID(), agentId: String, spaceId: String? = nil, threadId: String,
+                accountId: String? = nil, source: ThreadSource, provider: ProviderID, model: String, status: RunStatus = .running,
                 error: String? = nil, costUsd: Double = 0, inputTokens: Int = 0, outputTokens: Int = 0,
                 cacheRead: Int = 0, cacheWrite: Int = 0, skills: [String] = [],
                 startedAt: Int64 = nowMillis(), finishedAt: Int64? = nil) {
         self.id = id
         self.agentId = agentId
+        self.spaceId = spaceId
         self.threadId = threadId
         self.accountId = accountId
         self.source = source
@@ -247,19 +258,106 @@ public struct Account: Codable, Sendable, Hashable, Identifiable, FetchableRecor
     }
 }
 
-// MARK: - Memory (read by the system prompt; edited in a later phase)
+// MARK: - Memory
 
+/// A saved fact. Exactly one of `agentId` (private to the agent) or `spaceId` (shared by every agent in
+/// the space) is set.
 public struct Memory: Codable, Sendable, Hashable, Identifiable, FetchableRecord, PersistableRecord {
     public static let databaseTableName = "memory"
     public var id: String
-    public var agentId: String
+    public var agentId: String?
+    public var spaceId: String?
     public var text: String
+    /// Who saved it: an agent's name, or nil when the person added it.
+    public var savedBy: String?
     public var createdAt: Int64
 
-    public init(id: String = newID(), agentId: String, text: String, createdAt: Int64 = nowMillis()) {
+    public init(id: String = newID(), agentId: String? = nil, spaceId: String? = nil, text: String,
+                savedBy: String? = nil, createdAt: Int64 = nowMillis()) {
         self.id = id
         self.agentId = agentId
+        self.spaceId = spaceId
         self.text = text
+        self.savedBy = savedBy
+        self.createdAt = createdAt
+    }
+}
+
+// MARK: - Space
+
+/// A client space: groups the agents for one client and holds what they share.
+public struct Space: Codable, Sendable, Hashable, Identifiable, FetchableRecord, PersistableRecord {
+    public static let databaseTableName = "space"
+    /// The eight swatches offered in Space Settings.
+    public static let swatches = ["#2DD4BF", "#60A5FA", "#A78BFA", "#F472B6", "#FB923C", "#FBBF24", "#34D399", "#F87171"]
+    public static let icons = ["building.2", "briefcase", "cart", "hammer", "leaf", "heart", "globe", "star",
+                               "bolt", "paintbrush", "graduationcap", "cross.case"]
+
+    public var id: String
+    public var name: String
+    public var slug: String
+    public var color: String
+    public var icon: String
+    public var brief: String
+    /// provider raw value → account id.
+    public var defaultAccountByProvider: [String: String]
+    /// App ids whose Global connection is not used in this space (Phase 7).
+    public var globalFallbackOff: [String]
+    public var sortOrder: Int
+    public var archived: Bool
+    public var createdAt: Int64
+    public var updatedAt: Int64
+
+    public init(id: String = newID(), name: String, slug: String, color: String = Space.swatches[0],
+                icon: String = "building.2", brief: String = "", defaultAccountByProvider: [String: String] = [:],
+                globalFallbackOff: [String] = [], sortOrder: Int = 0, archived: Bool = false,
+                createdAt: Int64 = nowMillis(), updatedAt: Int64 = nowMillis()) {
+        self.id = id
+        self.name = name
+        self.slug = slug
+        self.color = color
+        self.icon = icon
+        self.brief = brief
+        self.defaultAccountByProvider = defaultAccountByProvider
+        self.globalFallbackOff = globalFallbackOff
+        self.sortOrder = sortOrder
+        self.archived = archived
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    public func defaultAccountId(for provider: ProviderID) -> String? {
+        defaultAccountByProvider[provider.rawValue]
+    }
+}
+
+// MARK: - Skill
+
+public enum SkillSource: String, Codable, Sendable {
+    case marketplace, custom, github
+}
+
+public struct Skill: Codable, Sendable, Hashable, Identifiable, FetchableRecord, PersistableRecord {
+    public static let databaseTableName = "skill"
+    public var id: String
+    public var slug: String
+    public var name: String
+    /// One-line description; becomes the SKILL.md `description`.
+    public var summary: String
+    public var body: String
+    public var category: String
+    public var source: SkillSource
+    public var createdAt: Int64
+
+    public init(id: String = newID(), slug: String, name: String, summary: String, body: String,
+                category: String = "Custom", source: SkillSource = .custom, createdAt: Int64 = nowMillis()) {
+        self.id = id
+        self.slug = slug
+        self.name = name
+        self.summary = summary
+        self.body = body
+        self.category = category
+        self.source = source
         self.createdAt = createdAt
     }
 }

@@ -10,9 +10,12 @@ public struct RunCommandInput: Sendable {
     public var history: [(role: MessageRole, content: String)]
     /// Off: Claude loads only project and local settings and no MCP servers of the person's own.
     public var useMyClaudeSetup: Bool
+    /// `--mcp-config` JSON for Crewbase's tool server (Claude only).
+    public var mcpConfig: String?
 
     public init(agent: Agent, prompt: String, systemPrompt: String, resumeId: String?, workspace: String,
-                history: [(role: MessageRole, content: String)] = [], useMyClaudeSetup: Bool = false) {
+                history: [(role: MessageRole, content: String)] = [], useMyClaudeSetup: Bool = false,
+                mcpConfig: String? = nil) {
         self.agent = agent
         self.prompt = prompt
         self.systemPrompt = systemPrompt
@@ -20,6 +23,7 @@ public struct RunCommandInput: Sendable {
         self.workspace = workspace
         self.history = history
         self.useMyClaudeSetup = useMyClaudeSetup
+        self.mcpConfig = mcpConfig
     }
 }
 
@@ -36,6 +40,7 @@ public enum CommandBuilder {
                         "--include-partial-messages", "--model", agent.model,
                         "--append-system-prompt", input.systemPrompt]
             if let effort = agent.effort, !effort.isEmpty { args += ["--effort", effort] }
+            if let mcp = input.mcpConfig { args += ["--mcp-config", mcp] }
             if !input.useMyClaudeSetup { args += ["--setting-sources", "project,local", "--strict-mcp-config"] }
             if agent.permission == .full {
                 args += ["--permission-mode", "bypassPermissions"]
@@ -81,9 +86,26 @@ public enum CommandBuilder {
     }
 }
 
+/// The client space an agent works in, as the system prompt shows it.
+public struct SpacePromptContext: Sendable, Hashable {
+    public var name: String
+    public var brief: String
+    public var memories: [String]
+
+    public init(name: String, brief: String, memories: [String]) {
+        self.name = name
+        self.brief = brief
+        self.memories = memories
+    }
+}
+
 public enum SystemPromptBuilder {
+    /// PRD 7.2 and 7.13: identity, date, workspace, the client brief (after the agent's title, before its
+    /// instructions), instructions, the agent's memories, the client's shared memories, tool guidance
+    /// and, for providers without native skills, skill bodies.
     public static func build(agent: Agent, workspace: String, memories: [String],
                              timeZone: TimeZone = .current, now: Date = Date(),
+                             space: SpacePromptContext? = nil,
                              connectedApps: [String] = [], toolServerAvailable: Bool = false,
                              skills: [(name: String, body: String)] = []) -> String {
         let formatter = DateFormatter()
@@ -96,12 +118,23 @@ public enum SystemPromptBuilder {
         if !agent.summary.isEmpty { parts.append("About you: \(agent.summary)") }
         parts.append("It is \(formatter.string(from: now)) (\(timeZone.identifier)).")
         parts.append("Your workspace folder is \(workspace). Save files you create there; the user sees them in the Library.")
+        if let space {
+            let brief = space.brief.trimmingCharacters(in: .whitespacesAndNewlines)
+            parts.append("\n## Client: \(space.name)\n"
+                         + (brief.isEmpty ? "You work for \(space.name). Keep this client's work separate from other clients." : brief))
+        }
         if !agent.instructions.isEmpty { parts.append("\n## Instructions from the user\n\(agent.instructions)") }
         if !memories.isEmpty {
             parts.append("\n## What you remember about the user\n" + memories.map { "- \($0)" }.joined(separator: "\n"))
         }
+        if let space, !space.memories.isEmpty {
+            parts.append("\n## What you know about \(space.name)\n" + space.memories.map { "- \($0)" }.joined(separator: "\n"))
+        }
         if agent.provider == .claude, toolServerAvailable {
             parts.append("\nWhen the user tells you a lasting preference or fact, or asks you to remember something, call the save_memory tool.")
+            if let space {
+                parts.append("For lasting facts about \(space.name) (their product, people, rules or preferences), call save_space_memory instead, so every agent working for \(space.name) knows them. Use save_memory for facts about the user.")
+            }
             if !connectedApps.isEmpty {
                 parts.append("Connected apps you can use through your crewbase tools: \(connectedApps.joined(separator: ", ")).")
             }

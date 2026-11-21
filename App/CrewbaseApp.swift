@@ -1,7 +1,28 @@
 import CrewbaseCore
 import SwiftUI
 
+/// One binary, two modes: `--mcp-server` runs the stdio tool server for agent runs (no UI); anything
+/// else starts the app.
 @main
+enum CrewbaseMain {
+    @MainActor
+    static func main() {
+        if CommandLine.arguments.contains(ToolServerLaunch.flag) {
+            Task.detached {
+                do {
+                    try await ToolServer.run()
+                } catch {
+                    FileHandle.standardError.write(Data("crewbase tool server: \(error.localizedDescription)\n".utf8))
+                    exit(1)
+                }
+                exit(0)
+            }
+            dispatchMain()
+        }
+        CrewbaseApp.main()
+    }
+}
+
 struct CrewbaseApp: App {
     @State private var model = AppModel()
 
@@ -18,7 +39,7 @@ struct CrewbaseApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Chat") { model.newChat() }
                     .keyboardShortcut("n")
-                Button("New Agent") { model.createAgent() }
+                Button("New Agent") { _ = model.createAgent() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
             }
             CommandMenu("Chat") {
@@ -65,6 +86,7 @@ struct RootView: View {
                     switch model.area {
                     case .agents: AgentsView()
                     case .usage: UsagePlaceholderView()
+                    case .library: LibraryView()
                     default: ComingSoonView(area: model.area)
                     }
                 }
@@ -76,6 +98,9 @@ struct RootView: View {
         .ignoresSafeArea()
         .foregroundStyle(Theme.text)
         .onChange(of: model.settingsOpenToken) { openSettings() }
+        .cbSheet(isPresented: model.mainSheet != nil) {
+            if let sheet = model.mainSheet { MainSheetView(sheet: sheet) }
+        }
     }
 }
 

@@ -9,6 +9,7 @@ struct SidebarRail: View {
         VStack(spacing: 6) {
             // Room for the window's traffic-light buttons.
             Spacer().frame(height: 40)
+            BrandMark(size: 28).padding(.bottom, 10)
             ForEach(Area.top) { area in
                 RailButton(area: area, selected: model.area == area) { model.area = area }
             }
@@ -62,6 +63,8 @@ struct AgentAvatar: View {
     let emoji: String
     let color: String
     var size: CGFloat = 36
+    /// The agent's space color; draws a small mark at the bottom-right corner.
+    var spaceColor: String?
 
     var body: some View {
         let tint = Color(hexString: color)
@@ -76,6 +79,35 @@ struct AgentAvatar: View {
                 RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                     .strokeBorder(tint.opacity(0.4), lineWidth: 1)
             )
+            .overlay(alignment: .bottomTrailing) {
+                if let spaceColor {
+                    let mark = max(8, size * 0.28)
+                    RoundedRectangle(cornerRadius: mark * 0.3, style: .continuous)
+                        .fill(Color(hexString: spaceColor))
+                        .frame(width: mark, height: mark)
+                        .overlay(RoundedRectangle(cornerRadius: mark * 0.3 + 2, style: .continuous)
+                            .strokeBorder(Theme.pane, lineWidth: 2).padding(-2))
+                        .offset(x: 3, y: 3)
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// A space's icon on a tinted rounded square.
+struct SpaceIcon: View {
+    let icon: String
+    let color: String
+    var size: CGFloat = 16
+
+    var body: some View {
+        let tint = Color(hexString: color)
+        Image(systemName: icon)
+            .font(.system(size: size * 0.55, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(tint.opacity(0.15)))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).strokeBorder(tint.opacity(0.4)))
             .accessibilityHidden(true)
     }
 }

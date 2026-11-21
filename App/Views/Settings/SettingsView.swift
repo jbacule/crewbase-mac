@@ -12,6 +12,29 @@ struct SettingsView: View {
                 ForEach(SettingsSection.allCases) { section in
                     SettingsSidebarRow(section: section, selected: model.settingsSection == section) {
                         model.settingsSection = section
+                        if section == .spaces, model.settingsSpaceId == nil { model.settingsSpaceId = model.spaces.first?.id }
+                    }
+                    if section == .spaces {
+                        ForEach(model.spaces) { space in
+                            SpaceSidebarRow(space: space,
+                                            selected: model.settingsSection == .spaces && model.settingsSpaceId == space.id) {
+                                model.settingsSection = .spaces
+                                model.settingsSpaceId = space.id
+                            }
+                        }
+                        Button {
+                            model.settingsSection = .spaces
+                            model.settingsSheet = .newSpace
+                        } label: {
+                            Label("New Space", systemImage: "plus")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(Theme.faint)
+                                .padding(.leading, 30)
+                                .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
                     }
                 }
                 Spacer()
@@ -27,6 +50,7 @@ struct SettingsView: View {
             Group {
                 switch model.settingsSection {
                 case .providers: ProvidersSettingsView()
+                case .spaces: SpacesSettingsView()
                 default: SettingsPlaceholder(section: model.settingsSection)
                 }
             }
@@ -67,6 +91,38 @@ private struct SettingsSidebarRow: View {
         .buttonStyle(.plain)
         .focusEffectDisabled()
         .onHover { hovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct SpaceSidebarRow: View {
+    let space: Space
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Circle().fill(Color(hexString: space.color)).frame(width: 8, height: 8)
+                Text(space.name).lineLimit(1)
+                    .foregroundStyle(space.archived ? Theme.faint : (selected ? Theme.text : Theme.muted))
+                if space.archived {
+                    Image(systemName: "archivebox").font(.system(size: 10)).foregroundStyle(Theme.faint)
+                }
+                Spacer()
+            }
+            .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
+            .padding(.leading, 30)
+            .padding(.trailing, 8)
+            .frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Theme.cardRaised : (hovering ? Theme.card : .clear)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .onHover { hovering = $0 }
+        .accessibilityLabel(space.name)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
