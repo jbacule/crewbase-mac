@@ -83,6 +83,7 @@ final class AppModel {
             // Tasks and Schedule follow the agents list's choice until picked there.
             tasksSpaceOverride = nil
             scheduleSpaceOverride = nil
+            usageSpaceOverride = nil
         }
     }
     var collapsedSections: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "collapsedSpaceSections") ?? []) {
@@ -151,6 +152,20 @@ final class AppModel {
     @ObservationIgnored var schedulerTask: Task<Void, Never>?
     /// Routine run threads: their replies show as notes, not as unseen replies.
     @ObservationIgnored var routineThreads: Set<String> = []
+
+    // Usage (Phase 6)
+    var usageSpaceOverride: SpaceFilter?
+    var usageAgentId: String?
+    var usageMetric: UsageMetric = .cost
+    var usageDays = 30
+    var usageDimension: UsageDimension = .model
+    var usageReport: UsageReport?
+    var usageError: String?
+    @ObservationIgnored var usageGeneration = 0
+    #if DEBUG
+    /// Day key (`yyyy-MM-dd`) whose chart tooltip shows without hovering, for snapshots.
+    var debugUsageHoverDay: String?
+    #endif
 
     private var searchTask: Task<Void, Never>?
     private var started = false

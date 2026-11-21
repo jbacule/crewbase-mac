@@ -51,6 +51,11 @@ import SwiftUI
 ///   -debugRoutineEditor "Name"|new      open the routine editor
 ///   -debugScheduleAgent "Name"          show Schedule filtered to an agent (like the inspector's row)
 ///   -debugHotKey default|<keyCode>:cmd,opt,ctrl,shift  set the dock shortcut (only saved if it registers)
+///   -debugUsageRing 1                   click the Nth usage ring (opens Usage filtered to that account)
+///   -debugUsageSpace all|personal|Name  set Usage's space filter; -debugUsageAgent "Name" its agent filter
+///   -debugUsageMetric cost|tokens       -debugUsageDays 7|30|90   -debugUsageDimension model|agent|day|skill|source|space
+///   -debugUsageHover 2026-11-21|last    show the daily chart's tooltip for a day
+///   -debugUsageReport /tmp/usage.json   write the shown usage report (totals and every breakdown) as JSON
 ///   -debugQuitWhenDone YES              quit after the automation finishes
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
 ///                                        shot-2.png, shot-3.png, …) when done
@@ -73,7 +78,8 @@ enum DebugAutomation {
                       "debugDock", "debugPinAgents", "debugUnpinAgents", "debugMenuBarSnapshot", "debugLoginItem",
                       "debugWindowSize", "debugDockEdge", "debugTask", "debugRoutine", "debugRoutineTestRun",
                       "debugRoutineEditor", "debugDeleteRoutines", "debugDeleteTasks", "debugScheduleAgent",
-                      "debugHotKey"]
+                      "debugHotKey", "debugUsageRing", "debugUsageSpace", "debugUsageAgent", "debugUsageMetric",
+                      "debugUsageDays", "debugUsageDimension", "debugUsageHover", "debugUsageReport"]
             .contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
                 || popover || snapshot != nil || phase3 else { return }
@@ -138,6 +144,7 @@ enum DebugAutomation {
             await runAfterSend(model, defaults: defaults)
             await runDock(model, defaults: defaults)
             await runTasksAndSchedule(model, defaults: defaults)
+            await runUsage(model, defaults: defaults)
             if let snapshot {
                 try? await Task.sleep(for: .seconds(2.5))
                 writeSnapshots(to: snapshot)
@@ -566,6 +573,67 @@ enum DebugAutomation {
         let object: [String: Any] = ["tests": tests, "rings": rings]
         if let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
+    // MARK: Phase 6: usage
+
+    private static func runUsage(_ model: AppModel, defaults: UserDefaults) async {
+        if let ring = defaults.string(forKey: "debugUsageRing") {
+            while model.checkingSignIn { try? await Task.sleep(for: .milliseconds(100)) }
+            let index = max(0, (Int(ring) ?? 1) - 1)
+            if index < model.ringAccounts.count {
+                let account = model.ringAccounts[index]
+                model.openUsage(account: account)
+                log.info("debug: usage ring \(index + 1) clicked account=\(account.id, privacy: .public)")
+            }
+        }
+        if let arg = defaults.string(forKey: "debugUsageSpace") {
+            model.area = .usage
+            if let space = space(named: arg, model) {
+                model.usageSpaceFilter = .space(space.id)
+            } else {
+                model.usageSpaceFilter = SpaceFilter(rawValue: arg)
+            }
+        }
+        if let name = defaults.string(forKey: "debugUsageAgent") {
+            model.usageAgentId = agent(named: name, model)?.id
+        }
+        if let metric = defaults.string(forKey: "debugUsageMetric").flatMap(UsageMetric.init(rawValue:)) {
+            model.usageMetric = metric
+        }
+        if let days = defaults.string(forKey: "debugUsageDays").flatMap(Int.init) { model.usageDays = days }
+        if let dimension = defaults.string(forKey: "debugUsageDimension").flatMap(UsageDimension.init(rawValue:)) {
+            model.usageDimension = dimension
+        }
+        model.debugUsageHoverDay = defaults.string(forKey: "debugUsageHover")
+        guard model.area == .usage else { return }
+        // Let the view's task load the report for the final filters.
+        try? await Task.sleep(for: .seconds(1.5))
+        guard let path = defaults.string(forKey: "debugUsageReport"), let report = model.usageReport else { return }
+        let group = { (g: UsageGroup) -> [String: Any] in
+            ["key": g.key, "label": g.label, "runs": g.runs, "costUsd": g.costUsd, "tokens": g.tokens,
+             "share": g.share(model.usageMetric, of: report.totals)]
+        }
+        var json: [String: Any] = [
+            "filter": ["days": report.filter.days, "agentId": report.filter.agentId as Any? ?? NSNull(),
+                       "space": String(describing: report.filter.space),
+                       "accountId": report.filter.account?.accountId as Any? ?? NSNull(),
+                       "start": report.daily.first?.key ?? "", "end": report.daily.last?.key ?? ""],
+            "totals": ["runs": report.totals.runs, "costUsd": report.totals.costUsd,
+                       "inputTokens": report.totals.inputTokens, "outputTokens": report.totals.outputTokens,
+                       "cacheRead": report.totals.cacheRead, "cacheWrite": report.totals.cacheWrite],
+            "providers": report.providers.map(group),
+            "dailyNonZero": report.daily.filter { $0.runs > 0 }.map { ["day": $0.key, "runs": $0.runs, "costUsd": $0.costUsd] },
+        ]
+        var breakdowns: [String: Any] = [:]
+        for dimension in UsageDimension.allCases {
+            breakdowns[dimension.rawValue] = report.breakdown(dimension, sortedBy: model.usageMetric).map(group)
+        }
+        json["breakdowns"] = breakdowns
+        if let data = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: URL(fileURLWithPath: path))
+            log.info("debug: usage report written \(path, privacy: .public)")
         }
     }
 
