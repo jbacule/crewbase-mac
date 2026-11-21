@@ -10,6 +10,7 @@ import Foundation
 ///   -debugStopAfter 2                    stop the last message's run after N seconds
 ///   -debugTestConnection claude,codex    run Test Connection for each provider in order
 ///   -debugSettings providers:claude      open Settings at a section (and provider)
+///   -debugAddAccountSheet claude         show the Add Account sheet (ready state; nothing is run)
 ///   -debugRingPopover YES                show the first usage ring's popover
 ///   -debugReport /tmp/report.json        write Test Connection results and ring data as JSON
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
@@ -25,6 +26,7 @@ enum DebugAutomation {
         let testArg = defaults.string(forKey: "debugTestConnection")
         let settingsArg = defaults.string(forKey: "debugSettings")
         let popover = defaults.bool(forKey: "debugRingPopover")
+        let sheetArg = defaults.string(forKey: "debugAddAccountSheet")
         let snapshot = defaults.string(forKey: "debugSnapshot")
         let report = defaults.string(forKey: "debugReport")
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
@@ -75,6 +77,10 @@ enum DebugAutomation {
                 let section = SettingsSection(rawValue: parts[0]) ?? .providers
                 model.openSettings(section, provider: parts.count > 1 ? ProviderID(rawValue: parts[1]) : nil)
                 log.info("debug: settings opened at \(settingsArg, privacy: .public)")
+            }
+            if let sheetArg, let provider = ProviderID(rawValue: sheetArg) {
+                try? await Task.sleep(for: .milliseconds(500))
+                model.settingsSheet = .addAccount(SignInFlow(provider: provider))
             }
             if popover {
                 while model.checkingSignIn { try? await Task.sleep(for: .milliseconds(100)) }

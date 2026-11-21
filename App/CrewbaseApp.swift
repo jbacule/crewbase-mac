@@ -94,7 +94,7 @@ struct UsagePlaceholderView: View {
                 Text("Filtered to \(account.provider.info.name) · \(account.displayName)")
                     .foregroundStyle(Theme.muted)
                 Button("Show All Accounts") { model.usageAccountId = nil }
-                    .buttonStyle(.link)
+                    .buttonStyle(CBLinkButtonStyle())
             }
             Text("Usage charts and breakdowns arrive in a later phase.")
                 .foregroundStyle(Theme.faint)

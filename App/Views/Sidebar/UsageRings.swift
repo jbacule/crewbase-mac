@@ -135,7 +135,8 @@ struct UsageRing: View {
             updatePopover()
         }
         .onChange(of: focused) { updatePopover() }
-        .popover(isPresented: $showPopover, arrowEdge: .trailing) {
+        .focusEffectDisabled()
+        .cbPopover(isPresented: $showPopover, edge: .trailing, takesFocus: false) {
             UsagePopover(account: account)
                 .onHover { inside in
                     popoverHover = inside
@@ -182,7 +183,7 @@ struct UsagePopover: View {
         let usage = AccountUsage(account)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: account.provider.symbol).foregroundStyle(Theme.accentText)
+                ProviderMark(provider: account.provider, size: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(account.provider.info.name).font(.system(size: 13, weight: .semibold))
                     Text(account.displayName).font(.system(size: 11)).foregroundStyle(Theme.muted)
@@ -204,7 +205,7 @@ struct UsagePopover: View {
                 Text("Usage limit not reported by Codex")
                     .font(.system(size: 12)).foregroundStyle(Theme.muted)
             }
-            Divider()
+            CBDivider()
             let count = model.agentCount(using: account)
             Text(count == 1 ? String(localized: "Used by 1 agent") : String(localized: "Used by \(count) agents"))
                 .font(.system(size: 11)).foregroundStyle(Theme.muted)

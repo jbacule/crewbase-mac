@@ -13,8 +13,10 @@ struct ProvidersSettingsView: View {
             Rectangle().fill(Theme.line).frame(width: 1)
             ScrollView {
                 ProviderDetail(provider: model.settingsProvider)
-                    .padding(20)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 20)
             }
+            .scrollIndicators(.automatic)
             .id(model.settingsProvider)
         }
     }
@@ -36,63 +38,51 @@ private struct ProviderListColumn: View {
                     model.checkAgain()
                 } label: {
                     if model.checkingSignIn {
-                        ProgressView().controlSize(.small)
+                        ProgressView().controlSize(.mini)
                     } else {
-                        Text("Check Again")
+                        Image(systemName: "arrow.clockwise")
                     }
                 }
-                .controlSize(.small)
-                .help("Look for CLIs and sign-ins again")
+                .buttonStyle(CBIconButtonStyle(size: 28, bordered: true))
+                .help("Check Again")
+                .accessibilityLabel("Check Again")
             }
             .padding(.horizontal, 14)
             .padding(.top, 16)
             .padding(.bottom, 10)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
                     if model.providers.isEmpty {
                         Text("Looking for CLIs…").font(.system(size: 12)).foregroundStyle(Theme.muted)
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 8)
                     }
-                    if !installed.isEmpty { SectionLabel(String(localized: "Installed")) }
+                    if !installed.isEmpty {
+                        CBSectionLabel(String(localized: "Installed"), narrow: true).padding(.horizontal, 8).padding(.bottom, 4)
+                    }
                     ForEach(installed) { ProviderRow(provider: $0) }
                     if !missing.isEmpty, !model.providers.isEmpty {
-                        SectionLabel(String(localized: "Not Installed")).padding(.top, 8)
+                        CBSectionLabel(String(localized: "Not Installed"), narrow: true)
+                            .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 4)
                         ForEach(missing) { ProviderRow(provider: $0) }
                     }
                 }
                 .padding(.horizontal, 8)
             }
 
-            Rectangle().fill(Theme.line).frame(height: 1)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Default Provider").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.muted)
-                Picker("Default Provider", selection: Binding(
-                    get: { model.providerSettings.defaultProvider },
-                    set: { model.setSetting(SettingKey.defaultProvider, $0.rawValue) }
-                )) {
-                    ForEach(ProviderID.allCases) { Text($0.info.name).tag($0) }
-                }
-                .labelsHidden()
+            CBDivider()
+            VStack(alignment: .leading, spacing: 7) {
+                CBSectionLabel(String(localized: "Default Provider"), narrow: true)
+                CBSelect(label: String(localized: "Default Provider"),
+                         selection: Binding(get: { model.providerSettings.defaultProvider },
+                                            set: { model.setSetting(SettingKey.defaultProvider, $0.rawValue) }),
+                         options: ProviderID.allCases.map { ($0, $0.info.name) })
                 Text("New agents start on this provider.")
-                    .font(.system(size: 10)).foregroundStyle(Theme.faint)
+                    .font(.system(size: 11)).foregroundStyle(Theme.faint)
             }
             .padding(14)
         }
         .background(Theme.pane)
-    }
-}
-
-private struct SectionLabel: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Theme.faint)
-            .padding(.horizontal, 6)
-            .padding(.top, 4)
     }
 }
 
@@ -108,13 +98,9 @@ private struct ProviderRow: View {
             model.settingsProvider = provider
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: provider.symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 28, height: 28)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.cardRaised))
-                    .foregroundStyle(status?.installed == true ? Theme.accentText : Theme.faint)
+                ProviderMark(provider: provider, size: 30, active: status?.installed == true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(provider.info.name).font(.system(size: 13, weight: .medium))
+                    Text(provider.info.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
                     Text(subtitle(status)).font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 4)
@@ -123,19 +109,19 @@ private struct ProviderRow: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(height: 46)
-            .background(RoundedRectangle(cornerRadius: 10)
+            .frame(height: 48)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(selected ? Theme.accent.opacity(0.12) : (hovering ? Theme.cardRaised : .clear)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .onHover { hovering = $0 }
         .accessibilityLabel("\(provider.info.name), \(subtitle(status))")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var providerSignIn: SignInStatus.State? {
-        guard provider.supportsAccounts else { return nil }
         guard let account = model.defaultAccount(for: provider) else { return nil }
         return model.signIn[account.id]?.state
     }
@@ -155,22 +141,36 @@ private struct ProviderRow: View {
     }
 }
 
+struct ProviderMark: View {
+    let provider: ProviderID
+    var size: CGFloat = 30
+    var active = true
+
+    var body: some View {
+        Image(systemName: provider.symbol)
+            .font(.system(size: size * 0.42, weight: .semibold))
+            .foregroundStyle(active ? Theme.accentText : Theme.faint)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(Theme.cardRaised))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).strokeBorder(Theme.line))
+            .accessibilityHidden(true)
+    }
+}
+
 struct SignInDot: View {
     let state: SignInStatus.State?
 
     var body: some View {
-        Circle()
-            .fill(color)
-            .frame(width: 7, height: 7)
+        CBStatusDot(status: status, size: 8)
             .help(label)
             .accessibilityLabel(label)
     }
 
-    private var color: Color {
+    private var status: CBStatusDot.Status {
         switch state {
-        case .signedIn: Theme.success
-        case .signedOut: Theme.waiting
-        default: Theme.faint
+        case .signedIn: .done
+        case .signedOut: .waiting
+        default: .idle
         }
     }
 
@@ -191,26 +191,53 @@ private struct ProviderDetail: View {
 
     var body: some View {
         let status = model.providers[provider]
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 22) {
             ProviderHeader(provider: provider, status: status)
             if status?.installed == true {
                 if provider.supportsAccounts {
-                    AccountsCard(provider: provider)
+                    AccountsSection(provider: provider)
                 } else {
-                    SettingsCard(title: String(localized: "Sign-In"),
-                                 subtitle: String(localized: "Sign-in is managed by the \(provider.info.binary) CLI. Run it once in Terminal to sign in, or add an API key below.")) {
-                        EmptyView()
+                    DetailSection(title: String(localized: "Sign-In")) {
+                        CBCard {
+                            CBSettingsRow(title: String(localized: "Managed by the CLI"),
+                                          subtitle: String(localized: "Run \(provider.info.binary) once in Terminal to sign in, or add an API key below."))
+                        }
                     }
                 }
-                if provider.info.apiKeyEnv != nil { APIKeyCard(provider: provider) }
-                if provider == .claude { ClaudeSetupCard() }
-                ModelsCard(provider: provider)
-                TestConnectionCard(provider: provider)
+                RuntimeSection(provider: provider, status: status)
+                ModelsSection(provider: provider)
+                TestConnectionSection(provider: provider)
             } else if status != nil {
-                InstallCard(provider: provider)
+                InstallSection(provider: provider)
             }
         }
         .frame(maxWidth: 640, alignment: .leading)
+    }
+}
+
+/// A section label above a card.
+private struct DetailSection<Content: View, Accessory: View>: View {
+    let title: String
+    @ViewBuilder var accessory: () -> Accessory
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .bottom) {
+                CBSectionLabel(title)
+                Spacer()
+                accessory()
+            }
+            content()
+        }
+    }
+}
+
+extension DetailSection where Accessory == EmptyView {
+    init(title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.accessory = { EmptyView() }
+        self.content = content
     }
 }
 
@@ -220,67 +247,49 @@ private struct ProviderHeader: View {
     let status: ProviderStatus?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: provider.symbol)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(Theme.accentText)
-                .frame(width: 46, height: 46)
-                .background(RoundedRectangle(cornerRadius: 13).fill(Theme.cardRaised))
+        HStack(alignment: .center, spacing: 14) {
+            ProviderMark(provider: provider, size: 46, active: status?.installed == true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(provider.info.name).font(.system(size: 20, weight: .semibold))
-                Text(provider.info.runtime).font(.system(size: 12)).foregroundStyle(Theme.muted)
-                if let status, status.installed {
-                    HStack(spacing: 6) {
-                        Text(status.version ?? String(localized: "Unknown version"))
-                        Text("·").foregroundStyle(Theme.faint)
-                        let count = model.agentCount(provider: provider)
-                        Text(count == 1 ? String(localized: "1 agent") : String(localized: "\(count) agents"))
-                    }
-                    .font(.system(size: 12))
-                    if let path = status.path {
-                        HStack(spacing: 6) {
-                            Text(path)
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(Theme.muted)
-                                .textSelection(.enabled)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Button {
-                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-                            } label: {
-                                Image(systemName: "folder")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Reveal in Finder")
-                            .accessibilityLabel("Reveal in Finder")
-                        }
+                HStack(spacing: 8) {
+                    Text(provider.info.name).font(.system(size: 20, weight: .semibold))
+                    if status?.installed == true {
+                        CBBadge(text: String(localized: "Installed"), tone: .success)
+                    } else if status != nil {
+                        CBBadge(text: String(localized: "Not Installed"))
                     }
                 }
+                Text(provider.info.runtime).font(.system(size: 12.5)).foregroundStyle(Theme.muted)
             }
             Spacer()
         }
     }
 }
 
-private struct InstallCard: View {
+private struct InstallSection: View {
     @Environment(AppModel.self) private var model
     let provider: ProviderID
 
     var body: some View {
-        SettingsCard(title: String(localized: "Not Installed"),
-                     subtitle: String(localized: "Crewbase couldn't find \(provider.info.binary) in your login shell's PATH or the usual install folders. Install it in Terminal, then check again.")) {
-            HStack {
-                Text(provider.info.installHint)
-                    .font(.system(size: 12, design: .monospaced))
-                    .textSelection(.enabled)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Theme.cardRaised))
-                Button("Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(provider.info.installHint, forType: .string)
+        DetailSection(title: String(localized: "Install")) {
+            CBCard {
+                CBSettingsRow(title: String(localized: "\(provider.info.binary) wasn't found"),
+                              subtitle: String(localized: "Crewbase looks in your login shell's PATH and the usual install folders. Install it in Terminal, then check again."))
+                CBDivider()
+                HStack(spacing: 8) {
+                    Text(provider.info.installHint)
+                        .font(.system(size: 12, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(provider.info.installHint, forType: .string)
+                    }
+                    .buttonStyle(.cb(.secondary, .small))
+                    Button("Check Again") { model.checkAgain() }
+                        .buttonStyle(.cb(.primary, .small))
                 }
-                Button("Check Again") { model.checkAgain() }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
         }
     }
@@ -288,45 +297,44 @@ private struct InstallCard: View {
 
 // MARK: Accounts
 
-private struct AccountsCard: View {
+private struct AccountsSection: View {
     @Environment(AppModel.self) private var model
     let provider: ProviderID
-    @State private var flow: SignInFlow?
 
     var body: some View {
         let accounts = model.accounts(for: provider)
-        SettingsCard(title: String(localized: "Accounts"),
-                     subtitle: String(localized: "Each agent can run on its own account. Agents without one use the default.")) {
-            Button("Add Account") { flow = SignInFlow(provider: provider) }
+        DetailSection(title: String(localized: "Accounts")) {
+            Button {
+                model.settingsSheet = .addAccount(SignInFlow(provider: provider))
+            } label: {
+                Label("Add Account", systemImage: "plus")
+            }
+            .buttonStyle(.cb(.secondary, .small))
         } content: {
-            VStack(spacing: 0) {
+            CBCard {
                 ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
-                    if index > 0 { Rectangle().fill(Theme.line).frame(height: 1) }
+                    if index > 0 { CBDivider() }
                     AccountRow(account: account)
                 }
-            }
-            if provider == .claude {
-                Rectangle().fill(Theme.line).frame(height: 1)
-                Toggle(isOn: Binding(
-                    get: { model.providerSettings.isPooling(.claude) },
-                    set: { model.setSetting(SettingKey.pooling(.claude), $0) }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Pool Accounts").font(.system(size: 12, weight: .medium))
-                        Text("When an agent's account reaches 90% of a limit, its run moves to the account below 90% that resets soonest.")
-                            .font(.system(size: 11)).foregroundStyle(Theme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
+                if provider == .claude {
+                    CBDivider()
+                    CBSettingsRow(title: String(localized: "Pool Accounts"),
+                                  subtitle: String(localized: "When an agent's account reaches 90% of a limit, its run moves to the account below 90% that resets soonest.")) {
+                        Toggle("Pool Accounts", isOn: Binding(
+                            get: { model.providerSettings.isPooling(.claude) },
+                            set: { model.setSetting(SettingKey.pooling(.claude), $0) }
+                        ))
+                        .toggleStyle(.cb)
+                        .accessibilityLabel("Pool Accounts")
                     }
+                } else if provider == .codex {
+                    CBDivider()
+                    CBSettingsRow(title: String(localized: "Usage Limits"),
+                                  subtitle: String(localized: "Usage limit not reported by Codex. Each account keeps its sign-in in its own CODEX_HOME folder."))
                 }
-                .toggleStyle(.switch)
-                .controlSize(.small)
-            } else if provider == .codex {
-                Text("Codex keeps each account's sign-in in its own CODEX_HOME folder. Usage limits are not reported by Codex.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.faint)
             }
-        }
-        .sheet(item: $flow) { flow in
-            AddAccountSheet(flow: flow) { self.flow = nil }
+            Text("Each agent can run on its own account. Agents without one use the default.")
+                .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
         }
     }
 }
@@ -334,68 +342,60 @@ private struct AccountsCard: View {
 private struct AccountRow: View {
     @Environment(AppModel.self) private var model
     let account: Account
-    @State private var renaming = false
-    @State private var newName = ""
-    @State private var confirmRemove = false
 
     var body: some View {
         let status = model.signIn[account.id]
         let usage = AccountUsage(account)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                SignInDot(state: status?.state).padding(.top, 5)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(account.displayName).font(.system(size: 13, weight: .medium))
-                        if account.isDefault { Badge(text: String(localized: "Default")) }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                SignInDot(state: status?.state)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 7) {
+                        Text(account.displayName).font(.system(size: 14, weight: .medium))
+                        if account.isDefault { CBBadge(text: String(localized: "Default"), tone: .accent) }
                     }
-                    Text(detail(status)).font(.system(size: 11)).foregroundStyle(Theme.muted)
+                    Text(detail(status)).font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
-                Menu {
-                    Button("Rename…") {
-                        newName = account.displayName
-                        renaming = true
-                    }
-                    Button("Make Default") { model.makeDefault(account) }
-                        .disabled(account.isDefault)
-                    if let dir = account.configDir {
-                        Button("Reveal Folder in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: dir)])
-                        }
-                    }
-                    Divider()
-                    Button("Remove Account…", role: .destructive) { confirmRemove = true }
-                        .disabled(account.isSystem)
-                } label: {
+                .frame(maxWidth: .infinity, alignment: .leading)
+                CBMenuButton(accessibilityLabel: String(localized: "Account Actions")) {
                     Image(systemName: "ellipsis")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.muted)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                } menu: {
+                    CBMenu(width: 220) {
+                        CBMenuRow(title: String(localized: "Rename…"), symbol: "pencil") {
+                            model.settingsSheet = .rename(account)
+                        }
+                        CBMenuRow(title: String(localized: "Make Default"), symbol: "star") { model.makeDefault(account) }
+                            .disabled(account.isDefault)
+                        if let dir = account.configDir {
+                            CBMenuRow(title: String(localized: "Reveal Folder in Finder"), symbol: "folder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: dir)])
+                            }
+                        }
+                        CBMenuSeparator()
+                        CBMenuRow(title: String(localized: "Remove Account…"), symbol: "trash", destructive: true) {
+                            model.settingsSheet = .remove(account)
+                        }
+                        .disabled(account.isSystem)
+                    }
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .accessibilityLabel("Account Actions")
             }
             if usage.reported {
-                HStack(spacing: 16) {
+                HStack(spacing: 18) {
                     UsageBar(title: String(localized: "5-Hour"), utilization: usage.fiveHourUsed(),
                              resetsAt: usage.fiveHour?.resetsAt, compact: true)
                     UsageBar(title: String(localized: "Weekly"), utilization: usage.weeklyUsed(),
                              resetsAt: usage.sevenDay?.resetsAt, compact: true)
                 }
-                .padding(.leading, 17)
+                .padding(.leading, 20)
             }
         }
-        .padding(.vertical, 10)
-        .alert("Rename Account", isPresented: $renaming) {
-            TextField("Name", text: $newName)
-            Button("Save") { model.renameAccount(account, to: newName) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .confirmationDialog("Remove \(account.displayName)?", isPresented: $confirmRemove) {
-            Button("Remove Account", role: .destructive) { model.removeAccount(account) }
-        } message: {
-            Text("Agents using it switch to the default account. Its sign-in folder moves to the Trash.")
-        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     private func detail(_ status: SignInStatus?) -> String {
@@ -417,81 +417,96 @@ private struct AccountRow: View {
     }
 }
 
-struct Badge: View {
-    let text: String
+// MARK: Runtime, API key, Claude setup
 
-    var body: some View {
-        Text(text)
-            .font(.system(size: 10, weight: .semibold))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(Theme.accent.opacity(0.16)))
-            .foregroundStyle(Theme.accentText)
-    }
-}
-
-// MARK: API key
-
-private struct APIKeyCard: View {
+private struct RuntimeSection: View {
     @Environment(AppModel.self) private var model
     let provider: ProviderID
-    @State private var value = ""
-    @State private var error: String?
+    let status: ProviderStatus?
+    @State private var keyDraft = ""
+    @State private var keyError: String?
 
     var body: some View {
-        let saved = model.apiKeySaved[provider] == true
-        let variable = provider.info.apiKeyEnv ?? ""
-        SettingsCard(title: String(localized: "API Key"),
-                     subtitle: String(localized: "Optional. Stored in your Keychain and passed to runs as \(variable). With a key, the CLI may bill the API instead of your subscription.")) {
-            if saved { Badge(text: String(localized: "Saved in Keychain")) }
-        } content: {
-            HStack {
-                SecureField(saved ? String(localized: "Replace saved key") : String(localized: "Paste API key"), text: $value)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("API Key")
-                Button("Save") {
-                    error = model.saveAPIKey(value, for: provider)
-                    if error == nil { value = "" }
+        DetailSection(title: String(localized: "Runtime")) {
+            CBCard {
+                CBSettingsRow(title: String(localized: "Version"),
+                              subtitle: status?.version ?? String(localized: "Unknown")) {
+                    let count = model.agentCount(provider: provider)
+                    CBBadge(text: count == 1 ? String(localized: "1 agent") : String(localized: "\(count) agents"))
                 }
-                .disabled(value.trimmingCharacters(in: .whitespaces).isEmpty)
-                if saved {
-                    Button("Remove", role: .destructive) { error = model.saveAPIKey(nil, for: provider) }
+                if let path = status?.path {
+                    CBDivider()
+                    CBSettingsRow(title: String(localized: "Path"), subtitle: path) {
+                        Button {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                        } label: {
+                            Image(systemName: "folder")
+                        }
+                        .buttonStyle(.cbIcon)
+                        .help("Reveal in Finder")
+                        .accessibilityLabel("Reveal in Finder")
+                    }
                 }
-            }
-            if let error {
-                Text(error).font(.system(size: 11)).foregroundStyle(Theme.error)
+                if provider == .claude {
+                    CBDivider()
+                    CBSettingsRow(title: String(localized: "Use My Claude Code Setup"),
+                                  subtitle: String(localized: "On: runs load your ~/.claude settings, skills, plugins, hooks and MCP servers. Off: only project and local settings and Crewbase's own tools.")) {
+                        Toggle("Use My Claude Code Setup", isOn: Binding(
+                            get: { model.providerSettings.useMyClaudeSetup },
+                            set: { model.setSetting(SettingKey.useMyClaudeSetup, $0) }
+                        ))
+                        .toggleStyle(.cb)
+                        .accessibilityLabel("Use My Claude Code Setup")
+                    }
+                }
+                if let variable = provider.info.apiKeyEnv {
+                    CBDivider()
+                    apiKeyRow(variable)
+                }
             }
         }
     }
-}
 
-// MARK: Claude setup
-
-private struct ClaudeSetupCard: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        SettingsCard(title: String(localized: "Runtime")) {
-            Toggle(isOn: Binding(
-                get: { model.providerSettings.useMyClaudeSetup },
-                set: { model.setSetting(SettingKey.useMyClaudeSetup, $0) }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Use My Claude Code Setup").font(.system(size: 12, weight: .medium))
-                    Text("On: runs load your ~/.claude settings, skills, plugins, hooks and MCP servers. Off: runs use only project and local settings and Crewbase's own tools.")
-                        .font(.system(size: 11)).foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder
+    private func apiKeyRow(_ variable: String) -> some View {
+        let saved = model.apiKeySaved[provider] == true
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("API Key").font(.system(size: 14, weight: .medium))
+                if saved { CBBadge(text: String(localized: "Saved in Keychain"), tone: .success) }
+            }
+            Text("Optional. Stored in your Keychain and passed to runs as \(variable). With a key, the CLI may bill the API instead of your subscription.")
+                .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                CBTextField(placeholder: saved ? String(localized: "Replace saved key") : String(localized: "Paste API key"),
+                            text: $keyDraft, secure: true, monospaced: true) { save() }
+                Button("Save", action: save)
+                    .buttonStyle(.cb(.primary))
+                    .disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                if saved {
+                    Button("Remove") { keyError = model.saveAPIKey(nil, for: provider) }
+                        .buttonStyle(.cbDanger)
                 }
             }
-            .toggleStyle(.switch)
-            .controlSize(.small)
+            if let keyError {
+                Text(keyError).font(.system(size: 12)).foregroundStyle(Theme.error)
+            }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private func save() {
+        guard !keyDraft.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        keyError = model.saveAPIKey(keyDraft, for: provider)
+        if keyError == nil { keyDraft = "" }
     }
 }
 
 // MARK: Models
 
-private struct ModelsCard: View {
+private struct ModelsSection: View {
     @Environment(AppModel.self) private var model
     let provider: ProviderID
 
@@ -499,36 +514,37 @@ private struct ModelsCard: View {
         let info = provider.info
         let settings = model.providerSettings
         let hidden = settings.hiddenModels[provider] ?? []
-        SettingsCard(title: String(localized: "Models"),
-                     subtitle: String(localized: "Hidden models don't appear in the model picker. Agents already using one keep it.")) {
-            HStack {
-                Text("Default Model").font(.system(size: 12, weight: .medium))
-                Spacer()
-                Picker("Default Model", selection: Binding(
-                    get: { settings.defaultModel(provider) },
-                    set: { model.setSetting(SettingKey.defaultModel(provider), $0) }
-                )) {
-                    ForEach(info.models) { Text($0.name).tag($0.id) }
+        DetailSection(title: String(localized: "Models")) {
+            CBCard {
+                CBSettingsRow(title: String(localized: "Default Model"),
+                              subtitle: String(localized: "New agents and provider switches start here.")) {
+                    CBSelect(label: String(localized: "Default Model"),
+                             selection: Binding(get: { settings.defaultModel(provider) },
+                                                set: { model.setSetting(SettingKey.defaultModel(provider), $0) }),
+                             options: info.models.map { ($0.id, $0.name) }, width: 210)
                 }
-                .labelsHidden()
-                .frame(width: 220)
-            }
-            if info.models.count > 1 {
-                VStack(spacing: 6) {
-                    ForEach(info.models) { option in
-                        Toggle(isOn: Binding(
-                            get: { !hidden.contains(option.id) },
-                            set: { model.setModelHidden(!$0, provider: provider, model: option.id) }
-                        )) {
-                            HStack {
-                                Text(option.name).font(.system(size: 12))
-                                Text(option.id).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.faint)
+                if info.models.count > 1 {
+                    CBDivider()
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Show in Model Picker").font(.system(size: 14, weight: .medium))
+                        ForEach(info.models) { option in
+                            Toggle(isOn: Binding(
+                                get: { !hidden.contains(option.id) },
+                                set: { model.setModelHidden(!$0, provider: provider, model: option.id) }
+                            )) {
+                                HStack(spacing: 8) {
+                                    Text(option.name).font(.system(size: 13))
+                                    Text(option.id).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.faint)
+                                }
                             }
+                            .toggleStyle(.cbCheckbox)
+                            .disabled(option.id == settings.defaultModel(provider))
                         }
-                        .toggleStyle(.checkbox)
-                        .disabled(option.id == settings.defaultModel(provider))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Text("Agents already using a hidden model keep it.")
+                            .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
                 }
             }
         }
@@ -537,46 +553,114 @@ private struct ModelsCard: View {
 
 // MARK: Test Connection
 
-private struct TestConnectionCard: View {
+private struct TestConnectionSection: View {
     @Environment(AppModel.self) private var model
     let provider: ProviderID
 
     var body: some View {
         let state = model.testResults[provider]
-        SettingsCard(title: String(localized: "Test Connection"),
-                     subtitle: String(localized: "Runs “\(ConnectionTester.prompt)” once with \(provider.info.modelName(provider.info.testModel)) on the default account. Nothing is saved to your chats.")) {
-            Button {
-                model.testConnection(provider)
-            } label: {
-                if state == .running {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small)
-                        Text("Testing…")
-                    }
-                } else {
-                    Text("Test Connection")
-                }
-            }
-            .disabled(state == .running)
-        } content: {
-            if case .finished(let result) = state {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: result.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                        .foregroundStyle(result.ok ? Theme.success : Theme.error)
-                    VStack(alignment: .leading, spacing: 3) {
-                        if result.ok {
-                            Text("Reply: \(result.reply)").font(.system(size: 12, weight: .medium))
+        DetailSection(title: String(localized: "Test Connection")) {
+            CBCard {
+                CBSettingsRow(title: String(localized: "Send a Test Message"),
+                              subtitle: String(localized: "Runs “\(ConnectionTester.prompt)” once with \(provider.info.modelName(provider.info.testModel)) on the default account. Nothing is saved to your chats.")) {
+                    Button {
+                        model.testConnection(provider)
+                    } label: {
+                        if state == .running {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.mini).tint(Theme.accentInk)
+                                Text("Testing…")
+                            }
                         } else {
-                            Text(result.error ?? String(localized: "Failed"))
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.error)
-                                .textSelection(.enabled)
+                            Text("Test Connection")
                         }
-                        Text("\(provider.info.modelName(result.model)) · \(RelativeTime.duration(ms: result.durationMs))")
-                            .font(.system(size: 11)).foregroundStyle(Theme.faint)
                     }
+                    .buttonStyle(.cbPrimary)
+                    .disabled(state == .running)
+                }
+                if case .finished(let result) = state {
+                    CBDivider()
+                    HStack(alignment: .top, spacing: 10) {
+                        CBStatusDot(status: result.ok ? .done : .error).padding(.top, 4)
+                        VStack(alignment: .leading, spacing: 3) {
+                            if result.ok {
+                                Text("Reply: \(result.reply)").font(.system(size: 13, weight: .medium))
+                            } else {
+                                Text(result.error ?? String(localized: "Failed"))
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(Theme.error)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Text("\(provider.info.modelName(result.model)) · \(RelativeTime.duration(ms: result.durationMs))")
+                                .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
                 }
             }
         }
+    }
+}
+
+// MARK: - Sheets (drawn inside the Settings window)
+
+enum SettingsSheet {
+    case addAccount(SignInFlow)
+    case rename(Account)
+    case remove(Account)
+}
+
+struct SettingsSheetView: View {
+    @Environment(AppModel.self) private var model
+    let sheet: SettingsSheet
+
+    var body: some View {
+        switch sheet {
+        case .addAccount(let flow):
+            AddAccountSheet(flow: flow) { model.settingsSheet = nil }
+        case .rename(let account):
+            RenameAccountSheet(account: account)
+        case .remove(let account):
+            CBSheetPanel(title: String(localized: "Remove Account"), width: 420, close: { model.settingsSheet = nil }) {
+                Text("Remove \(account.displayName)?").font(.system(size: 14, weight: .medium))
+                Text("Agents using it switch to the default account. Its sign-in folder moves to the Trash.")
+                    .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } footer: {
+                Button("Cancel") { model.settingsSheet = nil }.buttonStyle(.cbGhost)
+                Button("Remove Account") {
+                    model.removeAccount(account)
+                    model.settingsSheet = nil
+                }
+                .buttonStyle(.cbDanger)
+            }
+        }
+    }
+}
+
+private struct RenameAccountSheet: View {
+    @Environment(AppModel.self) private var model
+    let account: Account
+    @State private var name = ""
+
+    var body: some View {
+        CBSheetPanel(title: String(localized: "Rename Account"), width: 420, close: { model.settingsSheet = nil }) {
+            CBTextField(placeholder: String(localized: "Account Name"), text: $name) { save() }
+        } footer: {
+            Button("Cancel") { model.settingsSheet = nil }.buttonStyle(.cbGhost)
+            Button("Save", action: save)
+                .buttonStyle(.cbPrimary)
+                .keyboardShortcut(.defaultAction)
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .onAppear { name = account.displayName }
+    }
+
+    private func save() {
+        model.renameAccount(account, to: name)
+        model.settingsSheet = nil
     }
 }

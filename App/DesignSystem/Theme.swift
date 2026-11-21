@@ -4,17 +4,25 @@ import SwiftUI
 /// Color tokens from docs/DESIGN.md. Dark values come from the design; light values are neutral
 /// counterparts with the same accent.
 enum Theme {
-    static let ground = Color.dynamic(dark: 0x0E1012, light: 0xF4F5F7)
-    static let rail = Color.dynamic(dark: 0x0A0B0D, light: 0xE9EBEE)
-    static let pane = Color.dynamic(dark: 0x14171A, light: 0xFAFBFC)
+    // Surfaces (dark is the reference; light uses neutral surfaces with the same accent).
+    static let ground = Color.dynamic(dark: 0x0E1012, light: 0xF7F7F6)
+    static let rail = Color.dynamic(dark: 0x0A0B0D, light: 0xEDEDEB)
+    static let pane = Color.dynamic(dark: 0x14171A, light: 0xFBFBFA)
     static let card = Color.dynamic(dark: 0x1C2025, light: 0xFFFFFF)
-    static let cardRaised = Color.dynamic(dark: 0x22272D, light: 0xEEF0F3)
-    static let line = Color.dynamic(dark: 0x262B31, light: 0xE1E4E8)
-    static let lineStrong = Color.dynamic(dark: 0x323840, light: 0xCDD2D8)
-    static let text = Color.dynamic(dark: 0xE8EAED, light: 0x1A1D21)
-    static let muted = Color.dynamic(dark: 0x9AA3AD, light: 0x59626C)
+    static let cardRaised = Color.dynamic(dark: 0x22272D, light: 0xF0F0EE)
+    static let hoverFill = Color.dynamic(dark: 0x2A3037, light: 0xE8E8E5)
+    /// Menus, popovers, sheets.
+    static let panel = Color.dynamic(dark: 0x181B1F, light: 0xFFFFFF)
+    static let line = Color.dynamic(dark: 0x262B31, light: 0xE4E4E1)
+    static let lineStrong = Color.dynamic(dark: 0x323840, light: 0xD3D3CF)
+    static let text = Color.dynamic(dark: 0xE8EAED, light: 0x1F2328)
+    static let muted = Color.dynamic(dark: 0x9AA3AD, light: 0x5E6670)
     static let faint = Color.dynamic(dark: 0x7D8590, light: 0x7D8590)
+    /// Group labels inside narrow panels and menus.
+    static let groupLabel = Color.dynamic(dark: 0x5D656E, light: 0x8A9098)
+    static let idle = Color.dynamic(dark: 0x3A424B, light: 0xC5C8CC)
     static let accent = Color(hex: 0x2DD4BF)
+    static let accentHover = Color(hex: 0x5EEAD4)
     static let accentInk = Color(hex: 0x052E2A)
     static let accentText = Color.dynamic(dark: 0x2DD4BF, light: 0x0F8F80)
     static let userBubble = Color.dynamic(dark: 0x1F3B37, light: 0xD9F4EF)
@@ -23,13 +31,21 @@ enum Theme {
     static let waiting = Color(hex: 0xFB923C)
     static let error = Color.dynamic(dark: 0xF87171, light: 0xDC2626)
     static let success = Color(hex: 0x34D399)
+    static let stopFill = Color.dynamic(dark: 0xE8EAED, light: 0x1F2328)
+    static let stopInk = Color.dynamic(dark: 0x0E1012, light: 0xFFFFFF)
 
     static let railWidth: CGFloat = 60
     static let listWidth: CGFloat = 280
     static let cardRadius: CGFloat = 12
+    static let fieldRadius: CGFloat = 9
+    static let menuRadius: CGFloat = 11
+    static let sheetRadius: CGFloat = 16
     static let bubbleRadius: CGFloat = 16
     static let bubbleTailRadius: CGFloat = 5
     static let buttonRadius: CGFloat = 8
+
+    /// 150 ms ease for hover and toggles; none with Reduce Motion.
+    static func motion(_ reduce: Bool) -> Animation? { reduce ? nil : .easeOut(duration: 0.15) }
 }
 
 extension Color {

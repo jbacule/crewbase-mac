@@ -111,6 +111,12 @@ struct AgentReply: View {
                                                style: .continuous)
                             .fill(Theme.card)
                     )
+                    .overlay(
+                        UnevenRoundedRectangle(topLeadingRadius: Theme.bubbleRadius, bottomLeadingRadius: Theme.bubbleTailRadius,
+                                               bottomTrailingRadius: Theme.bubbleRadius, topTrailingRadius: Theme.bubbleRadius,
+                                               style: .continuous)
+                            .strokeBorder(Theme.line)
+                    )
             } else if message.isStreaming {
                 TypingIndicator()
             }
@@ -168,6 +174,7 @@ struct StepsDisclosure: View {
                     .foregroundStyle(Theme.muted)
                 }
                 .buttonStyle(.plain)
+                .focusEffectDisabled()
                 .accessibilityLabel(open ? "Hide Steps" : "Show Steps")
                 if open {
                     VStack(alignment: .leading, spacing: 3) {

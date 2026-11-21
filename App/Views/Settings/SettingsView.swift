@@ -35,6 +35,9 @@ struct SettingsView: View {
         }
         .frame(width: 920, height: 640)
         .foregroundStyle(Theme.text)
+        .cbSheet(isPresented: model.settingsSheet != nil) {
+            if let sheet = model.settingsSheet { SettingsSheetView(sheet: sheet) }
+        }
         .navigationTitle(model.settingsSection.title)
     }
 }
@@ -62,6 +65,7 @@ private struct SettingsSidebarRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusEffectDisabled()
         .onHover { hovering = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -82,40 +86,3 @@ private struct SettingsPlaceholder: View {
     }
 }
 
-/// A titled card used throughout Settings.
-struct SettingsCard<Content: View, Accessory: View>: View {
-    let title: String
-    var subtitle: String?
-    @ViewBuilder var accessory: () -> Accessory
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 13, weight: .semibold))
-                    if let subtitle {
-                        Text(subtitle).font(.system(size: 11)).foregroundStyle(Theme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer()
-                accessory()
-            }
-            content()
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.line))
-    }
-}
-
-extension SettingsCard where Accessory == EmptyView {
-    init(title: String, subtitle: String? = nil, @ViewBuilder content: @escaping () -> Content) {
-        self.title = title
-        self.subtitle = subtitle
-        self.accessory = { EmptyView() }
-        self.content = content
-    }
-}

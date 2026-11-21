@@ -65,6 +65,8 @@ final class AppModel {
     var settingsSection: SettingsSection = .providers
     var settingsProvider: ProviderID = .claude
     var settingsOpenToken = 0
+    /// The dialog shown inside the Settings window.
+    var settingsSheet: SettingsSheet?
     /// Usage area filter set by clicking a usage ring.
     var usageAccountId: String?
     #if DEBUG
