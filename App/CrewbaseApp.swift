@@ -33,6 +33,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.start()
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        model.stopWebhookServer()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -144,6 +148,7 @@ struct RootView: View {
                     case .agents: AgentsView()
                     case .tasks: TasksView()
                     case .schedule: ScheduleView()
+                    case .workflows: WorkflowsView()
                     case .usage: UsageView()
                     case .library: LibraryView()
                     case .marketplace: MarketplaceView()

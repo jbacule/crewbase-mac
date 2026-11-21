@@ -18,26 +18,34 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         var agentId: String?
         var threadId: String?
         var routineId: String?
+        var workflowId: String?
+        var runId: String?
 
         var userInfo: [String: String] {
             var info = ["kind": kind.rawValue]
             if let agentId { info["agentId"] = agentId }
             if let threadId { info["threadId"] = threadId }
             if let routineId { info["routineId"] = routineId }
+            if let workflowId { info["workflowId"] = workflowId }
+            if let runId { info["runId"] = runId }
             return info
         }
 
-        init(kind: Kind, agentId: String? = nil, threadId: String? = nil, routineId: String? = nil) {
+        init(kind: Kind, agentId: String? = nil, threadId: String? = nil, routineId: String? = nil,
+             workflowId: String? = nil, runId: String? = nil) {
             self.kind = kind
             self.agentId = agentId
             self.threadId = threadId
             self.routineId = routineId
+            self.workflowId = workflowId
+            self.runId = runId
         }
 
         init?(userInfo: [AnyHashable: Any]) {
             guard let raw = userInfo["kind"] as? String, let kind = Kind(rawValue: raw) else { return nil }
             self.init(kind: kind, agentId: userInfo["agentId"] as? String, threadId: userInfo["threadId"] as? String,
-                      routineId: userInfo["routineId"] as? String)
+                      routineId: userInfo["routineId"] as? String, workflowId: userInfo["workflowId"] as? String,
+                      runId: userInfo["runId"] as? String)
         }
     }
 
@@ -171,7 +179,14 @@ extension AppModel {
     /// A clicked notification: the task's or routine run's chat, or the routine on Schedule.
     func openNotification(_ target: Notifier.Target) {
         log.info("Notification clicked kind=\(target.kind.rawValue, privacy: .public)")
-        if let agentId = target.agentId, agent(id: agentId) != nil, let threadId = target.threadId {
+        if target.kind == .workflowApproval {
+            if let id = target.workflowId, workflows.contains(where: { $0.id == id }) {
+                openWorkflow(id: id, showRuns: true)
+            } else {
+                area = .workflows
+            }
+            showMainWindow()
+        } else if let agentId = target.agentId, agent(id: agentId) != nil, let threadId = target.threadId {
             openInMainWindow(agentId: agentId, threadId: threadId)
         } else if target.kind == .routineFailed || target.kind == .taskFailed {
             area = target.kind == .routineFailed ? .schedule : .tasks

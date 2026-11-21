@@ -4,7 +4,7 @@ import SwiftUI
 // MARK: - Floating popover
 
 enum CBPopoverEdge {
-    case below, trailing
+    case below, above, trailing
 }
 
 /// Presents SwiftUI content in a borderless panel attached to the anchor view, so menus and popovers
@@ -80,6 +80,8 @@ private struct PopoverAnchor<Popup: View>: NSViewRepresentable {
             switch edge {
             case .below:
                 origin = NSPoint(x: screenRect.minX, y: screenRect.minY - 6 - size.height)
+            case .above:
+                origin = NSPoint(x: screenRect.minX, y: screenRect.maxY + 6)
             case .trailing:
                 origin = NSPoint(x: screenRect.maxX + 8, y: screenRect.midY - size.height / 2)
             }

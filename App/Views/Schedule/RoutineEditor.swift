@@ -176,7 +176,7 @@ struct RoutineEditorSheet: View {
 }
 
 /// Hour and minute pickers for an "HH:mm" time; only the minute for hourly routines.
-private struct TimeFields: View {
+struct TimeFields: View {
     @Binding var time: String
     let minuteOnly: Bool
 

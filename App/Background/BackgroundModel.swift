@@ -36,6 +36,7 @@ extension AppModel {
         dock.install()
         registerHotKey(dockSettings.hotKey)
         startScheduler(db)
+        startWorkflows(db)
     }
 
     // MARK: Dock hotkey
@@ -139,7 +140,7 @@ extension AppModel {
     var needsYouTasks: [TaskRecord] { tasks.filter { $0.status == .needsYou } }
 
     /// Needs You tasks plus agents with an unseen reply.
-    var needsYouCount: Int { needsYouTasks.count + unseenReplies.count }
+    var needsYouCount: Int { needsYouTasks.count + unseenReplies.count + waitingApprovals.count }
 
     /// Agents with a run in progress, in agents-list order.
     var runningAgents: [Agent] {

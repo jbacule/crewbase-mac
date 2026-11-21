@@ -55,6 +55,7 @@ extension AppModel {
             }
         }
         upcomingRoutine = try? db.nextRoutine()
+        workflowSchedulerTick(now: now)
     }
 
     // MARK: Running

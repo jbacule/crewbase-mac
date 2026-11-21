@@ -68,6 +68,7 @@ enum MainSheet: Identifiable {
     /// View and edit an installed skill; nil creates one.
     case editSkill(id: String?)
     case deleteSkill(String)
+    case deleteWorkflow(String)
 
     var id: String {
         switch self {
@@ -82,6 +83,7 @@ enum MainSheet: Identifiable {
         case .addSkill(let slug): "add-skill-\(slug)"
         case .editSkill(let id): "edit-skill-\(id ?? "new")"
         case .deleteSkill(let id): "delete-skill-\(id)"
+        case .deleteWorkflow(let id): "delete-workflow-\(id)"
         }
     }
 }

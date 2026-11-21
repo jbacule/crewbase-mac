@@ -88,6 +88,7 @@ final class AppModel {
             tasksSpaceOverride = nil
             scheduleSpaceOverride = nil
             usageSpaceOverride = nil
+            workflowsSpaceOverride = nil
         }
     }
     var collapsedSections: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "collapsedSpaceSections") ?? []) {
@@ -178,6 +179,21 @@ final class AppModel {
     var skillAgentCounts: [String: Int] = [:]
     /// Gmail sign-ins waiting for the browser, keyed by connection scope.
     @ObservationIgnored var gmailSignIns: [String: Task<Void, Never>] = [:]
+
+    // Workflows (Phase 8)
+    var workflows: [WorkflowSummary] = []
+    /// Runs waiting on Approve or Reject, newest first (menu bar, notifications, rail badge).
+    var waitingApprovals: [WaitingApproval] = []
+    /// The open workflow editor; nil shows the workflows list.
+    var workflowEditor: WorkflowEditor?
+    var workflowsSpaceOverride: SpaceFilter?
+    var webhookState: WebhookServer.State = .stopped
+    /// Runs whose engine walk is in progress in this process.
+    var activeWorkflowRuns: Set<String> = []
+    @ObservationIgnored var workflowEngine: WorkflowEngine?
+    @ObservationIgnored var webhookServer: WebhookServer?
+    /// Agent-step threads: their replies show in the run log, not as unseen replies.
+    @ObservationIgnored var workflowThreads: Set<String> = []
 
     private var searchTask: Task<Void, Never>?
     private var started = false
@@ -288,6 +304,7 @@ final class AppModel {
         case let .finished(threadId, agentId, messageId, status, error):
             busyThreads[threadId] = nil
             if status == .done, taskByThread[threadId] == nil, !routineThreads.contains(threadId),
+               !workflowThreads.contains(threadId),
                !isShowing(threadId: threadId, agentId: agentId) {
                 unseenReplies[agentId] = nowMillis()
             }

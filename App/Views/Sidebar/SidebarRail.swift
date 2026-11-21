@@ -12,7 +12,8 @@ struct SidebarRail: View {
             BrandMark(size: 28).padding(.bottom, 10)
             ForEach(Area.top) { area in
                 RailButton(area: area, selected: model.area == area,
-                           badge: area == .tasks ? model.tasksBadgeCount : 0) { model.area = area }
+                           badge: area == .tasks ? model.tasksBadgeCount
+                                : area == .workflows ? model.waitingApprovals.count : 0) { model.area = area }
             }
             Spacer()
             UsageRingsStack()

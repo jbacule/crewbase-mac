@@ -30,6 +30,8 @@ struct MainSheetView: View {
             SkillEditorSheet(skillId: id)
         case .deleteSkill(let id):
             DeleteSkillSheet(skillId: id)
+        case .deleteWorkflow(let id):
+            DeleteWorkflowSheet(workflowId: id)
         case .deleteFile(let file):
             CBSheetPanel(title: String(localized: "Move to Trash"), width: 420, close: { model.mainSheet = nil }) {
                 Text("Move “\(file.name)” to the Trash?").font(.system(size: 14, weight: .medium))
