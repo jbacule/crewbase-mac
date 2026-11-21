@@ -71,6 +71,10 @@ final class AppModel {
     var usageAccountId: String?
     #if DEBUG
     var debugPopoverAccountId: String?
+    /// A synthetic token the next Connect sheet fills in and submits (debug automation).
+    @ObservationIgnored var debugConnectToken: String?
+    /// Text the Skills page's search field starts with (debug automation).
+    @ObservationIgnored var debugSkillSearch: String?
     #endif
 
     var area: Area = .agents
@@ -167,6 +171,14 @@ final class AppModel {
     var debugUsageHoverDay: String?
     #endif
 
+    // Marketplace and Vault (Phase 7)
+    var marketplacePage: MarketplacePage = .apps
+    var appConnections: [AppConnection] = []
+    var vaultItems: [VaultItem] = []
+    var skillAgentCounts: [String: Int] = [:]
+    /// Gmail sign-ins waiting for the browser, keyed by connection scope.
+    @ObservationIgnored var gmailSignIns: [String: Task<Void, Never>] = [:]
+
     private var searchTask: Task<Void, Never>?
     private var started = false
 
@@ -210,6 +222,7 @@ final class AppModel {
             observeAgents(db)
             observeSpaces(db)
             observeAccounts(db)
+            observeMarketplace(db)
             listen(queue)
             loadAPIKeyState()
             startBackground(db)

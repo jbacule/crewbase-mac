@@ -3,18 +3,24 @@ import Foundation
 public struct ToolParameter: Sendable, Hashable {
     public var name: String
     public var description: String
+    public var required = true
+    /// JSON Schema type: "string" or "integer".
+    public var type = "string"
 }
 
-/// One tool the MCP server offers: its name, description and string parameters (all required).
+/// One tool the MCP server offers: its name, description and parameters. Values arrive as strings.
 public struct ToolSpec: Sendable, Hashable {
     public var name: String
     public var description: String
     public var parameters: [ToolParameter]
 
-    public init(name: String, description: String, parameters: [(String, String)] = []) {
+    public init(name: String, description: String, parameters: [(String, String)] = [],
+                optional: [(String, String)] = [], integers: Set<String> = []) {
         self.name = name
         self.description = description
-        self.parameters = parameters.map { ToolParameter(name: $0.0, description: $0.1) }
+        self.parameters = parameters.map { ToolParameter(name: $0.0, description: $0.1, type: integers.contains($0.0) ? "integer" : "string") }
+            + optional.map { ToolParameter(name: $0.0, description: $0.1, required: false,
+                                           type: integers.contains($0.0) ? "integer" : "string") }
     }
 }
 

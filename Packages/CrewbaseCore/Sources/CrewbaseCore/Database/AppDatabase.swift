@@ -345,6 +345,19 @@ public final class AppDatabase: Sendable {
             try db.create(index: "run_on_accountId", on: "run", columns: ["accountId"])
             try db.create(index: "run_on_spaceId", on: "run", columns: ["spaceId"])
         }
+        // App connections become per app and per space (nil = Global). The v1 table was never written.
+        m.registerMigration("v5-app-connections") { db in
+            try db.drop(table: "appConnection")
+            try db.create(table: "appConnection") { t in
+                t.primaryKey("id", .text)
+                t.column("app", .text).notNull()
+                t.column("spaceId", .text).indexed().references("space", onDelete: .cascade)
+                t.column("account", .text)
+                t.column("connectedAt", .integer).notNull()
+            }
+            // One connection per app per space, and one Global (NULL spaceId) per app.
+            try db.execute(sql: "CREATE UNIQUE INDEX appConnection_on_app_space ON appConnection(app, IFNULL(spaceId, ''))")
+        }
         return m
     }
 }

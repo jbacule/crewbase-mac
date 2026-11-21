@@ -136,7 +136,9 @@ public enum SystemPromptBuilder {
                 parts.append("For lasting facts about \(space.name) (their product, people, rules or preferences), call save_space_memory instead, so every agent working for \(space.name) knows them. Use save_memory for facts about the user.")
             }
             if !connectedApps.isEmpty {
-                parts.append("Connected apps you can use through your crewbase tools: \(connectedApps.joined(separator: ", ")).")
+                parts.append("\n## Connected apps\nYou can use these apps through your crewbase tools (account in parentheses):\n"
+                             + connectedApps.map { "- \($0)" }.joined(separator: "\n")
+                             + "\nRead freely. Create, comment, post, move or draft only when the user asked. Gmail drafts are never sent.")
             }
         }
         if !agent.provider.info.nativeSkills, !skills.isEmpty {

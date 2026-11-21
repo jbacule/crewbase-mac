@@ -50,17 +50,23 @@ public enum ToolServer {
         }
         let database = try AppDatabase.openShared(paths: paths)
         let tools = MemoryTools(database: database, agentId: agentId)
+        let apps = AppTools(database: database, secrets: KeychainStore(), agentId: agentId)
         let server = Server(name: ToolServerLaunch.serverName, version: "0.1.0",
                             capabilities: .init(tools: .init(listChanged: false)))
         await server.withMethodHandler(ListTools.self) { _ in
-            .init(tools: tools.tools().map(Self.mcpTool))
+            .init(tools: (tools.tools() + apps.tools()).map(Self.mcpTool))
         }
         await server.withMethodHandler(CallTool.self) { params in
             var arguments: [String: String] = [:]
             for (key, value) in params.arguments ?? [:] {
                 arguments[key] = value.stringValue ?? Self.describe(value)
             }
-            let reply = tools.call(params.name, arguments: arguments)
+            let reply: ToolReply
+            if AppTools.handles(params.name) {
+                reply = await apps.call(params.name, arguments: arguments)
+            } else {
+                reply = tools.call(params.name, arguments: arguments)
+            }
             return .init(content: [.text(text: reply.text, annotations: nil, _meta: nil)], isError: reply.isError)
         }
         try await server.start(transport: LineStdioTransport())
@@ -70,12 +76,12 @@ public enum ToolServer {
     static func mcpTool(_ spec: ToolSpec) -> Tool {
         var properties: [String: Value] = [:]
         for parameter in spec.parameters {
-            properties[parameter.name] = .object(["type": .string("string"), "description": .string(parameter.description)])
+            properties[parameter.name] = .object(["type": .string(parameter.type), "description": .string(parameter.description)])
         }
         let schema: Value = .object([
             "type": .string("object"),
             "properties": .object(properties),
-            "required": .array(spec.parameters.map { .string($0.name) }),
+            "required": .array(spec.parameters.filter(\.required).map { .string($0.name) }),
         ])
         return Tool(name: spec.name, description: spec.description, inputSchema: schema)
     }

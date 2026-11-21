@@ -549,7 +549,7 @@ private struct InspectorSkills: View {
                     }
                 }
             }
-            Button(String(localized: "Browse the Marketplace")) { model.area = .marketplace }
+            Button(String(localized: "Browse Skills")) { model.openMarketplace(.skills) }
                 .buttonStyle(CBLinkButtonStyle())
                 .padding(.top, 6)
         }

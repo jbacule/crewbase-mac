@@ -613,6 +613,10 @@ enum SettingsSheet {
     case remove(Account)
     case newSpace
     case deleteSpace(Space)
+    case connectApp(AppID, spaceId: String?)
+    case disconnectApp(AppConnection)
+    case newVaultItem
+    case deleteVaultItem(VaultItem)
 }
 
 struct SettingsSheetView: View {
@@ -625,6 +629,14 @@ struct SettingsSheetView: View {
             NewSpaceSheet { model.settingsSheet = nil } created: { model.settingsSpaceId = $0.id }
         case .deleteSpace(let space):
             DeleteSpaceSheet(space: space)
+        case let .connectApp(app, spaceId):
+            ConnectAppSheet(app: app, spaceId: spaceId) { model.settingsSheet = nil }
+        case .disconnectApp(let connection):
+            DisconnectAppSheet(connection: connection) { model.settingsSheet = nil }
+        case .newVaultItem:
+            NewVaultItemSheet { model.settingsSheet = nil }
+        case .deleteVaultItem(let item):
+            DeleteVaultItemSheet(item: item) { model.settingsSheet = nil }
         case .addAccount(let flow):
             AddAccountSheet(flow: flow) { model.settingsSheet = nil }
         case .rename(let account):
