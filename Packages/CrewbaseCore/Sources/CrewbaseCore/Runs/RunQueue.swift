@@ -233,8 +233,10 @@ public actor RunQueue {
                 history: history, useMyClaudeSetup: settings.useMyClaudeSetup, mcpConfig: mcpConfig))
         }
 
+        let spaceName = try agent.spaceId.flatMap { try database.space(id: $0)?.name }
         let run = RunRecord(agentId: agent.id, spaceId: agent.spaceId, threadId: thread.id, accountId: account?.id,
-                            source: job.source, provider: provider, model: agent.model, skills: skills.map(\.name))
+                            source: job.source, provider: provider, model: agent.model, skills: skills.map(\.name),
+                            agentName: agent.name, spaceName: spaceName)
         let messageId = newID()
         let streamingMeta = MessageMeta(streaming: true, steps: [], runId: run.id, model: agent.model, provider: provider)
         try await database.writer.write { db in

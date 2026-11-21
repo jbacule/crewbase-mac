@@ -484,6 +484,8 @@ private struct NameCell: View {
             case .agent:
                 if let agent = model.agent(id: row.key) {
                     AgentAvatar(emoji: agent.avatar, color: agent.color, size: 20, spaceColor: model.spaceColor(for: agent))
+                } else {
+                    DeletedAgentAvatar(size: 20)
                 }
             case .space:
                 Circle().fill(row.key.isEmpty ? Theme.idle : Color(hexString: model.space(id: row.key)?.color ?? "#3A424B"))
@@ -506,7 +508,23 @@ private struct NameCell: View {
     }
 
     private var isPlaceholder: Bool {
-        [UsageLabel.deletedAgent, UsageLabel.noSkill, UsageLabel.deletedSpace].contains(row.label) && label == row.label
+        if row.label == UsageLabel.noSkill, dimension == .skill { return true }
+        return row.isDeleted && label == row.label
+    }
+}
+
+/// A muted stand-in avatar for an agent that was deleted after it ran.
+private struct DeletedAgentAvatar: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: "person.fill.questionmark")
+            .font(.system(size: size * 0.48))
+            .foregroundStyle(Theme.faint)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(Theme.cardRaised))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).strokeBorder(Theme.line))
+            .accessibilityHidden(true)
     }
 }
 

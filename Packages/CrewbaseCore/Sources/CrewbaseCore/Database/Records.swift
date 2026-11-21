@@ -191,13 +191,20 @@ public struct RunRecord: Codable, Sendable, Hashable, Identifiable, FetchableRec
     public var skills: [String]
     public var startedAt: Int64
     public var finishedAt: Int64?
+    /// The agent's name when the run started, so usage can still label it after the agent is deleted.
+    public var agentName: String
+    /// The space's name when the run started (nil for Personal).
+    public var spaceName: String?
 
     public init(id: String = newID(), agentId: String, spaceId: String? = nil, threadId: String,
                 accountId: String? = nil, source: ThreadSource, provider: ProviderID, model: String, status: RunStatus = .running,
                 error: String? = nil, costUsd: Double = 0, inputTokens: Int = 0, outputTokens: Int = 0,
                 cacheRead: Int = 0, cacheWrite: Int = 0, skills: [String] = [],
-                startedAt: Int64 = nowMillis(), finishedAt: Int64? = nil) {
+                startedAt: Int64 = nowMillis(), finishedAt: Int64? = nil, agentName: String = "",
+                spaceName: String? = nil) {
         self.id = id
+        self.agentName = agentName
+        self.spaceName = spaceName
         self.agentId = agentId
         self.spaceId = spaceId
         self.threadId = threadId

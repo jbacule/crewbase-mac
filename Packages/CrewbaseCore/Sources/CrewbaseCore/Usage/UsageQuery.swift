@@ -103,15 +103,18 @@ public struct UsageGroup: Sendable, Equatable, Identifiable {
     public var runs: Int
     public var costUsd: Double
     public var tokens: Int
+    /// The agent or space this row stands for no longer exists; `label` is the name it had then.
+    public var isDeleted: Bool
 
     public var id: String { key }
 
-    public init(key: String, label: String, runs: Int, costUsd: Double, tokens: Int) {
+    public init(key: String, label: String, runs: Int, costUsd: Double, tokens: Int, isDeleted: Bool = false) {
         self.key = key
         self.label = label
         self.runs = runs
         self.costUsd = costUsd
         self.tokens = tokens
+        self.isDeleted = isDeleted
     }
 
     public func value(_ metric: UsageMetric) -> Double {
@@ -173,6 +176,12 @@ public enum UsageLabel {
     public static let noSkill = "No Skill"
     public static let personal = "Personal"
     public static let deletedSpace = "Deleted Space"
+
+    /// "Writer (Deleted)", or the generic label when no name was recorded.
+    public static func deleted(_ name: String?, fallback: String) -> String {
+        guard let name, !name.isEmpty else { return fallback }
+        return "\(name) (Deleted)"
+    }
     public static let defaultModel = "Default"
 
     public static func source(_ raw: String) -> String {
@@ -258,41 +267,56 @@ extension AppDatabase {
                                  cacheRead: Int(totalsRow?["cacheRead"] ?? 0.0),
                                  cacheWrite: Int(totalsRow?["cacheWrite"] ?? 0.0))
 
-        // Groups: `keySQL` and `labelSQL` are expressions over `r` and any joined tables.
-        func groups(key keySQL: String, label labelSQL: String, joins: String = "") throws -> [(String, String?, Int, Double, Int)] {
+        // Groups: `keySQL` and `labelSQL` are expressions over `r` and any joined tables; `recordedSQL` is
+        // the name stored on the group's latest run, for agents and spaces deleted since.
+        func groups(key keySQL: String, label labelSQL: String, recorded recordedSQL: String = "NULL",
+                    joins: String = "") throws -> [(String, String?, Int, Double, Int, String?)] {
             try Row.fetchAll(db, sql: """
                 SELECT \(keySQL) AS k, MAX(\(labelSQL)) AS label, COUNT(*) AS runs, TOTAL(r.costUsd) AS cost,
-                       TOTAL(r.inputTokens + r.outputTokens) AS tokens
+                       TOTAL(r.inputTokens + r.outputTokens) AS tokens, \(recordedSQL) AS recorded
                 FROM run r \(joins) WHERE \(whereSQL) GROUP BY k
                 """, arguments: args).map { row in
-                (row["k"] ?? "", row["label"], row["runs"] ?? 0, row["cost"] ?? 0, Int(row["tokens"] ?? 0.0))
+                (row["k"] ?? "", row["label"], row["runs"] ?? 0, row["cost"] ?? 0, Int(row["tokens"] ?? 0.0), row["recorded"])
             }
         }
 
-        let providers = try groups(key: "r.provider", label: "r.provider").map { key, _, runs, cost, tokens in
+        let providers = try groups(key: "r.provider", label: "r.provider").map { key, _, runs, cost, tokens, _ in
             UsageGroup(key: key, label: ProviderID(rawValue: key)?.info.name ?? key, runs: runs, costUsd: cost, tokens: tokens)
         }.sorted { ($0.costUsd, $0.tokens) > ($1.costUsd, $1.tokens) }
 
-        let model = try groups(key: "COALESCE(NULLIF(r.model, ''), 'default')", label: "r.model").map { key, _, runs, cost, tokens in
+        let model = try groups(key: "COALESCE(NULLIF(r.model, ''), 'default')", label: "r.model").map { key, _, runs, cost, tokens, _ in
             UsageGroup(key: key, label: UsageLabel.model(key), runs: runs, costUsd: cost, tokens: tokens)
         }
-        let agent = try groups(key: "r.agentId", label: "a.name", joins: "LEFT JOIN agent a ON a.id = r.agentId")
-            .map { key, name, runs, cost, tokens in
-                UsageGroup(key: key, label: name ?? UsageLabel.deletedAgent, runs: runs, costUsd: cost, tokens: tokens)
+        let agent = try groups(key: "r.agentId", label: "a.name",
+                               recorded: """
+                                   (SELECT r2.agentName FROM run r2 WHERE r2.agentId = r.agentId AND r2.agentName != ''
+                                    ORDER BY r2.startedAt DESC LIMIT 1)
+                                   """,
+                               joins: "LEFT JOIN agent a ON a.id = r.agentId")
+            .map { key, name, runs, cost, tokens, recorded in
+                UsageGroup(key: key, label: name ?? UsageLabel.deleted(recorded, fallback: UsageLabel.deletedAgent),
+                           runs: runs, costUsd: cost, tokens: tokens, isDeleted: name == nil)
             }
         // A run counts toward every skill assigned when it ran; runs without skills go to "No Skill".
         let skill = try groups(key: "COALESCE(j.value, '')", label: "j.value",
                                joins: "LEFT JOIN json_each(CASE WHEN json_valid(r.skills) THEN r.skills ELSE '[]' END) j")
-            .map { key, _, runs, cost, tokens in
+            .map { key, _, runs, cost, tokens, _ in
                 UsageGroup(key: key, label: key.isEmpty ? UsageLabel.noSkill : key, runs: runs, costUsd: cost, tokens: tokens)
             }
-        let source = try groups(key: "r.source", label: "r.source").map { key, _, runs, cost, tokens in
+        let source = try groups(key: "r.source", label: "r.source").map { key, _, runs, cost, tokens, _ in
             UsageGroup(key: key, label: UsageLabel.source(key), runs: runs, costUsd: cost, tokens: tokens)
         }
-        let space = try groups(key: "COALESCE(r.spaceId, '')", label: "s.name", joins: "LEFT JOIN space s ON s.id = r.spaceId")
-            .map { key, name, runs, cost, tokens in
-                UsageGroup(key: key, label: key.isEmpty ? UsageLabel.personal : (name ?? UsageLabel.deletedSpace),
-                           runs: runs, costUsd: cost, tokens: tokens)
+        let space = try groups(key: "COALESCE(r.spaceId, '')", label: "s.name",
+                               recorded: """
+                                   (SELECT r2.spaceName FROM run r2 WHERE r2.spaceId = r.spaceId AND r2.spaceName IS NOT NULL
+                                    ORDER BY r2.startedAt DESC LIMIT 1)
+                                   """,
+                               joins: "LEFT JOIN space s ON s.id = r.spaceId")
+            .map { key, name, runs, cost, tokens, recorded in
+                key.isEmpty
+                    ? UsageGroup(key: key, label: UsageLabel.personal, runs: runs, costUsd: cost, tokens: tokens)
+                    : UsageGroup(key: key, label: name ?? UsageLabel.deleted(recorded, fallback: UsageLabel.deletedSpace),
+                                 runs: runs, costUsd: cost, tokens: tokens, isDeleted: name == nil)
             }
 
         // Daily: one row per local day in range from a VALUES list of day boundaries, so DST and the

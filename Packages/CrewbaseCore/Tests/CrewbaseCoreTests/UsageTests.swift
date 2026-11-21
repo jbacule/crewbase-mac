@@ -52,7 +52,8 @@ final class UsageTests: XCTestCase {
                             source: source, provider: provider, model: model, status: .done, costUsd: cost,
                             inputTokens: input, outputTokens: output, cacheRead: cacheRead, cacheWrite: cacheWrite,
                             skills: skills, startedAt: at(daysAgo: daysAgo, hour: hour),
-                            finishedAt: at(daysAgo: daysAgo, hour: hour) + 1000)
+                            finishedAt: at(daysAgo: daysAgo, hour: hour) + 1000, agentName: agent.name,
+                            spaceName: try (spaceId ?? agent.spaceId).flatMap { try db.space(id: $0)?.name })
         try db.writer.write { try run.insert($0) }
         return run
     }
@@ -215,19 +216,105 @@ final class UsageTests: XCTestCase {
         let a = try db.createAgent(name: "Writer")
         let gone = try db.createAgent(name: "Gone")
         try addRun(db, agent: a, model: "claude-haiku-5-5", cost: 1)
-        try addRun(db, agent: gone, model: "", cost: 2)
-        // Runs cascade with their agent today; drop the agent without the cascade to model older history.
-        try db.writer.writeWithoutTransaction { db in
-            try db.execute(sql: "PRAGMA foreign_keys = OFF")
-            try db.execute(sql: "DELETE FROM agent WHERE id = ?", arguments: [gone.id])
-            try db.execute(sql: "PRAGMA foreign_keys = ON")
-        }
+        var unnamed = try addRun(db, agent: gone, model: "", cost: 2)
+        unnamed.agentName = ""
+        try db.writer.write { [unnamed] in try unnamed.update($0) }
+        try db.deleteAgent(id: gone.id)
         let report = try db.usageReport(filter())
-        XCTAssertEqual(report.breakdown(.agent, sortedBy: .cost).map(\.label), ["Deleted Agent", "Writer"])
+        let agents = report.breakdown(.agent, sortedBy: .cost)
+        XCTAssertEqual(agents.map(\.label), ["Deleted Agent", "Writer"], "no recorded name falls back to the generic label")
+        XCTAssertEqual(agents.map(\.isDeleted), [true, false])
         let models = report.breakdown(.model, sortedBy: .cost)
         XCTAssertEqual(models.map(\.key), ["default", "claude-haiku-5-5"])
         XCTAssertEqual(models.first?.label, "Default")
         XCTAssertEqual(models.last?.label, UsageLabel.model("claude-haiku-5-5"))
+    }
+
+    // MARK: History survives deletes
+
+    func testDeletingAnAgentKeepsItsRunsAndLabelsThem() throws {
+        let db = try AppDatabase.inMemory(paths: paths)
+        let keep = try db.createAgent(name: "Writer")
+        let gone = try db.createAgent(name: "Researcher")
+        try addRun(db, agent: keep, cost: 1, input: 10)
+        try addRun(db, agent: gone, daysAgo: 1, cost: 2, input: 20, skills: ["Research Brief"])
+        try addRun(db, agent: gone, daysAgo: 0, source: .task, cost: 4, input: 40)
+        let before = try db.usageReport(filter())
+
+        try db.deleteAgent(id: gone.id)
+        XCTAssertEqual(try db.writer.read { try RunRecord.fetchCount($0) }, 3, "runs outlive their agent and threads")
+        let after = try db.usageReport(filter())
+        XCTAssertEqual(after.totals, before.totals)
+        let agents = after.breakdown(.agent, sortedBy: .cost)
+        XCTAssertEqual(agents.map(\.label), ["Researcher (Deleted)", "Writer"])
+        XCTAssertEqual(agents.map(\.isDeleted), [true, false])
+        XCTAssertEqual(agents.first?.runs, 2)
+        XCTAssertEqual(agents.first?.costUsd ?? 0, 6, accuracy: 1e-9)
+        XCTAssertEqual(try db.usageReport(filter(agentId: gone.id)).totals.runs, 2, "the agent filter still finds them")
+        XCTAssertEqual(after.breakdown(.skill, sortedBy: .cost).map(\.label), ["No Skill", "Research Brief"])
+    }
+
+    func testDeletingASpaceOrAccountKeepsRuns() throws {
+        let db = try AppDatabase.inMemory(paths: paths)
+        let acme = try db.createSpace(name: "Acme")
+        let agent = try db.createAgent(name: "Analyst", spaceId: acme.id)
+        let account = try db.writer.write { db -> Account in
+            let account = Account(provider: .claude, label: "Client", configDir: "/tmp/client")
+            try account.insert(db)
+            return account
+        }
+        try addRun(db, agent: agent, cost: 3, accountId: account.id)
+        // A space can only be deleted once it is empty: move the agent out first, as the app does.
+        _ = try db.moveAgent(id: agent.id, toSpace: nil)
+        try db.deleteSpace(id: acme.id)
+        try db.writer.write { try $0.execute(sql: "DELETE FROM account WHERE id = ?", arguments: [account.id]) }
+
+        let report = try db.usageReport(filter())
+        XCTAssertEqual(report.totals.runs, 1)
+        XCTAssertEqual(report.totals.costUsd, 3, accuracy: 1e-9)
+        let spaces = report.breakdown(.space, sortedBy: .cost)
+        XCTAssertEqual(spaces.map(\.label), ["Acme (Deleted)"])
+        XCTAssertEqual(spaces.first?.isDeleted, true)
+        XCTAssertEqual(try db.usageReport(filter(space: .space(acme.id))).totals.runs, 1)
+        XCTAssertEqual(try db.usageReport(filter(account: UsageAccountFilter(accountId: account.id))).totals.runs, 1)
+    }
+
+    func testMigrationFromV3KeepsRunsAndBackfillsNames() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "v3-schema", withExtension: "sql", subdirectory: "Fixtures"))
+        let sql = try String(contentsOf: url, encoding: .utf8)
+        let queue = try DatabaseQueue()
+        try queue.write { try $0.execute(sql: sql) }
+        let indexesBefore = try queue.read { db in
+            try String.fetchSet(db, sql: "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'run'")
+        }
+
+        let db = try AppDatabase(writer: queue, paths: paths)
+        try db.writer.read { db in
+            let applied = try String.fetchSet(db, sql: "SELECT identifier FROM grdb_migrations")
+            XCTAssertTrue(applied.contains("v4-keep-run-history"))
+            XCTAssertTrue(try db.foreignKeys(on: "run").isEmpty, "run keeps ids without cascading foreign keys")
+            let indexes = try String.fetchSet(db, sql: "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'run'")
+            XCTAssertEqual(indexes, indexesBefore)
+        }
+        let runs = try db.writer.read { try RunRecord.order(Column("startedAt")).fetchAll($0) }
+        XCTAssertEqual(runs.map(\.id), ["run-1", "run-2", "run-3"])
+        XCTAssertEqual(runs.map(\.agentName), ["Writer", "Analyst", "Analyst"])
+        XCTAssertEqual(runs.map(\.spaceName), [nil, "Acme", "Acme"])
+        XCTAssertEqual(runs[1].spaceId, "space-acme")
+        XCTAssertEqual(runs[1].accountId, "acct-1")
+        XCTAssertEqual(runs[1].threadId, "thread-2")
+        XCTAssertEqual(runs[1].skills, ["Code Review"])
+        XCTAssertEqual(runs[1].costUsd, 0.5)
+        XCTAssertEqual(runs[1].cacheRead, 10)
+        XCTAssertEqual(runs[2].finishedAt, nil)
+
+        // And from then on, deleting the agent keeps its runs.
+        try db.deleteAgent(id: "agent-analyst")
+        XCTAssertEqual(try db.writer.read { try RunRecord.fetchCount($0) }, 3)
+        let report = try db.usageReport(UsageFilter(days: 7, now: Date(timeIntervalSince1970: 1_763_700_300), calendar: calendar))
+        XCTAssertEqual(report.totals.runs, 2, "the test run is still excluded")
+        XCTAssertEqual(report.totals.costUsd, 0.75, accuracy: 1e-9)
+        XCTAssertEqual(Set(report.breakdown(.agent, sortedBy: .cost).map(\.label)), ["Writer", "Analyst (Deleted)"])
     }
 
     // MARK: Spaces
