@@ -91,6 +91,22 @@ final class WorkflowTests: XCTestCase {
         XCTAssertEqual(graph.edges.count, 1)
     }
 
+    func testConnectableTargetsAndKeyboardMove() throws {
+        var graph = WorkflowGraph(nodes: [node("t", .trigger), node("p", .prompt), node("c", .condition), node("o", .output)])
+        try graph.connect(source: "t", target: "p")
+        // Already connected, self and the trigger (no input) are left out.
+        XCTAssertEqual(graph.connectableTargets(from: "t").map(\.id), ["c", "o"])
+        XCTAssertEqual(graph.connectableTargets(from: "o").map(\.id), [])
+        try graph.connect(source: "c", handle: "true", target: "o")
+        XCTAssertEqual(graph.connectableTargets(from: "c", handle: "true").map(\.id), ["p"])
+        XCTAssertEqual(graph.connectableTargets(from: "c", handle: "false").map(\.id), ["p", "o"])
+        let start = try XCTUnwrap(graph.node("p")).position
+        graph.move("p", dx: 10, dy: -50)
+        XCTAssertEqual(graph.node("p")?.position, WorkflowPoint(x: start.x + 10, y: start.y - 50))
+        graph.move("missing", dx: 10, dy: 10)
+        XCTAssertEqual(graph.nodes.count, 4)
+    }
+
     func testGraphJSONRoundTripsAndReadsPrototypeShape() throws {
         let json = #"""
         {"nodes":[{"id":"trigger-1","type":"trigger","position":{"x":10,"y":20},"data":{"kind":"schedule","freq":"weekly","time":"08:30","weekday":1}},
@@ -418,6 +434,20 @@ final class WorkflowTests: XCTestCase {
         request.url = URL(string: "http://127.0.0.1:\(port)/hooks/workflows/unknown")
         let (_, missing) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((missing as? HTTPURLResponse)?.statusCode, 404)
+    }
+
+    func testWebhookServerReportsPortInUse() async throws {
+        let port = UInt16.random(in: 50_000..<60_000)
+        let first = WebhookServer(port: port) { _, _ in .error(404, "") }
+        first.start()
+        defer { first.stop() }
+        for _ in 0..<50 where first.state != .ready(port: port) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(first.state, .ready(port: port))
+        let second = WebhookServer(port: port) { _, _ in .error(404, "") }
+        second.start()
+        defer { second.stop() }
+        for _ in 0..<100 where second.state != .addressInUse(port: port) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(second.state, .addressInUse(port: port))
     }
 
     // MARK: LLM step

@@ -171,6 +171,17 @@ extension AppModel {
         }
     }
 
+    /// Help › Keyboard Shortcuts: the shortcuts sheet over the main window.
+    func showKeyboardShortcuts() {
+        showMainWindow()
+        mainSheet = .keyboardShortcuts
+    }
+
+    func showAbout() {
+        NSApp.activate()
+        openAboutAction?()
+    }
+
     /// Opens a thread (nil for a new chat) in the main window.
     func openInMainWindow(agentId: String, threadId: String?) {
         openThread(threadId, agentId: agentId)

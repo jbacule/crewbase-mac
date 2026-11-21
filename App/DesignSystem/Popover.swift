@@ -249,7 +249,7 @@ struct CBMenuRow: View {
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hovering ? Theme.cardRaised : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CBPlainFocusStyle(radius: 7))
         .focusEffectDisabled()
         .opacity(enabled ? 1 : 0.45)
         .onHover { hovering = enabled && $0 }
@@ -271,7 +271,7 @@ struct CBMenuButton<Label: View, Menu: View>: View {
         } label: {
             label()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CBPlainFocusStyle())
         .focusEffectDisabled()
         .cbPopover(isPresented: $open, edge: edge) { menu() }
         .accessibilityLabel(accessibilityLabel)
@@ -303,7 +303,7 @@ struct CBSelect<Value: Hashable>: View {
             .frame(width: width)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CBPlainFocusStyle(radius: Theme.fieldRadius))
         .focusEffectDisabled()
         .cbPopover(isPresented: $open) {
             CBMenu(width: max(width ?? 200, 200)) {
@@ -369,7 +369,8 @@ extension View {
                         .contentShape(Rectangle())
                         .onTapGesture {}
                         .accessibilityHidden(true)
-                    sheet()
+                    // VoiceOver stays inside the dialog while it's open.
+                    sheet().accessibilityAddTraits(.isModal)
                 }
                 .transition(.opacity)
             }

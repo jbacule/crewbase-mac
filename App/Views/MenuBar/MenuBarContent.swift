@@ -62,7 +62,7 @@ struct MenuBarContent: View {
 
     private var header: some View {
         HStack(spacing: 9) {
-            BrandMark(size: 22)
+            BrandMark(size: 22).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text("Crewbase").font(.system(size: 13, weight: .semibold))
                 Text(model.displayWorkspaceName).font(.system(size: 11)).foregroundStyle(Theme.faint).lineLimit(1)

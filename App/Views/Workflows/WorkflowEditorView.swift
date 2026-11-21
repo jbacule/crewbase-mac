@@ -33,6 +33,7 @@ struct WorkflowEditorView: View {
 // MARK: - Header
 
 private struct WorkflowHeader: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     @Bindable var editor: WorkflowEditor
     @FocusState private var nameFocused: Bool
@@ -99,7 +100,7 @@ private struct WorkflowHeader: View {
         .padding(.trailing, 16)
         .frame(height: 56)
         .background(Theme.pane)
-        .animation(.easeOut(duration: 0.15), value: editor.error)
+        .animation(Theme.motion(reduceMotion), value: editor.error)
     }
 }
 
@@ -322,6 +323,7 @@ private struct WorkflowInspector: View {
                         CBTextField(placeholder: node.type.label, text: binding(\.label, ""))
                     }
                     fields
+                    ConnectionsSection(editor: editor, node: node)
                     LastRunSection(editor: editor, node: node)
                 }
                 .padding(16)
@@ -483,9 +485,85 @@ private struct TriggerFields: View {
             case .failed(let message):
                 Text("The webhook listener couldn't start: \(message)")
                     .font(.system(size: 12)).foregroundStyle(Theme.error).fixedSize(horizontal: false, vertical: true)
+            case .addressInUse(let port):
+                Text("Port \(String(port)) is in use by another app. Change it in Settings › General › Webhooks.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.error).fixedSize(horizontal: false, vertical: true)
             case .ready: EmptyView()
             default:
                 Hint("The webhook listener is starting.")
+            }
+        }
+    }
+}
+
+/// Outgoing connections of the selected step, with "Connect To…" menus: the keyboard (and
+/// VoiceOver) way to add and remove connectors without dragging ports.
+private struct ConnectionsSection: View {
+    let editor: WorkflowEditor
+    let node: WorkflowNode
+
+    var body: some View {
+        if node.type.hasOutput {
+            VStack(alignment: .leading, spacing: 8) {
+                CBDivider().padding(.vertical, 4)
+                CBSectionLabel(String(localized: "Connections"), narrow: true)
+                let outgoing = editor.graph.edges.filter { $0.source == node.id }
+                ForEach(outgoing) { edge in
+                    HStack(spacing: 7) {
+                        Image(systemName: "arrow.right").font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.faint).accessibilityHidden(true)
+                        if let handle = edge.sourceHandle, let branch = WorkflowBranch(rawValue: handle) {
+                            CBBadge(text: branch.label, tone: .neutral)
+                        }
+                        Text(title(edge.target)).font(.system(size: 13)).lineLimit(1)
+                        Spacer()
+                        Button {
+                            editor.graph.removeEdge(edge.id)
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .buttonStyle(CBIconButtonStyle(size: 24))
+                        .accessibilityLabel(String(localized: "Remove Connection to \(title(edge.target))"))
+                        .help(String(localized: "Remove Connection"))
+                    }
+                    .accessibilityElement(children: .contain)
+                }
+                if node.type == .condition {
+                    connectMenu(handle: WorkflowBranch.yes.rawValue,
+                                label: String(localized: "Connect Yes To…"))
+                    connectMenu(handle: WorkflowBranch.no.rawValue,
+                                label: String(localized: "Connect No To…"))
+                } else {
+                    connectMenu(handle: nil, label: String(localized: "Connect To…"))
+                }
+            }
+        }
+    }
+
+    private func title(_ id: String) -> String {
+        editor.graph.node(id)?.title ?? String(localized: "Missing Step")
+    }
+
+    private func connectMenu(handle: String?, label: String) -> some View {
+        let targets = editor.graph.connectableTargets(from: node.id, handle: handle)
+        return CBMenuButton(accessibilityLabel: label) {
+            CBChip {
+                Image(systemName: "plus").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.faint)
+                Text(label)
+            }
+        } menu: {
+            CBMenu(width: 240) {
+                CBMenuGroupLabel(String(localized: "Steps"))
+                if targets.isEmpty {
+                    Text("No other steps can take this connection.")
+                        .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 9).padding(.vertical, 6)
+                }
+                ForEach(targets) { target in
+                    CBMenuRow(title: target.title, subtitle: target.type.label, symbol: target.type.symbol) {
+                        editor.connect(source: node.id, handle: handle, target: target.id)
+                    }
+                }
             }
         }
     }
@@ -624,12 +702,13 @@ private struct WorkflowRunsPanel: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if editor.runs.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("No Runs Yet").font(.system(size: 13, weight: .semibold))
-                            Text("Click Run Workflow to try it. Each run's steps and outputs show here.")
-                                .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                        BrandEmptyState(title: String(localized: "No Runs Yet"),
+                                        message: String(localized: "Each run's steps and outputs show here."),
+                                        markSize: 40) {
+                            Button(String(localized: "Run Workflow")) { editor.run() }
+                                .buttonStyle(.cb(.primary, .small))
+                                .disabled(editor.isRunning || editor.graph.nodes.isEmpty)
                         }
-                        .padding(.top, 4)
                     }
                     ForEach(editor.runs) { run in
                         RunCard(editor: editor, run: run)

@@ -283,6 +283,44 @@ final class WorkflowEditor {
         }
     }
 
+    /// Connects without dragging (the inspector's "Connect To…" menu).
+    func connect(source: String, handle: String?, target: String) {
+        do {
+            let edge = try graph.connect(source: source, handle: handle, target: target)
+            // Keep the source selected so its inspector (and menu) stays open for the next one.
+            selection = .node(source)
+            log.info("Workflow edge \(edge.id, privacy: .public) added from the inspector")
+        } catch WorkflowGraphError.duplicateEdge {
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    // MARK: Keyboard
+
+    /// Arrow keys move the selected node: 10 points, or 50 with Shift.
+    func nudgeSelection(dx: CGFloat, dy: CGFloat, large: Bool) {
+        guard let node = selectedNode else { return }
+        let step: Double = large ? 50 : 10
+        graph.move(node.id, dx: Double(dx) * step, dy: Double(dy) * step)
+        if let moved = graph.node(node.id) { reveal(moved) }
+    }
+
+    /// ⌥ arrows walk the selection through the steps (in the order they were added).
+    func selectAdjacent(forward: Bool) {
+        let nodes = graph.nodes
+        guard !nodes.isEmpty else { return }
+        let current = selectedNode.flatMap { node in nodes.firstIndex { $0.id == node.id } }
+        let next: Int
+        if let current {
+            next = (current + (forward ? 1 : -1) + nodes.count) % nodes.count
+        } else {
+            next = forward ? 0 : nodes.count - 1
+        }
+        select(.node(nodes[next].id))
+        reveal(nodes[next])
+    }
+
     /// The node whose input port (or card) is under `location` (screen coordinates).
     private func target(at location: CGPoint, excluding source: String) -> String? {
         let point = toCanvas(location)
@@ -387,7 +425,7 @@ final class WorkflowEditor {
     }
 
     /// Pans just enough to show a node.
-    private func reveal(_ node: WorkflowNode) {
+    func reveal(_ node: WorkflowNode) {
         let rect = WorkflowLayout.rect(node)
         let topLeft = toScreen(rect.origin)
         let bottomRight = toScreen(CGPoint(x: rect.maxX, y: rect.maxY))

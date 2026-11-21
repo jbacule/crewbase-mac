@@ -32,6 +32,8 @@ struct MainSheetView: View {
             DeleteSkillSheet(skillId: id)
         case .deleteWorkflow(let id):
             DeleteWorkflowSheet(workflowId: id)
+        case .keyboardShortcuts:
+            KeyboardShortcutsSheet { model.mainSheet = nil }
         case .deleteFile(let file):
             CBSheetPanel(title: String(localized: "Move to Trash"), width: 420, close: { model.mainSheet = nil }) {
                 Text("Move “\(file.name)” to the Trash?").font(.system(size: 14, weight: .medium))
@@ -173,6 +175,25 @@ struct IconPicker: View {
     @Binding var selection: String
     let color: String
 
+    /// A spoken name for each space icon (VoiceOver would otherwise read the symbol name).
+    static func name(_ symbol: String) -> String {
+        switch symbol {
+        case "building.2": String(localized: "Building")
+        case "briefcase": String(localized: "Briefcase")
+        case "cart": String(localized: "Cart")
+        case "hammer": String(localized: "Hammer")
+        case "leaf": String(localized: "Leaf")
+        case "heart": String(localized: "Heart")
+        case "globe": String(localized: "Globe")
+        case "star": String(localized: "Star")
+        case "bolt": String(localized: "Bolt")
+        case "paintbrush": String(localized: "Paintbrush")
+        case "graduationcap": String(localized: "Graduation Cap")
+        case "cross.case": String(localized: "First Aid Kit")
+        default: symbol.replacingOccurrences(of: ".", with: " ").capitalized
+        }
+    }
+
     var body: some View {
         HStack(spacing: 4) {
             ForEach(Space.icons, id: \.self) { symbol in
@@ -190,9 +211,9 @@ struct IconPicker: View {
                             .strokeBorder(on ? Color(hexString: color).opacity(0.5) : Theme.line))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CBPlainFocusStyle(radius: 7))
                 .focusEffectDisabled()
-                .accessibilityLabel(symbol)
+                .accessibilityLabel(Self.name(symbol))
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

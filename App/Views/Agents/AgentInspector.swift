@@ -433,7 +433,9 @@ private struct InspectorMemories: View {
                 Text("\(memories.count) of \(limit)").font(.system(size: 11)).foregroundStyle(Theme.faint)
             }
             if memories.isEmpty {
-                Text("No memories yet.").font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                BrandEmptyState(title: String(localized: "No Memories Yet"),
+                                message: String(localized: "Add a fact above, or tell the agent to remember something in chat."),
+                                markSize: 40)
             } else {
                 CBCard {
                     ForEach(Array(memories.enumerated()), id: \.element.id) { index, memory in

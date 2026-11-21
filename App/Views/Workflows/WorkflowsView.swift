@@ -59,7 +59,7 @@ private struct WorkflowListView: View {
 
     private func emptyState(filtered: Bool) -> some View {
         VStack(spacing: 10) {
-            BrandMark(size: 48).opacity(0.55)
+            BrandMark(size: 48).opacity(0.55).accessibilityHidden(true)
             Text(filtered ? "No Workflows in This Space" : "No Workflows Yet").font(.system(size: 15, weight: .semibold))
             Text(filtered ? "Pick another space, or create a workflow here."
                           : "Create one and start with a trigger: run it yourself, on a schedule, or from a webhook.")

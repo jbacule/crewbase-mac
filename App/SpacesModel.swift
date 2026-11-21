@@ -69,6 +69,8 @@ enum MainSheet: Identifiable {
     case editSkill(id: String?)
     case deleteSkill(String)
     case deleteWorkflow(String)
+    /// Help › Keyboard Shortcuts.
+    case keyboardShortcuts
 
     var id: String {
         switch self {
@@ -84,6 +86,7 @@ enum MainSheet: Identifiable {
         case .editSkill(let id): "edit-skill-\(id ?? "new")"
         case .deleteSkill(let id): "delete-skill-\(id)"
         case .deleteWorkflow(let id): "delete-workflow-\(id)"
+        case .keyboardShortcuts: "keyboard-shortcuts"
         }
     }
 }
@@ -146,6 +149,25 @@ extension AppModel {
 
     func agents(inSpace spaceId: String?) -> [AgentSummary] {
         agents.filter { $0.agent.spaceId == spaceId }
+    }
+
+    /// Agents in the order the agents list shows them (skipping collapsed sections in "All").
+    var agentsInListOrder: [AgentSummary] {
+        if spaceFilter == .all {
+            let sections: [(String, String?)] = activeSpaces.map { ($0.id, $0.id) } + [("personal", nil)]
+            return sections.filter { !collapsedSections.contains($0.0) }.flatMap { agents(inSpace: $0.1) }
+        }
+        return visibleAgents.filter { spaceFilter.includes($0.agent) }
+    }
+
+    /// Next / Previous Agent (⌥⌘↓ / ⌥⌘↑): walks the agents list from the keyboard.
+    func selectAdjacentAgent(forward: Bool) {
+        let list = agentsInListOrder
+        guard !list.isEmpty else { return }
+        area = .agents
+        let index = list.firstIndex { $0.id == selectedAgentId }
+        let next = index.map { min(max($0 + (forward ? 1 : -1), 0), list.count - 1) } ?? 0
+        selectAgent(list[next].id)
     }
 
     @discardableResult

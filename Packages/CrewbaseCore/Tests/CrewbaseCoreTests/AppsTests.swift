@@ -592,6 +592,21 @@ final class AppClientTests: XCTestCase {
         XCTAssertTrue(decoded.hasPrefix("To: x@y.z  Bcc: evil@z\r\nSubject: =?UTF-8?B?"), "no header injection")
         XCTAssertTrue(decoded.hasSuffix("\r\n\r\nLine 1\r\nLine 2"))
         await XCTAssertThrowsErrorAsync(try await gmail.read(id: "../drafts"))
+
+        // A refreshed token is cached for the next client (the next agent run) until it expires.
+        let cache = MemoryGmailTokenCache()
+        let scope = GmailTokenScope.key(spaceId: "s1")
+        let first = GmailClient(credentials: expired, transport: stub, tokenCache: cache, cacheScope: scope)
+        _ = try await first.read(id: "m1")
+        XCTAssertEqual(cache.token(for: scope)?.accessToken, "fresh")
+        XCTAssertNil(cache.token(for: GmailTokenScope.key(spaceId: nil)), "scoped per connection")
+        let before = stub.requests.filter { $0.url?.path == "/token" }.count
+        let second = GmailClient(credentials: expired, transport: stub, tokenCache: cache, cacheScope: scope)
+        _ = try await second.read(id: "m1")
+        XCTAssertEqual(stub.requests.filter { $0.url?.path == "/token" }.count, before, "the cached token skips the refresh")
+        cache.save(GmailCachedToken(accessToken: "stale", expiresAt: 0), for: scope)
+        _ = try await GmailClient(credentials: expired, transport: stub, tokenCache: cache, cacheScope: scope).read(id: "m1")
+        XCTAssertEqual(stub.requests.filter { $0.url?.path == "/token" }.count, before + 1, "an expired cache entry refreshes")
     }
 
     func testAppToolsFormatsReplies() async throws {

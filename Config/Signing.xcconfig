@@ -1,0 +1,18 @@
+// Code signing for Crewbase (Debug and Release).
+//
+// Without a local override this signs ad-hoc ("Sign to Run Locally"), so anyone can build from
+// source. Ad-hoc builds get a new signature on every build, so macOS asks again for Keychain access
+// after each rebuild.
+//
+// To sign with your Apple Development certificate (stable signature, no Keychain re-prompts), copy
+// Signing.local.xcconfig.example to Signing.local.xcconfig and set your team ID. That file is in
+// .gitignore; never commit it.
+
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+// Xcode leaves the hardened runtime flag off for ad-hoc signatures, so pass it explicitly here.
+// A real identity gets it from ENABLE_HARDENED_RUNTIME and the local file clears this.
+OTHER_CODE_SIGN_FLAGS = --options=runtime
+
+#include? "Signing.local.xcconfig"
