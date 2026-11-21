@@ -1,0 +1,239 @@
+import CrewbaseCore
+import MarkdownUI
+import SwiftUI
+
+struct MessagesList: View {
+    @Environment(AppModel.self) private var model
+    let agent: Agent
+    let messages: [ChatMessage]
+
+    private var liveLength: Int {
+        messages.last.flatMap { model.live[$0.id]?.text.count } ?? 0
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    if messages.isEmpty {
+                        ChatHello(agent: agent)
+                    }
+                    ForEach(messages) { message in
+                        switch message.role {
+                        case .user: UserBubble(message: message)
+                        case .assistant: AgentReply(message: message, live: message.isStreaming ? model.live[message.id] : nil)
+                        }
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .frame(maxWidth: 760)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .frame(maxWidth: .infinity)
+            }
+            .defaultScrollAnchor(.bottom)
+            .onChange(of: messages.count) { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: liveLength) { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: messages.last?.content.count) { proxy.scrollTo("bottom", anchor: .bottom) }
+        }
+    }
+}
+
+private struct ChatHello: View {
+    let agent: Agent
+
+    var body: some View {
+        VStack(spacing: 10) {
+            AgentAvatar(emoji: agent.avatar, color: agent.color, size: 56)
+            Text(agent.name).font(.title2.weight(.semibold))
+            Text(agent.title.isEmpty ? (agent.summary.isEmpty ? String(localized: "Ask anything, or hand off a job.") : agent.summary) : agent.title)
+                .foregroundStyle(Theme.muted)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 80)
+    }
+}
+
+private struct UserBubble: View {
+    let message: ChatMessage
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 80)
+            Text(message.content)
+                .font(.system(size: 14))
+                .textSelection(.enabled)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(
+                    UnevenRoundedRectangle(topLeadingRadius: Theme.bubbleRadius, bottomLeadingRadius: Theme.bubbleRadius,
+                                           bottomTrailingRadius: Theme.bubbleTailRadius, topTrailingRadius: Theme.bubbleRadius,
+                                           style: .continuous)
+                        .fill(Theme.userBubble)
+                )
+                .overlay(
+                    UnevenRoundedRectangle(topLeadingRadius: Theme.bubbleRadius, bottomLeadingRadius: Theme.bubbleRadius,
+                                           bottomTrailingRadius: Theme.bubbleTailRadius, topTrailingRadius: Theme.bubbleRadius,
+                                           style: .continuous)
+                        .strokeBorder(Theme.userBubbleBorder)
+                )
+        }
+    }
+}
+
+struct AgentReply: View {
+    let message: ChatMessage
+    let live: LiveReply?
+
+    private var text: String {
+        if let live, live.text.count >= message.content.count { return live.text }
+        return message.content
+    }
+
+    private var steps: [Step] {
+        let stored = message.meta.steps ?? []
+        if let live, live.steps.count > stored.count { return live.steps }
+        return stored
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !text.isEmpty {
+                Markdown(text)
+                    .markdownTheme(.crewbase)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(
+                        UnevenRoundedRectangle(topLeadingRadius: Theme.bubbleRadius, bottomLeadingRadius: Theme.bubbleTailRadius,
+                                               bottomTrailingRadius: Theme.bubbleRadius, topTrailingRadius: Theme.bubbleRadius,
+                                               style: .continuous)
+                            .fill(Theme.card)
+                    )
+            } else if message.isStreaming {
+                TypingIndicator()
+            }
+            if let error = message.meta.error, !error.isEmpty {
+                Text(error)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Theme.error)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 4)
+            }
+            HStack(spacing: 10) {
+                StepsDisclosure(steps: steps, working: message.isStreaming)
+                if !message.isStreaming {
+                    Text(footer)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.faint)
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 60)
+    }
+
+    private var footer: String {
+        var parts = [RelativeTime.string(fromMillis: message.createdAt)]
+        if let ms = message.meta.durationMs { parts.append(RelativeTime.duration(ms: ms)) }
+        if let model = message.meta.model {
+            parts.append(message.meta.provider?.info.modelName(model) ?? model)
+        }
+        if message.meta.status == .stopped { parts.append(String(localized: "Stopped")) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+struct StepsDisclosure: View {
+    let steps: [Step]
+    let working: Bool
+    @State private var open = false
+
+    var body: some View {
+        if !steps.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { open.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                        Text(steps.count == 1 ? String(localized: "1 step") : String(localized: "\(steps.count) steps"))
+                        if working { Text("· Working").foregroundStyle(Theme.working) }
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.muted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(open ? "Hide Steps" : "Show Steps")
+                if open {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(step.name)
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(Theme.accentText)
+                                Text(step.detail)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(Theme.muted)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                    }
+                    .padding(.leading, 13)
+                    .textSelection(.enabled)
+                }
+            }
+        }
+    }
+}
+
+struct TypingIndicator: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.12, paused: reduceMotion)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { i in
+                    let phase = reduceMotion ? 0.6 : (sin(t * 5 - Double(i) * 0.7) + 1) / 2
+                    Circle()
+                        .fill(Theme.muted)
+                        .frame(width: 7, height: 7)
+                        .opacity(0.35 + 0.65 * phase)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .background(
+                UnevenRoundedRectangle(topLeadingRadius: Theme.bubbleRadius, bottomLeadingRadius: Theme.bubbleTailRadius,
+                                       bottomTrailingRadius: Theme.bubbleRadius, topTrailingRadius: Theme.bubbleRadius,
+                                       style: .continuous)
+                    .fill(Theme.card)
+            )
+        }
+        .accessibilityLabel("Agent is typing")
+    }
+}
+
+extension MarkdownUI.Theme {
+    /// The basic theme with Crewbase colors. (Block-style closures are avoided: MarkdownUI's block
+    /// configuration closures trip Swift 6 isolation checks.)
+    @MainActor static let crewbase = MarkdownUI.Theme.basic
+        .text {
+            ForegroundColor(Theme.text)
+            FontSize(14)
+        }
+        .link {
+            ForegroundColor(Theme.accentText)
+        }
+        .code {
+            FontFamilyVariant(.monospaced)
+            FontSize(.em(0.88))
+            BackgroundColor(Theme.cardRaised)
+        }
+}
