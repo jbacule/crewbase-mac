@@ -13,6 +13,7 @@ https://claude.ai/artifact/MMwLrW5rm2Gspm24cu9P53
 | Usage | Total cost, daily chart, totals, breakdown table |
 | Marketplace | Apps grouped by category with Connect / Disconnect |
 | Settings › Providers | Accounts with usage bars, pooling, runtime, models, Test Connection |
+| Client Space Settings | Client brief, shared memories, default accounts, per-space app connections, folder, archive |
 
 ## Tokens
 
