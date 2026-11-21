@@ -11,7 +11,7 @@
 
 ## 1. Summary
 
-Crewbase is a native Mac app for running a small crew of AI agents. It does not call model APIs itself. It drives the agent CLIs already installed on the Mac (Claude Code, Codex, Gemini CLI, OpenCode), so people reuse their existing subscriptions and sign-ins. On top of plain chat it adds background tasks, scheduled routines, a workflow canvas, usage tracking, a file library, app connections (Gmail, Slack, Notion, GitHub), skills and a screen-edge dock for quick access.
+Crewbase is a native Mac app for running a small crew of AI agents. It does not call model APIs itself. It drives the agent CLIs already installed on the Mac (Claude Code, Codex, Gemini CLI, OpenCode), so people reuse their existing subscriptions and sign-ins. On top of plain chat it adds background tasks, scheduled routines, a workflow canvas, usage tracking, a file library, app connections (Gmail, Slack, Jira, Notion, GitHub), skills and a screen-edge dock for quick access.
 
 The feature set is modeled on an existing commercial app the user likes. Crewbase must have its own name, icon, colors and copy. Do not copy that app's name, branding, artwork or text.
 
@@ -99,7 +99,7 @@ All ids are UUID strings; times are Unix milliseconds.
 | `memory` | id, agentId, text, createdAt |
 | `skill` | id, slug (unique), name, summary, body (Markdown), category, source (`marketplace` \| `custom` \| `github`), createdAt |
 | `agentSkill` | agentId, skillId |
-| `appConnection` | id (`gmail` \| `slack` \| `notion` \| `github`), account (display), connectedAt. Secrets live in Keychain. |
+| `appConnection` | id (`gmail` \| `slack` \| `jira` \| `notion` \| `github`), account (display), connectedAt. Secrets live in Keychain. |
 | `vaultItem` | id, name (unique), kind (`api_key` \| `token` \| `note`), createdAt. Value lives in Keychain. |
 | `workflow` | id, name, graph (JSON: nodes, edges), nextRun, createdAt, updatedAt |
 | `workflowRun` | id, workflowId, status (`running` \| `waiting_approval` \| `done` \| `error` \| `rejected`), trigger, log (JSON), waitingNode, state (JSON), startedAt, finishedAt |
@@ -199,6 +199,7 @@ Launched as `Crewbase --mcp-server` with `CREWBASE_AGENT_ID`. Opens the same dat
   - GitHub: `github_list_repos`, `github_list_issues(repo, state, type)`, `github_create_issue(repo, title, body)`, `github_comment(repo, number, body)`
   - Slack: `slack_list_channels`, `slack_read_channel(channel, limit)`, `slack_post_message(channel, text)`
   - Notion: `notion_search(query)`, `notion_read_page(page_id)`, `notion_create_page(parent_page_id, title, content)`
+  - Jira: `jira_search(jql, limit)`, `jira_get_issue(key)` (summary, status, assignee, description and recent comments as text), `jira_create_issue(project, issue_type, summary, description)`, `jira_comment(key, body)`, `jira_transition(key, status)` (moves to the named status through the issue's available transitions). Create, comment and transition only when the person asked.
   - Gmail: `gmail_search(query, limit)`, `gmail_read(id)`, `gmail_create_draft(to, subject, body)`. Never send.
 Port request shapes from `reference/web/server/apps.js`.
 
@@ -240,10 +241,11 @@ Port request shapes from `reference/web/server/apps.js`.
 - Upload button and drag-and-drop into an agent's `uploads/`. Hidden folders (`.claude`) are excluded.
 
 ### 7.10 Marketplace
-- **Apps:** Gmail, Slack, Notion, GitHub, grouped Productivity / Documents / Coding. Connect sheet shows setup help, fields, and "Saved only in your Mac's Keychain. Agents get tools for: …".
+- **Apps:** Gmail, Slack, Jira, Notion, GitHub, grouped Productivity / Documents / Coding. Connect sheet shows setup help, fields, and "Saved only in your Mac's Keychain. Agents get tools for: …".
   - GitHub: personal access token, verified with `GET /user`.
   - Slack: bot token `xoxb-…`, verified with `auth.test`.
   - Notion: integration secret, verified with `GET /v1/users/me`.
+  - Jira (Cloud): site URL (`https://<name>.atlassian.net`), account email and an API token from id.atlassian.com › Security › API tokens. Basic auth (email:token) against REST API v3, verified with `GET /rest/api/3/myself`. Descriptions and comments are sent as Atlassian Document Format built from plain text, and read back as plain text. Jira Server/Data Center is out of scope for v1.
   - Gmail: OAuth "Desktop app" client (client ID + secret). Sign in with `ASWebAuthenticationSession` or a loopback listener on `127.0.0.1` with PKCE; scopes `gmail.readonly`, `gmail.compose`, `userinfo.email`. Store refresh token; refresh access tokens as needed.
   - Connected apps show the account and Disconnect.
 - **Agents:** catalog of 7 ready-made agents (featured cards and category rows) from `reference/web/server/catalog.js`. "Add" creates the agent with its instructions and skills and opens it.
@@ -304,7 +306,7 @@ Each phase ends with: `xcodegen generate` succeeds, `xcodebuild -scheme Crewbase
 | 4 | Dock and Background | Screen-edge dock with quick chat, MenuBarExtra, keep running with window closed, launch at login, global hotkey | Dock shows pinned agents; quick chat sends and streams; app keeps running after closing the window |
 | 5 | Tasks and Schedule | Tasks screen and statuses, badges, notifications, routines editor, scheduler, month calendar with notes | A task finishes and shows in Needs You with a notification; a routine's Test Run leaves a note on today's date |
 | 6 | Usage | Usage queries and screen with Swift Charts and breakdowns | Totals match the sum of `run` rows; breakdown tabs switch |
-| 7 | Marketplace | Apps (4) with Keychain and tool server tools, Gmail OAuth, agent catalog, skill catalog, create and import skills | Connecting GitHub with a token lists repos through an agent; adding a catalog agent creates it with skills; importing a skill from a GitHub link works |
+| 7 | Marketplace | Apps (5: Gmail, Slack, Jira, Notion, GitHub) with Keychain and tool server tools, Gmail OAuth, agent catalog, skill catalog, create and import skills | Connecting GitHub with a token lists repos through an agent; connecting Jira lets an agent run a JQL search; adding a catalog agent creates it with skills; importing a skill from a GitHub link works |
 | 8 | Workflows | Canvas editor, node inspector, engine, runs panel, approvals, schedule trigger, webhook listener | Trigger → Prompt → LLM → Condition → Approval → Output runs, pauses for approval, and completes after Approve |
 | 9 | Polish and Ship | App icon, accessibility pass, empty states, keyboard shortcuts, Developer ID signing, notarization script, DMG script, README | `scripts/release.sh` produces a notarized DMG when signing credentials are present (credentials are never committed) |
 
