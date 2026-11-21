@@ -5,6 +5,8 @@ https://claude.ai/artifact/MMwLrW5rm2Gspm24cu9P53
 
 ## Brand
 
+Apply the brand everywhere the product shows itself: the sidebar rail logo (the mark at 28pt), the app icon, the menu bar icon (`menubar-template.svg` as a template image), the screen-edge dock, the About window, empty states (mark at 40–56pt in muted opacity), onboarding and the README. Use the light-text lockup on dark surfaces and the dark-text lockup on light ones. Never draw the old placeholder (single tile with two dots).
+
 The canvas's "Brand" board shows everything below.
 
 ### Logo
@@ -14,7 +16,8 @@ The mark is two rounded tiles: a teal front tile with two ink eyes, and a deeper
 | File | Use |
 |---|---|
 | [`brand/logo-mark.svg`](brand/logo-mark.svg) | The mark alone (in-app logo, avatars of the app itself, docs) |
-| [`brand/logo-horizontal.svg`](brand/logo-horizontal.svg) | Mark + "Crewbase" wordmark, for README, website and About window. The wordmark is live text in SF Pro / Inter 700 at −0.03em tracking; outline it before using it outside the Mac. |
+| [`brand/logo-horizontal.svg`](brand/logo-horizontal.svg) | Mark + "Crewbase" wordmark in light text (`#E8EAED`), for dark backgrounds: the app, the About window in dark mode. The wordmark is live text in SF Pro / Inter 700 at −0.03em tracking; outline it before using it outside the Mac. |
+| [`brand/logo-horizontal-dark-text.svg`](brand/logo-horizontal-dark-text.svg) | Same lockup with dark text (`#1F2328`), for light backgrounds: README, website, documents, light-mode About window. |
 | [`brand/app-icon-1024.svg`](brand/app-icon-1024.svg) | macOS app icon source on the 1024 grid (824 body, 100 margin). Phase 9 renders it into the `AppIcon` asset set (16–1024 at 1x and 2x). |
 | [`brand/menubar-template.svg`](brand/menubar-template.svg) | One-color template image for the `MenuBarExtra` (18 pt; macOS tints it). Phase 4 may use it before Phase 9. |
 
