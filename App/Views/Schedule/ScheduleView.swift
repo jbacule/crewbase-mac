@@ -240,8 +240,9 @@ private struct DayCell: View {
     var body: some View {
         let number = calendar.component(.day, from: day)
         let noteLines = height > 130 ? 2 : 1
-        let shown = Self.fitting(events, height: height, noteLines: noteLines)
-        VStack(alignment: .leading, spacing: 4) {
+        let compact = height < 120
+        let shown = Self.fitting(events, height: height, noteLines: noteLines, compact: compact)
+        VStack(alignment: .leading, spacing: Self.spacing) {
             Text("\(number)")
                 .font(.system(size: 12.5, weight: isToday ? .bold : .regular))
                 .foregroundStyle(isToday ? Theme.accentInk : (inMonth ? Theme.muted : Theme.groupLabel))
@@ -249,11 +250,12 @@ private struct DayCell: View {
                 .background(Circle().fill(isToday ? Theme.accent : .clear))
                 .accessibilityLabel(day.formatted(date: .complete, time: .omitted) + (isToday ? ", today" : ""))
             ForEach(shown) { event in
-                EventCard(event: event, calendar: calendar, noteLines: noteLines)
+                EventCard(event: event, calendar: calendar, noteLines: noteLines, compact: compact)
             }
             if shown.count < events.count {
                 Button("+\(events.count - shown.count) More") { moreOpen.toggle() }
                     .buttonStyle(CBLinkButtonStyle())
+                    .frame(height: Self.moreHeight)
                     .padding(.leading, 2)
                     .cbPopover(isPresented: $moreOpen) {
                         VStack(alignment: .leading, spacing: 4) {
@@ -272,12 +274,18 @@ private struct DayCell: View {
         .clipped()
     }
 
-    /// The events that fit in the cell, keeping room for "+N More" when some don't.
-    static func fitting(_ events: [ScheduleEvent], height: CGFloat, noteLines: Int) -> [ScheduleEvent] {
+    static let spacing: CGFloat = 3
+    static let moreHeight: CGFloat = 15
+
+    /// The events that fit in the cell, keeping room for "+N More" as the last line when some don't.
+    /// Heights match `EventCard`'s layouts: compact cards put the time and name on one line.
+    static func fitting(_ events: [ScheduleEvent], height: CGFloat, noteLines: Int, compact: Bool) -> [ScheduleEvent] {
         let available = height - 12 - 22
-        let more: CGFloat = 18
+        let more = spacing + moreHeight
         func cost(_ event: ScheduleEvent) -> CGFloat {
-            4 + (event.run == nil ? 34 : 34 + 17 * CGFloat(noteLines))
+            let header: CGFloat = compact ? 19 : 35
+            let note: CGFloat = event.run == nil ? 0 : (compact ? 16 : 17 * CGFloat(noteLines))
+            return spacing + header + note
         }
         var used: CGFloat = 0
         var out: [ScheduleEvent] = []
@@ -299,34 +307,35 @@ private struct EventCard: View {
     let event: ScheduleEvent
     let calendar: Calendar
     var noteLines = 2
+    /// Time and name on one line, for short cells.
+    var compact = false
     @State private var hovering = false
 
     var body: some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: compact ? 0 : 1) {
                 HStack(spacing: 3) {
                     if let run = event.run {
                         Image(systemName: icon(run.status)).font(.system(size: 8.5, weight: .bold))
                             .foregroundStyle(edge)
                     }
                     Text(RoutineText.time(event.at, calendar: calendar))
+                        .font(.system(size: 11)).foregroundStyle(Theme.muted)
+                    if compact { name }
                 }
-                .font(.system(size: 11)).foregroundStyle(Theme.muted)
-                Text(event.routine.name)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(event.run == nil ? Theme.muted : Theme.text)
-                    .lineLimit(1)
+                .lineLimit(1)
+                if !compact { name }
                 if let run = event.run {
                     Text(run.status == .running ? String(localized: "working on it…") : (run.note ?? ""))
-                        .font(Handwriting.font(size: 13.5))
+                        .font(Handwriting.font(size: compact ? 12.5 : 13.5))
                         .foregroundStyle(run.status == .error ? Theme.error : Handwriting.color)
-                        .lineLimit(noteLines)
+                        .lineLimit(compact ? 1 : noteLines)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.leading, 8)
             .padding(.trailing, 6)
-            .padding(.vertical, 3)
+            .padding(.vertical, compact ? 2 : 3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? Theme.cardRaised : Theme.card))
             .overlay(alignment: .leading) {
@@ -342,6 +351,13 @@ private struct EventCard: View {
         .onHover { hovering = $0 }
         .help(event.run == nil ? "Edit Routine" : "Open Chat")
         .accessibilityLabel(accessibility)
+    }
+
+    private var name: some View {
+        Text(event.routine.name)
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(event.run == nil ? Theme.muted : Theme.text)
+            .lineLimit(1)
     }
 
     private var edge: Color {
