@@ -5,7 +5,7 @@ https://claude.ai/artifact/MMwLrW5rm2Gspm24cu9P53
 
 | Screen | What It Shows |
 |---|---|
-| Agents and Chat | Sidebar rail, agents list, streaming chat with steps, agent settings inspector |
+| Agents and Chat | Sidebar rail with account usage rings and hover popover, agents list, streaming chat with steps, agent settings inspector |
 | Screen-Edge Dock | Collapsed edge tab with pinned agents, expanded quick chat |
 | Tasks | Task box and Needs You / Working / Waiting / Done groups |
 | Schedule | Month calendar with routine runs and handwritten notes |

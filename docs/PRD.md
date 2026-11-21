@@ -267,7 +267,17 @@ Separate window (`Settings` scene) and also reachable from the sidebar.
 - Esc, the hotkey, or clicking elsewhere collapses it. The panel must accept keyboard input without activating the whole app's main window.
 - Optional later: a pill under the camera notch showing running agents.
 
-### 7.13 Menu Bar and Background
+### 7.13 Usage Rings in the Sidebar
+- At the bottom of the sidebar rail, above Marketplace and Settings, show one ring per signed-in account (Claude accounts first, then ChatGPT), separated from the bottom icons by a thin divider.
+- Each ring is a circular gauge around the provider's mark. Fill = share of the account's short-window limit used (Claude: the 5-hour window). Color: green below 70%, amber 70–89%, red 90% and above. Unknown usage shows an empty gray track.
+- Hover (or keyboard focus) shows a popover: provider and account, 5-hour and weekly limits as labeled bars with percentages, time until the next reset, and the number of agents using the account.
+- Click opens Usage filtered to that account.
+- Data source, Claude: the latest `rate_limit_event` from any run on that account (`rate_limit_info.unifiedWindows.five_hour` and `.seven_day`: `utilization` 0–1 and `resetsAt` Unix seconds), stored per account with its timestamp. Values older than the reset time are treated as 0.
+- Data source, ChatGPT: check Codex's JSON events and `codex` status output for rate-limit data on the installed version (Phase 2). If none is exposed, show the ring as gray with "Usage limit not reported by Codex" in the popover.
+- VoiceOver label: "<Provider>, <account>: <N>% of 5-hour limit used".
+- The same data drives account pooling (7.1) and the bars in Settings › Providers.
+
+### 7.14 Menu Bar and Background
 - `MenuBarExtra` with: running agents, Needs You tasks, next routine, New Chat, Open Crewbase, Quit.
 - Closing the main window keeps the app running (routines, tasks, dock). Quit is explicit.
 - Notifications (`UserNotifications`) for task Needs You or Failed, routine errors and workflow approvals; clicking opens the right screen.
@@ -289,7 +299,7 @@ Each phase ends with: `xcodegen generate` succeeds, `xcodebuild -scheme Crewbase
 | # | Phase | Scope | Acceptance |
 |---|---|---|---|
 | 1 | Foundation | XcodeGen project, CrewbaseCore package, GRDB schema and migrations, seed agent, provider detection, Claude and Codex runners and parsers, RunQueue, main window with sidebar rail, Agents list, streaming chat with steps, stop, thread picker, search | Chat with the seeded Claude agent streams live; switching it to ChatGPT works and resumes; stop works; parser unit tests pass on recorded fixtures |
-| 2 | Providers and Accounts | Detection UI, sign-in status, Add Account via browser for Claude and Codex, per-agent account, pooling, API keys in Keychain, Use My Claude Code Setup, model visibility, Test Connection, Gemini and OpenCode text mode | A second Claude account can be added through the browser and an agent runs on it; Test Connection succeeds for installed providers |
+| 2 | Providers and Accounts | Detection UI, sign-in status, Add Account via browser for Claude and Codex, per-agent account, pooling, API keys in Keychain, Use My Claude Code Setup, model visibility, Test Connection, Gemini and OpenCode text mode, sidebar usage rings (7.13) | A second Claude account can be added through the browser and an agent runs on it; Test Connection succeeds for installed providers; after a Claude run, that account's ring and popover show the 5-hour and weekly usage |
 | 3 | Agent Depth | Agent settings inspector, instructions, MCP tool server with memory tools, memories UI, skills (catalog data, assignment, workspace delivery), attachments, Library | Telling an agent to remember a fact creates a memory via the tool; an assigned skill appears in `.claude/skills`; attached and created files show in Library with Quick Look |
 | 4 | Dock and Background | Screen-edge dock with quick chat, MenuBarExtra, keep running with window closed, launch at login, global hotkey | Dock shows pinned agents; quick chat sends and streams; app keeps running after closing the window |
 | 5 | Tasks and Schedule | Tasks screen and statuses, badges, notifications, routines editor, scheduler, month calendar with notes | A task finishes and shows in Needs You with a notification; a routine's Test Run leaves a note on today's date |
