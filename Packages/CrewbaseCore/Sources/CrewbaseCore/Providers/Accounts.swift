@@ -8,14 +8,15 @@ public enum AccountPool {
 
     /// The account a run should use.
     ///
-    /// The agent's own account wins; with none (or one from another provider) the provider's default
-    /// account is used. With pooling on (Claude only), a chosen account at or above 90% of any limit hands
+    /// The agent's own account wins; with none (or one from another provider) the space's default
+    /// account for the provider is used, then the provider's default account. With pooling on (Claude only), a chosen account at or above 90% of any limit hands
     /// the run to the pooled account below 90% whose limit resets soonest. Accounts with no usage data
     /// count as available and sort after accounts with a known reset time.
     public static func select(agent: Agent, accounts: [Account], poolingEnabled: Bool,
-                              now: Date = Date()) -> Account? {
+                              spaceDefaultAccountId: String? = nil, now: Date = Date()) -> Account? {
         let candidates = accounts.filter { $0.provider == agent.provider }
         let chosen = candidates.first { $0.id == agent.accountId }
+            ?? candidates.first { $0.id == spaceDefaultAccountId }
             ?? candidates.first { $0.isDefault }
             ?? candidates.first { $0.isSystem }
             ?? candidates.first

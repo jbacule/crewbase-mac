@@ -4,11 +4,12 @@ import GRDB
 /// Where Crewbase keeps its data on disk.
 public struct AppPaths: Sendable {
     public var supportDir: URL
-    public var agentsDir: URL
+    /// `~/Crewbase`: one folder per space (`<space-slug>/`) plus `Personal/`, each holding agent folders.
+    public var workspaceRoot: URL
 
-    public init(supportDir: URL, agentsDir: URL) {
+    public init(supportDir: URL, workspaceRoot: URL) {
         self.supportDir = supportDir
-        self.agentsDir = agentsDir
+        self.workspaceRoot = workspaceRoot
     }
 
     public static var standard: AppPaths {
@@ -17,7 +18,7 @@ public struct AppPaths: Sendable {
             ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
         return AppPaths(
             supportDir: support.appendingPathComponent("Crewbase", isDirectory: true),
-            agentsDir: fm.homeDirectoryForCurrentUser.appendingPathComponent("Crewbase/Agents", isDirectory: true)
+            workspaceRoot: fm.homeDirectoryForCurrentUser.appendingPathComponent("Crewbase", isDirectory: true)
         )
     }
 
@@ -26,6 +27,16 @@ public struct AppPaths: Sendable {
     public var accountsDir: URL { supportDir.appendingPathComponent("accounts", isDirectory: true) }
     /// Scratch working folder for Test Connection runs.
     public var testRunDir: URL { supportDir.appendingPathComponent("tmp/test-connection", isDirectory: true) }
+    /// Agents in no space.
+    public var personalDir: URL { workspaceRoot.appendingPathComponent(WorkspacePaths.personalFolder, isDirectory: true) }
+    /// Phases 1–2 kept every agent in `~/Crewbase/Agents/<slug>/`.
+    public var legacyAgentsDir: URL { workspaceRoot.appendingPathComponent("Agents", isDirectory: true) }
+
+    /// The folder that holds a space's agents, or Personal's for nil.
+    public func spaceDir(slug: String?) -> URL {
+        guard let slug else { return personalDir }
+        return workspaceRoot.appendingPathComponent(slug, isDirectory: true)
+    }
 }
 
 public final class AppDatabase: Sendable {
@@ -43,7 +54,7 @@ public final class AppDatabase: Sendable {
         let fm = FileManager.default
         try fm.createDirectory(at: paths.supportDir, withIntermediateDirectories: true,
                                attributes: [.posixPermissions: 0o700])
-        try fm.createDirectory(at: paths.agentsDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: paths.workspaceRoot, withIntermediateDirectories: true)
         var config = Configuration()
         config.busyMode = .timeout(5)
         config.prepareDatabase { db in
@@ -57,6 +68,7 @@ public final class AppDatabase: Sendable {
                 try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
             }
         }
+        try db.migrateLegacyWorkspaces()
         try db.seedIfNeeded()
         return db
     }
@@ -248,6 +260,46 @@ public final class AppDatabase: Sendable {
             }
             try db.create(index: "run_on_accountId", on: "run", columns: ["accountId"], ifNotExists: true)
         }
+        m.registerMigration("v3-spaces") { db in
+            try db.create(table: "space") { t in
+                t.primaryKey("id", .text)
+                t.column("name", .text).notNull()
+                t.column("slug", .text).notNull().unique(onConflict: .abort).collate(.nocase)
+                t.column("color", .text).notNull().defaults(to: "#2DD4BF")
+                t.column("icon", .text).notNull().defaults(to: "building.2")
+                t.column("brief", .text).notNull().defaults(to: "")
+                t.column("defaultAccountByProvider", .text).notNull().defaults(to: "{}")
+                t.column("globalFallbackOff", .text).notNull().defaults(to: "[]")
+                t.column("sortOrder", .integer).notNull().defaults(to: 0)
+                t.column("archived", .boolean).notNull().defaults(to: false)
+                t.column("createdAt", .integer).notNull()
+                t.column("updatedAt", .integer).notNull()
+            }
+            try db.alter(table: "agent") { t in
+                t.add(column: "spaceId", .text).references("space", onDelete: .setNull)
+            }
+            try db.create(index: "agent_on_spaceId", on: "agent", columns: ["spaceId"])
+            try db.alter(table: "run") { t in
+                t.add(column: "spaceId", .text)
+            }
+            try db.create(index: "run_on_spaceId", on: "run", columns: ["spaceId"])
+            // memory.agentId becomes nullable and gains spaceId; SQLite needs a table rebuild for that.
+            try db.create(table: "memory_new") { t in
+                t.primaryKey("id", .text)
+                t.column("agentId", .text).indexed().references("agent", onDelete: .cascade)
+                t.column("spaceId", .text).indexed().references("space", onDelete: .cascade)
+                t.column("text", .text).notNull()
+                t.column("savedBy", .text)
+                t.column("createdAt", .integer).notNull()
+                t.check(sql: "(agentId IS NULL) <> (spaceId IS NULL)")
+            }
+            try db.execute(sql: """
+                INSERT INTO memory_new (id, agentId, text, createdAt) SELECT id, agentId, text, createdAt FROM memory
+                """)
+            try db.drop(table: "memory")
+            try db.rename(table: "memory_new", to: "memory")
+            try db.create(index: "agentSkill_on_skillId", on: "agentSkill", columns: ["skillId"])
+        }
         return m
     }
 }
@@ -295,36 +347,31 @@ extension AppDatabase {
         return seeded
     }
 
-    /// Creates an agent and its workspace folder at ~/Crewbase/Agents/<slug>/.
+    /// Creates an agent and its workspace folder at ~/Crewbase/<space-slug or Personal>/<slug>/.
     @discardableResult
     public func createAgent(name: String, provider: ProviderID = .claude, model: String? = nil,
                             effort: String? = "medium", avatar: String = "🤖", color: String = "#2DD4BF",
-                            title: String = "", summary: String = "") throws -> Agent {
-        let workspace = try makeWorkspace(for: name)
-        let agent = Agent(name: name, title: title, summary: summary, avatar: avatar, color: color,
+                            title: String = "", summary: String = "", instructions: String = "",
+                            spaceId: String? = nil) throws -> Agent {
+        let space = try spaceId.flatMap { id in try writer.read { try Space.fetchOne($0, key: id) } }
+        let workspace = try makeWorkspace(for: name, in: paths.spaceDir(slug: space?.slug))
+        let agent = Agent(spaceId: space?.id, name: name, title: title, summary: summary, avatar: avatar, color: color,
                           provider: provider, model: model, effort: provider.info.normalizedEffort(effort),
-                          workspaceDir: workspace.path)
+                          instructions: instructions, workspaceDir: workspace.path)
         try writer.write { db in try agent.insert(db) }
         return agent
     }
 
-    func makeWorkspace(for name: String) throws -> URL {
-        let base = Self.slug(name)
-        let fm = FileManager.default
-        try fm.createDirectory(at: paths.agentsDir, withIntermediateDirectories: true)
+    /// Creates a new agent folder inside `parent`, named after the agent and unique among folders on disk
+    /// and workspaces in the database.
+    func makeWorkspace(for name: String, in parent: URL) throws -> URL {
         let taken = Set(try writer.read { db in try String.fetchAll(db, sql: "SELECT workspaceDir FROM agent") })
-        var slug = base
-        var n = 2
-        while taken.contains(paths.agentsDir.appendingPathComponent(slug).path) {
-            slug = "\(base)-\(n)"
-            n += 1
-        }
-        let dir = paths.agentsDir.appendingPathComponent(slug, isDirectory: true)
-        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = WorkspacePaths.uniqueFolder(base: Self.slug(name), in: parent, taken: taken)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
-    public static func slug(_ name: String) -> String {
+    public static func slug(_ name: String, fallback: String = "agent") -> String {
         let lowered = name.lowercased().folding(options: .diacriticInsensitive, locale: nil)
         var out = ""
         var lastDash = false
@@ -338,7 +385,7 @@ extension AppDatabase {
             }
         }
         while out.hasSuffix("-") { out.removeLast() }
-        return out.isEmpty ? "agent" : out
+        return out.isEmpty ? fallback : out
     }
 
     public func agent(id: String) throws -> Agent? {
@@ -369,9 +416,6 @@ extension AppDatabase {
         }
     }
 
-    public func memories(agentId: String) throws -> [Memory] {
-        try writer.read { try Memory.filter(Column("agentId") == agentId).order(Column("createdAt")).fetchAll($0) }
-    }
 }
 
 // MARK: - Threads and messages
