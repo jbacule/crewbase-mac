@@ -2,8 +2,21 @@ import CrewbaseCore
 import MarkdownUI
 import SwiftUI
 
+private struct CompactChatKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// True inside the dock's quick-chat panel: tighter margins for a narrow column.
+    var compactChat: Bool {
+        get { self[CompactChatKey.self] }
+        set { self[CompactChatKey.self] = newValue }
+    }
+}
+
 struct MessagesList: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.compactChat) private var compact
     let agent: Agent
     let messages: [ChatMessage]
 
@@ -27,8 +40,8 @@ struct MessagesList: View {
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .frame(maxWidth: 760)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
+                .padding(.horizontal, compact ? 14 : 24)
+                .padding(.vertical, compact ? 14 : 20)
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
@@ -41,22 +54,24 @@ struct MessagesList: View {
 
 private struct ChatHello: View {
     let agent: Agent
+    @Environment(\.compactChat) private var compact
 
     var body: some View {
         VStack(spacing: 10) {
-            AgentAvatar(emoji: agent.avatar, color: agent.color, size: 56)
-            Text(agent.name).font(.title2.weight(.semibold))
+            AgentAvatar(emoji: agent.avatar, color: agent.color, size: compact ? 44 : 56)
+            Text(agent.name).font(compact ? .title3.weight(.semibold) : .title2.weight(.semibold))
             Text(agent.title.isEmpty ? (agent.summary.isEmpty ? String(localized: "Ask anything, or hand off a job.") : agent.summary) : agent.title)
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 80)
+        .padding(.top, compact ? 40 : 80)
     }
 }
 
 private struct UserBubble: View {
     let message: ChatMessage
+    @Environment(\.compactChat) private var compact
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
@@ -72,7 +87,7 @@ private struct UserBubble: View {
 
     private var bubble: some View {
         HStack {
-            Spacer(minLength: 80)
+            Spacer(minLength: compact ? 36 : 80)
             Text(message.content)
                 .font(.system(size: 14))
                 .textSelection(.enabled)
@@ -97,6 +112,7 @@ private struct UserBubble: View {
 struct AgentReply: View {
     let message: ChatMessage
     let live: LiveReply?
+    @Environment(\.compactChat) private var compact
 
     private var text: String {
         if let live, live.text.count >= message.content.count { return live.text }
@@ -146,7 +162,7 @@ struct AgentReply: View {
             .padding(.horizontal, 4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, 60)
+        .padding(.trailing, compact ? 20 : 60)
     }
 
     private var footer: String {

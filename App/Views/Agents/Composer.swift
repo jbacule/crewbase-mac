@@ -2,24 +2,43 @@ import AppKit
 import CrewbaseCore
 import SwiftUI
 
+/// Where a composer sends and how it looks. The main window's chat and the dock's quick chat share
+/// the composer and differ only here.
+struct ComposerConfig {
+    /// The thread the composer sends into; nil is a new chat.
+    var threadId: String?
+    var focusToken: Int
+    var error: String?
+    /// Narrow layout for the dock panel.
+    var compact = false
+    var allowsAttachments = true
+    /// Helper text under the field.
+    var helper: String?
+    var send: (String) -> Void
+    /// ⌘Return; nil when the composer has no background send.
+    var sendInBackground: ((String) -> Void)?
+    var stop: () -> Void
+}
+
 struct Composer: View {
     @Environment(AppModel.self) private var model
     let agent: Agent
     @Binding var text: String
+    let config: ComposerConfig
     @State private var height: CGFloat = 22
     @State private var focused = false
 
-    private var busy: Bool { model.isThreadBusy(model.selectedThreadId) }
+    private var busy: Bool { model.isThreadBusy(config.threadId) }
 
     var body: some View {
         VStack(spacing: 6) {
-            if let error = model.sendError {
+            if let error = config.error {
                 Text(error)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.error)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            let files = model.pendingAttachments[agent.id] ?? []
+            let files = config.allowsAttachments ? model.pendingAttachments[agent.id] ?? [] : []
             if !files.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -31,30 +50,35 @@ struct Composer: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(alignment: .bottom, spacing: 6) {
-                Button(action: model.chooseAttachments) {
-                    Image(systemName: "paperclip").font(.system(size: 15))
+                if config.allowsAttachments {
+                    Button(action: model.chooseAttachments) {
+                        Image(systemName: "paperclip").font(.system(size: 15))
+                    }
+                    .buttonStyle(CBIconButtonStyle(size: 32))
+                    .help("Attach Files")
+                    .accessibilityLabel("Attach Files")
                 }
-                .buttonStyle(CBIconButtonStyle(size: 32))
-                .help("Attach Files")
-                .accessibilityLabel("Attach Files")
                 ZStack(alignment: .topLeading) {
                     if text.isEmpty {
                         Text("Message \(agent.name)")
                             .font(.system(size: 14))
                             .foregroundStyle(Theme.faint)
+                            .lineLimit(1)
                             .padding(.top, 2)
                             .allowsHitTesting(false)
                     }
-                    ComposerTextView(text: $text, height: $height, focused: $focused, focusToken: model.composerFocusToken) {
+                    ComposerTextView(text: $text, height: $height, focused: $focused, focusToken: config.focusToken,
+                                     onCommandSubmit: config.sendInBackground == nil ? nil : { submitInBackground() }) {
                         submit()
                     }
                     .frame(height: height)
                     .accessibilityLabel("Message \(agent.name)")
                 }
                 .padding(.vertical, 6)
+                .padding(.leading, config.allowsAttachments ? 0 : 6)
 
                 if busy {
-                    Button(action: model.stop) {
+                    Button(action: config.stop) {
                         RoundedRectangle(cornerRadius: 2.5)
                             .fill(Theme.stopInk)
                             .frame(width: 11, height: 11)
@@ -88,10 +112,17 @@ struct Composer: View {
             .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
             .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                 .strokeBorder(focused ? Theme.accent : Theme.lineStrong))
+            if let helper = config.helper {
+                Text(helper)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.faint)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+            }
         }
         .frame(maxWidth: 760)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 18)
+        .padding(.horizontal, config.compact ? 12 : 24)
+        .padding(.bottom, config.compact ? 12 : 18)
         .padding(.top, 4)
         .frame(maxWidth: .infinity)
     }
@@ -99,10 +130,20 @@ struct Composer: View {
     private func submit() {
         guard !busy else { return }
         let value = text
-        let hasFiles = !(model.pendingAttachments[agent.id] ?? []).isEmpty
+        let hasFiles = config.allowsAttachments && !(model.pendingAttachments[agent.id] ?? []).isEmpty
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasFiles else { return }
         text = ""
-        model.send(value)
+        config.send(value)
+    }
+
+    /// ⌘Return: hand the text off as a background task. Returns false when there is nothing to send.
+    private func submitInBackground() -> Bool {
+        guard let sendInBackground = config.sendInBackground else { return false }
+        let value = text
+        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+        text = ""
+        sendInBackground(value)
+        return true
     }
 }
 
@@ -112,6 +153,8 @@ struct ComposerTextView: NSViewRepresentable {
     @Binding var height: CGFloat
     @Binding var focused: Bool
     var focusToken: Int
+    /// ⌘Return; returns true when handled.
+    var onCommandSubmit: (() -> Bool)?
     var onSubmit: () -> Void
 
     static let minHeight: CGFloat = 22
@@ -122,6 +165,9 @@ struct ComposerTextView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let textView = FocusTextView()
         textView.onFocusChange = { [weak coordinator = context.coordinator] in coordinator?.setFocused($0) }
+        textView.onCommandReturn = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.onCommandSubmit?() ?? false
+        }
         textView.delegate = context.coordinator
         textView.isRichText = false
         textView.importsGraphics = false
@@ -213,6 +259,27 @@ struct ComposerTextView: NSViewRepresentable {
 /// Reports first-responder changes so the composer can draw its focus border.
 final class FocusTextView: NSTextView {
     var onFocusChange: ((Bool) -> Void)?
+    /// ⌘Return; returns true when handled.
+    var onCommandReturn: (() -> Bool)?
+
+    private func isCommandReturn(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        return (event.keyCode == 36 || event.keyCode == 76) && flags.contains(.command)
+            && !flags.contains(.shift) && !flags.contains(.option) && !flags.contains(.control)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if isCommandReturn(event), onCommandReturn?() == true { return }
+        super.keyDown(with: event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, window?.firstResponder === self, isCommandReturn(event),
+           onCommandReturn?() == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()

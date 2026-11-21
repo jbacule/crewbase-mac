@@ -50,6 +50,14 @@ public struct ProviderInfo: Sendable, Hashable {
         models.first { $0.id == id }?.name ?? id
     }
 
+    /// The model name without the provider's name in front ("Sonnet 5.5"), for tight spaces.
+    public func shortModelName(_ id: String) -> String {
+        let full = modelName(id)
+        let prefix = name + " "
+        guard full.hasPrefix(prefix), full.count > prefix.count else { return full }
+        return String(full.dropFirst(prefix.count))
+    }
+
     /// Keeps an effort valid when an agent moves to a provider with a different effort list.
     public func normalizedEffort(_ effort: String?) -> String? {
         guard !efforts.isEmpty else { return nil }

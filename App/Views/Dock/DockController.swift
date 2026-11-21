@@ -1,0 +1,427 @@
+import AppKit
+import CrewbaseCore
+import Observation
+import SwiftUI
+
+/// A borderless panel that floats over every Space and full-screen app without activating Crewbase.
+/// It can still become key, so the quick-chat composer takes typing while another app stays in front.
+final class DockPanel: NSPanel {
+    var onCancel: (() -> Void)?
+
+    init(keyOnlyIfNeeded: Bool) {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isFloatingPanel = true
+        level = .floating
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = keyOnlyIfNeeded
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isMovable = false
+        animationBehavior = .none
+        // The dock follows the design's dark edge tab in either system appearance.
+        appearance = NSAppearance(named: .darkAqua)
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel?()
+    }
+}
+
+/// Hosts SwiftUI in a dock panel: reports hover even while another app is active, takes the first
+/// click, and lets the tab be dragged along the screen edge.
+final class DockHostingView<Content: View>: NSHostingView<Content> {
+    var onHover: ((Bool) -> Void)?
+    var onDragBegan: (() -> Void)?
+    var onDragMoved: (() -> Void)?
+    var onDragEnded: (() -> Void)?
+    private var hoverArea: NSTrackingArea?
+    private var pressLocation: NSPoint?
+    private var dragging = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        onHover?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        onHover?(false)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        pressLocation = NSEvent.mouseLocation
+        dragging = false
+        super.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if let start = pressLocation, onDragMoved != nil {
+            let now = NSEvent.mouseLocation
+            if !dragging, hypot(now.x - start.x, now.y - start.y) > 3 {
+                dragging = true
+                onDragBegan?()
+            }
+            if dragging {
+                onDragMoved?()
+                return
+            }
+        }
+        super.mouseDragged(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if dragging { onDragEnded?() }
+        dragging = false
+        pressLocation = nil
+        super.mouseUp(with: event)
+    }
+}
+
+/// The screen-edge dock (PRD 7.12): a tab of pinned agents on the edge of the screen with the pointer,
+/// and a quick-chat panel that slides out beside it.
+@MainActor
+@Observable
+final class DockController {
+    static let panelSize = CGSize(width: 380, height: 520)
+
+    private unowned let model: AppModel
+    private(set) var isExpanded = false
+    /// The agent shown in the quick-chat panel.
+    private(set) var agentId: String?
+    /// The open chat; nil is a new chat.
+    private(set) var threadId: String?
+    /// "+" was pressed: the panel shows the agent picker.
+    private(set) var picking = false
+    var hovering = false
+    var draft = ""
+    var error: String?
+    /// A one-line confirmation, e.g. after ⌘Return started a background task.
+    var notice: String?
+    var focusToken = 0
+
+    @ObservationIgnored private var tabPanel: DockPanel?
+    @ObservationIgnored private var chatPanel: DockPanel?
+    @ObservationIgnored private var tabHost: DockHostingView<AnyView>?
+    @ObservationIgnored private var monitors: [Any] = []
+    @ObservationIgnored private var screenTimer: Timer?
+    @ObservationIgnored private var screenFrame: CGRect?
+    @ObservationIgnored private var dragStart: (origin: CGFloat, pointer: CGFloat)?
+    @ObservationIgnored private var suppressTapUntil = Date.distantPast
+    @ObservationIgnored private var lastLayout: (size: CGSize, frame: CGRect)?
+
+    init(model: AppModel) {
+        self.model = model
+    }
+
+    // MARK: Setup
+
+    func install() {
+        let tab = DockPanel(keyOnlyIfNeeded: true)
+        tab.hasShadow = false
+        let host = DockHostingView(rootView: AnyView(DockTabView(dock: self).environment(model)))
+        // The tab reports its ideal size; layout() sizes and places the window from it.
+        host.sizingOptions = [.intrinsicContentSize]
+        host.onHover = { [weak self] value in self?.hovering = value }
+        host.onDragBegan = { [weak self] in self?.dragBegan() }
+        host.onDragMoved = { [weak self] in self?.dragMoved() }
+        host.onDragEnded = { [weak self] in self?.dragEnded() }
+        tab.contentView = host
+        tab.onCancel = { [weak self] in self?.collapse() }
+        tabPanel = tab
+        tabHost = host
+
+        let chat = DockPanel(keyOnlyIfNeeded: false)
+        let chatHost = DockHostingView(rootView: AnyView(DockChatPanel(dock: self).environment(model)))
+        chatHost.sizingOptions = []
+        chat.contentView = chatHost
+        chat.onCancel = { [weak self] in self?.collapse() }
+        chatPanel = chat
+
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.layout() }
+        }
+        // Follow the pointer to another screen while collapsed.
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.followPointer() }
+        }
+        timer.tolerance = 0.5
+        RunLoop.main.add(timer, forMode: .common)
+        screenTimer = timer
+        track()
+    }
+
+    /// Re-lays out the tab whenever what it shows changes.
+    private func track() {
+        withObservationTracking {
+            _ = model.dockAgents
+            _ = model.dockSettings
+            _ = isExpanded
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.layout()
+                self?.track()
+            }
+        }
+        layout()
+    }
+
+    private var edge: DockEdge { model.dockSettings.edge }
+
+    /// The usable area of the screen with the pointer.
+    private func currentScreen() -> NSScreen? {
+        let screens = NSScreen.screens
+        let index = DockLayout.screenIndex(containing: NSEvent.mouseLocation, frames: screens.map(\.frame))
+        return index.map { screens[$0] } ?? NSScreen.main
+    }
+
+    private func followPointer() {
+        guard !isExpanded, dragStart == nil, let frame = currentScreen()?.visibleFrame, frame != screenFrame else { return }
+        layout()
+    }
+
+    // MARK: Layout
+
+    /// Sizes the tab to its content and places it on the chosen edge of the pointer's screen.
+    func layout() {
+        guard let tab = tabPanel, let host = tabHost else { return }
+        let visible = model.dockSettings.showDock || isExpanded
+        guard visible, let screen = currentScreen()?.visibleFrame else {
+            tab.orderOut(nil)
+            return
+        }
+        screenFrame = screen
+        host.layoutSubtreeIfNeeded()
+        let size = host.intrinsicContentSize
+        guard size.width >= 1, size.height >= 1, size.width < 400, size.height < 2000 else {
+            log.error("Dock tab has no size yet: \(NSStringFromSize(size), privacy: .public)")
+            return
+        }
+        let frame = DockLayout.tabFrame(size: size, in: screen, edge: edge, position: model.dockSettings.position)
+        if lastLayout?.frame != frame || tab.frame != frame {
+            tab.setFrame(frame, display: true)
+            lastLayout = (size, frame)
+        }
+        if !tab.isVisible { tab.orderFrontRegardless() }
+        if isExpanded { placeChatPanel(animated: false) }
+    }
+
+    private func chatFrame() -> CGRect? {
+        // The frame layout placed the tab at: the window's own frame can lag while SwiftUI re-renders it.
+        guard let tab = lastLayout?.frame ?? tabPanel?.frame, let screen = screenFrame else { return nil }
+        return DockLayout.panelFrame(size: Self.panelSize, beside: tab, in: screen, edge: edge)
+    }
+
+    private func placeChatPanel(animated: Bool) {
+        guard let panel = chatPanel, let frame = chatFrame() else { return }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if animated, !reduceMotion, !panel.isVisible {
+            panel.setFrame(DockLayout.slideStart(for: frame, edge: edge), display: false)
+            panel.alphaValue = 0
+            panel.makeKeyAndOrderFront(nil)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.18
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(frame, display: true)
+                panel.animator().alphaValue = 1
+            }
+        } else {
+            // A zero-length animation replaces any slide still running toward an older frame.
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                panel.animator().setFrame(frame, display: true)
+                panel.animator().alphaValue = 1
+            }
+            if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
+        }
+    }
+
+    // MARK: Expand and collapse
+
+    /// Opens the quick chat on an agent's most recent chat.
+    func open(agentId id: String) {
+        guard model.agent(id: id) != nil else { return }
+        if agentId != id || threadId == nil || picking {
+            agentId = id
+            threadId = model.database.flatMap { try? $0.threads(agentId: id).first { $0.source == .chat }?.id }
+                ?? model.database.flatMap { try? $0.threads(agentId: id).first?.id }
+            draft = ""
+        }
+        picking = false
+        notice = nil
+        error = nil
+        model.markSeen(id)
+        expand()
+    }
+
+    /// "+": the panel with an agent picker; picking an agent starts a new chat.
+    func openPicker() {
+        picking = true
+        notice = nil
+        error = nil
+        expand()
+    }
+
+    func startNewChat(agentId id: String) {
+        agentId = id
+        threadId = nil
+        picking = false
+        draft = ""
+        notice = nil
+        focusToken += 1
+    }
+
+    func newChat() {
+        threadId = nil
+        notice = nil
+        focusToken += 1
+    }
+
+    private func expand() {
+        let wasExpanded = isExpanded
+        isExpanded = true
+        layout()
+        placeChatPanel(animated: !wasExpanded)
+        chatPanel?.makeKey()
+        focusToken += 1
+        installMonitors()
+    }
+
+    func collapse() {
+        guard isExpanded else { return }
+        isExpanded = false
+        removeMonitors()
+        chatPanel?.orderOut(nil)
+        layout()
+    }
+
+    /// The hotkey: collapse when open, otherwise open the last agent (or the first pinned one, or "+").
+    func toggle() {
+        if isExpanded {
+            collapse()
+        } else if let id = agentId ?? model.dockAgents.first?.id, model.agent(id: id) != nil {
+            open(agentId: id)
+        } else {
+            openPicker()
+        }
+    }
+
+    /// Avatar clicks; ignored right after a drag.
+    func tapAvatar(_ id: String) {
+        guard Date() >= suppressTapUntil else { return }
+        if isExpanded, agentId == id, !picking {
+            collapse()
+        } else {
+            open(agentId: id)
+        }
+    }
+
+    func tapPlus() {
+        guard Date() >= suppressTapUntil else { return }
+        if isExpanded, picking { collapse() } else { openPicker() }
+    }
+
+    /// Clicks outside the dock collapse it: in other apps (global monitor) and in Crewbase's own windows.
+    private func installMonitors() {
+        guard monitors.isEmpty else { return }
+        let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in self?.collapse() }
+        }
+        let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self else { return event }
+            let window = event.window
+            let inDock = window === self.tabPanel || window === self.chatPanel
+                || (window != nil && window?.parent === self.chatPanel)
+            if !inDock { self.collapse() }
+            return event
+        }
+        monitors = [global, local].compactMap { $0 }
+    }
+
+    private func removeMonitors() {
+        for monitor in monitors { NSEvent.removeMonitor(monitor) }
+        monitors = []
+    }
+
+    // MARK: Dragging the tab
+
+    private func dragBegan() {
+        guard let tab = tabPanel else { return }
+        dragStart = (tab.frame.minY, NSEvent.mouseLocation.y)
+    }
+
+    private func dragMoved() {
+        guard let tab = tabPanel, let start = dragStart, let screen = screenFrame else { return }
+        let y = DockLayout.draggedOriginY(start: start.origin, pointerStart: start.pointer,
+                                          pointerNow: NSEvent.mouseLocation.y, height: tab.frame.height, in: screen)
+        tab.setFrameOrigin(NSPoint(x: tab.frame.minX, y: y))
+        lastLayout = lastLayout.map { ($0.size, CGRect(origin: CGPoint(x: $0.frame.minX, y: y), size: $0.frame.size)) }
+        if isExpanded { placeChatPanel(animated: false) }
+    }
+
+    private func dragEnded() {
+        suppressTapUntil = Date().addingTimeInterval(0.3)
+        guard let tab = tabPanel, let screen = screenFrame else {
+            dragStart = nil
+            return
+        }
+        let frame = lastLayout?.frame ?? tab.frame
+        let position = DockLayout.position(forOriginY: frame.minY, height: frame.height, in: screen)
+        dragStart = nil
+        model.updateDockSettings { $0.position = position }
+    }
+
+    // MARK: Sending
+
+    func send(_ text: String) {
+        guard let id = agentId else { return }
+        error = nil
+        notice = nil
+        if let thread = model.send(text, agentId: id, threadId: threadId, onError: { [weak self] in self?.error = $0 }) {
+            threadId = thread
+        }
+    }
+
+    /// ⌘Return: the message runs as a background task in its own thread; the panel stays on this chat.
+    func sendInBackground(_ text: String) {
+        guard let id = agentId, let agent = model.agent(id: id) else { return }
+        error = nil
+        if model.startTask(agentId: id, prompt: text) != nil {
+            notice = String(localized: "Started a background task for \(agent.name).")
+        } else {
+            error = model.sendError ?? String(localized: "Couldn't start the task.")
+        }
+    }
+
+    func stop() {
+        if let threadId { model.stop(threadId: threadId) }
+    }
+
+    func openInCrewbase() {
+        guard let id = agentId else { return }
+        let thread = threadId
+        collapse()
+        model.openInMainWindow(agentId: id, threadId: thread)
+    }
+
+    #if DEBUG
+    /// The dock's windows, for debug snapshots.
+    var debugWindows: [NSWindow] { [tabPanel, chatPanel].compactMap { $0 }.filter(\.isVisible) }
+    #endif
+}

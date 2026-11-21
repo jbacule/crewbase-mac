@@ -23,8 +23,29 @@ enum CrewbaseMain {
     }
 }
 
+/// Keeps Crewbase running with its windows closed (dock, menu bar and runs carry on) and brings the
+/// main window back from the Dock icon. Quit is explicit (⌘Q or the menu bar's Quit).
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model = AppModel()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        model.start()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if model.mainWindow?.isVisible != true { model.showMainWindow() }
+        return true
+    }
+}
+
 struct CrewbaseApp: App {
-    @State private var model = AppModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @AppStorage(MenuBarIcon.defaultsKey) private var showMenuBarIcon = true
+
+    private var model: AppModel { appDelegate.model }
 
     var body: some Scene {
         Window("Crewbase", id: "main") {
@@ -32,6 +53,7 @@ struct CrewbaseApp: App {
                 .environment(model)
                 .frame(minWidth: 900, minHeight: 560)
                 .onAppear { model.start() }
+                .captureOpenWindow(model)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 760)
@@ -65,8 +87,43 @@ struct CrewbaseApp: App {
             SettingsView()
                 .environment(model)
                 .onAppear { model.start() }
+                .captureOpenWindow(model)
+        }
+
+        MenuBarExtra(isInserted: $showMenuBarIcon) {
+            MenuBarContent()
+                .environment(model)
+                .captureOpenWindow(model)
+        } label: {
+            Image(MenuBarIcon.imageName)
+                .accessibilityLabel("Crewbase")
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+enum MenuBarIcon {
+    static let defaultsKey = "showMenuBarIcon"
+    /// docs/brand/menubar-template.svg in the asset catalog, rendered as a template image.
+    static let imageName = "MenuBarIcon"
+}
+
+private struct CaptureOpenWindow: ViewModifier {
+    let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onAppear {
+            guard model.openMainWindowAction == nil else { return }
+            let open = openWindow
+            model.openMainWindowAction = { open(id: "main") }
         }
     }
+}
+
+extension View {
+    /// Lets AppKit code (the Dock icon, the dock panel) reopen the main window after it was closed.
+    func captureOpenWindow(_ model: AppModel) -> some View { modifier(CaptureOpenWindow(model: model)) }
 }
 
 struct RootView: View {

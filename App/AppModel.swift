@@ -115,6 +115,20 @@ final class AppModel {
     var searchFocusToken = 0
     var composerFocusToken = 0
 
+    // Dock and background (Phase 4)
+    var dockSettings = DockSettings()
+    var workspaceName = ""
+    /// Background tasks, newest first.
+    var tasks: [TaskRecord] = []
+    var recentReplies: [RecentReply] = []
+    /// Agents with a reply that finished while nobody was looking (agent id → time).
+    var unseenReplies: [String: Int64] = [:]
+    @ObservationIgnored var dock: DockController?
+    @ObservationIgnored var hotKey: GlobalHotKey?
+    /// Opens (or brings back) the main window; set by the first scene that appears.
+    @ObservationIgnored var openMainWindowAction: (() -> Void)?
+    @ObservationIgnored var taskByThread: [String: String] = [:]
+
     private var searchTask: Task<Void, Never>?
     private var started = false
 
@@ -160,6 +174,7 @@ final class AppModel {
             observeAccounts(db)
             listen(queue)
             loadAPIKeyState()
+            startBackground(db)
             Task {
                 await refreshProviders()
                 await refreshSignIns()
@@ -213,13 +228,17 @@ final class AppModel {
         case let .started(threadId, agentId, messageId, _):
             busyThreads[threadId] = agentId
             live[messageId] = LiveReply()
+            if let taskId = taskByThread[threadId] { try? database?.updateTask(id: taskId, status: .working) }
         case let .delta(_, messageId, text):
             live[messageId, default: LiveReply()].text += text
             deltaCounts[messageId, default: 0] += 1
         case let .step(_, messageId, step):
             live[messageId, default: LiveReply()].steps.append(step)
-        case let .finished(threadId, _, messageId, status, error):
+        case let .finished(threadId, agentId, messageId, status, error):
             busyThreads[threadId] = nil
+            if status == .done, taskByThread[threadId] == nil, !isShowing(threadId: threadId, agentId: agentId) {
+                unseenReplies[agentId] = nowMillis()
+            }
             let deltas = deltaCounts.removeValue(forKey: messageId) ?? 0
             log.info("Run finished thread=\(threadId, privacy: .public) status=\(status.rawValue, privacy: .public) deltas=\(deltas) error=\(error ?? "-", privacy: .public)")
             // Keep the overlay briefly so the view never falls back to an older flushed copy.
@@ -234,6 +253,7 @@ final class AppModel {
 
     func selectAgent(_ id: String?) {
         selectedAgentId = id
+        if let id { markSeen(id) }
         guard let id, let db = database else { return }
         if selectedThreadByAgent[id] == nil, let latest = try? db.threads(agentId: id).first {
             selectedThreadByAgent[id] = latest.id
@@ -242,6 +262,7 @@ final class AppModel {
     }
 
     func openThread(_ threadId: String?, agentId: String) {
+        markSeen(agentId)
         area = .agents
         selectedAgentId = agentId
         selectedThreadByAgent[agentId] = threadId
@@ -284,42 +305,95 @@ final class AppModel {
 
     // MARK: Chat
 
+    /// Sends from the main window's composer to the selected agent and thread.
     func send(_ raw: String) {
-        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let db = database, let queue, let agentId = selectedAgentId, let agent = selectedAgent else { return }
-        let files = pendingAttachments[agentId] ?? []
-        guard !text.isEmpty || !files.isEmpty else { return }
-        if text.isEmpty { text = String(localized: "Please take a look at the attached files.") }
+        guard let agentId = selectedAgentId else { return }
         sendError = nil
+        if let threadId = send(raw, agentId: agentId, threadId: selectedThreadId, onError: { [weak self] in
+            self?.sendError = $0
+        }) {
+            selectedThreadByAgent[agentId] = threadId
+        }
+    }
+
+    /// Sends a message to any agent, in `threadId` or a new chat. Returns the thread used, or nil when
+    /// nothing was sent.
+    @discardableResult
+    func send(_ raw: String, agentId: String, threadId: String?,
+              onError: @escaping @MainActor (String) -> Void) -> String? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let db = database, let queue,
+              let agent = agents.first(where: { $0.id == agentId })?.agent else { return nil }
+        let files = pendingAttachments[agentId] ?? []
+        guard !text.isEmpty || !files.isEmpty else { return nil }
+        if text.isEmpty { text = String(localized: "Please take a look at the attached files.") }
         do {
             let attachments = try LibraryScanner.copyIntoUploads(files, workspace: URL(fileURLWithPath: agent.workspaceDir))
             pendingAttachments[agentId] = nil
-            let threadId: String
-            if let existing = selectedThreadId {
-                threadId = existing
-            } else {
-                threadId = try db.createThread(agentId: agentId).id
-                selectedThreadByAgent[agentId] = threadId
-            }
-            if busyThreads[threadId] != nil { return }
-            busyThreads[threadId] = agentId
+            let target = try threadId ?? db.createThread(agentId: agentId).id
+            if busyThreads[target] != nil { return target }
+            busyThreads[target] = agentId
+            markSeen(agentId)
             Task { [weak self] in
                 do {
-                    try await queue.send(agentId: agentId, threadId: threadId, text: text, attachments: attachments)
+                    try await queue.send(agentId: agentId, threadId: target, text: text, attachments: attachments)
                 } catch RunQueueError.stopped {
                     // Stopped while queued.
                 } catch {
-                    self?.sendError = error.localizedDescription
-                    self?.busyThreads[threadId] = nil
+                    onError(error.localizedDescription)
+                    self?.busyThreads[target] = nil
                 }
             }
+            return target
+        } catch {
+            onError(error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// Runs `prompt` as a background task: a task row and its own thread (source `task`). The task moves
+    /// to Needs You, Failed or Stopped when the run ends.
+    @discardableResult
+    func startTask(agentId: String, prompt raw: String) -> TaskRecord? {
+        let prompt = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty, let db = database, let queue else { return nil }
+        do {
+            let task = try db.createTask(agentId: agentId, prompt: prompt)
+            guard let threadId = task.threadId else { return nil }
+            taskByThread[threadId] = task.id
+            busyThreads[threadId] = agentId
+            log.info("Task \(task.id, privacy: .public) started thread=\(threadId, privacy: .public)")
+            Task { [weak self] in
+                var status = TaskStatus.failed
+                var summary = ""
+                do {
+                    let result = try await queue.send(agentId: agentId, threadId: threadId, text: prompt, source: .task)
+                    status = TaskStatus(finished: result.status)
+                    summary = TaskRecord.summarize(result.error.map { "Failed: \($0)" } ?? result.text)
+                } catch RunQueueError.stopped {
+                    status = .stopped
+                } catch {
+                    summary = TaskRecord.summarize(error.localizedDescription)
+                    self?.busyThreads[threadId] = nil
+                }
+                try? db.updateTask(id: task.id, status: status, summary: summary)
+                self?.taskByThread[threadId] = nil
+                log.info("Task \(task.id, privacy: .public) ended status=\(status.rawValue, privacy: .public)")
+            }
+            return task
         } catch {
             sendError = error.localizedDescription
+            return nil
         }
     }
 
     func stop() {
-        guard let threadId = selectedThreadId, let queue else { return }
+        guard let threadId = selectedThreadId else { return }
+        stop(threadId: threadId)
+    }
+
+    func stop(threadId: String) {
+        guard let queue else { return }
         Task { await queue.stop(threadId: threadId) }
     }
 
