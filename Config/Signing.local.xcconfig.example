@@ -1,0 +1,9 @@
+// Copy to Config/Signing.local.xcconfig (untracked) and fill in your team ID, then run
+// `xcodegen generate`. Find the team ID in the Apple Developer account under Membership, or as the
+// OU field of your certificate: Keychain Access › your "Apple Development" certificate › Details.
+
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+// A real identity gets the hardened runtime from ENABLE_HARDENED_RUNTIME; no extra flag needed.
+OTHER_CODE_SIGN_FLAGS =

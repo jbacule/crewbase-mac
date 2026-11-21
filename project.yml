@@ -34,6 +34,9 @@ targets:
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: "14.0"
         NSHumanReadableCopyright: ""
+    configFiles:
+      Debug: Config/Signing.xcconfig
+      Release: Config/Signing.xcconfig
     entitlements:
       path: App/Resources/Crewbase.entitlements
       properties:
@@ -43,14 +46,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.mac
         PRODUCT_NAME: Crewbase
         ENABLE_HARDENED_RUNTIME: YES
-        # Xcode skips the runtime flag for ad-hoc signing; pass it explicitly.
-        OTHER_CODE_SIGN_FLAGS: "--options=runtime"
         # The separate debug dylib (used by previews) fails library validation under ad-hoc signing.
         ENABLE_DEBUG_DYLIB: NO
         ENABLE_APP_SANDBOX: NO
-        CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: "-"
-        DEVELOPMENT_TEAM: ""
+        # CODE_SIGN_STYLE, CODE_SIGN_IDENTITY, DEVELOPMENT_TEAM and OTHER_CODE_SIGN_FLAGS come from
+        # Config/Signing.xcconfig (ad-hoc) and the untracked Config/Signing.local.xcconfig.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         COMBINE_HIDPI_IMAGES: YES

@@ -11,3 +11,8 @@ reference/web/web/dist/
 .swiftpm/
 Packages/CrewbaseCore/.build/
 Crewbase.xcodeproj/
+
+# Local code signing (team ID); see Config/Signing.local.xcconfig.example
+Config/Signing.local.xcconfig
+# Release output
+dist/
