@@ -1,0 +1,487 @@
+import Foundation
+import GRDB
+
+/// Where Crewbase keeps its data on disk.
+public struct AppPaths: Sendable {
+    public var supportDir: URL
+    public var agentsDir: URL
+
+    public init(supportDir: URL, agentsDir: URL) {
+        self.supportDir = supportDir
+        self.agentsDir = agentsDir
+    }
+
+    public static var standard: AppPaths {
+        let fm = FileManager.default
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+        return AppPaths(
+            supportDir: support.appendingPathComponent("Crewbase", isDirectory: true),
+            agentsDir: fm.homeDirectoryForCurrentUser.appendingPathComponent("Crewbase/Agents", isDirectory: true)
+        )
+    }
+
+    public var databaseURL: URL { supportDir.appendingPathComponent("crewbase.sqlite") }
+}
+
+public final class AppDatabase: Sendable {
+    public let writer: any DatabaseWriter
+    public let paths: AppPaths
+
+    public init(writer: any DatabaseWriter, paths: AppPaths) throws {
+        self.writer = writer
+        self.paths = paths
+        try Self.migrator.migrate(writer)
+    }
+
+    /// Opens (or creates) the on-disk database in WAL mode with owner-only file permissions.
+    public static func openStandard(paths: AppPaths = .standard) throws -> AppDatabase {
+        let fm = FileManager.default
+        try fm.createDirectory(at: paths.supportDir, withIntermediateDirectories: true,
+                               attributes: [.posixPermissions: 0o700])
+        try fm.createDirectory(at: paths.agentsDir, withIntermediateDirectories: true)
+        var config = Configuration()
+        config.busyMode = .timeout(5)
+        config.prepareDatabase { db in
+            try db.execute(sql: "PRAGMA foreign_keys = ON")
+        }
+        let pool = try DatabasePool(path: paths.databaseURL.path, configuration: config)
+        let db = try AppDatabase(writer: pool, paths: paths)
+        for suffix in ["", "-wal", "-shm"] {
+            let path = paths.databaseURL.path + suffix
+            if fm.fileExists(atPath: path) {
+                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+            }
+        }
+        try db.seedIfNeeded()
+        return db
+    }
+
+    /// An in-memory database for tests.
+    public static func inMemory(paths: AppPaths) throws -> AppDatabase {
+        try AppDatabase(writer: DatabaseQueue(), paths: paths)
+    }
+
+    // MARK: - Migrations (PRD section 6)
+
+    static var migrator: DatabaseMigrator {
+        var m = DatabaseMigrator()
+        m.registerMigration("v1") { db in
+            try db.create(table: "setting") { t in
+                t.primaryKey("key", .text)
+                t.column("value", .text).notNull()
+            }
+            try db.create(table: "account") { t in
+                t.primaryKey("id", .text)
+                t.column("provider", .text).notNull()
+                t.column("label", .text).notNull().defaults(to: "")
+                t.column("email", .text)
+                t.column("configDir", .text)
+                t.column("isDefault", .boolean).notNull().defaults(to: false)
+                t.column("createdAt", .integer).notNull()
+            }
+            try db.create(table: "agent") { t in
+                t.primaryKey("id", .text)
+                t.column("name", .text).notNull()
+                t.column("title", .text).notNull().defaults(to: "")
+                t.column("summary", .text).notNull().defaults(to: "")
+                t.column("avatar", .text).notNull().defaults(to: "🤖")
+                t.column("color", .text).notNull().defaults(to: "#2DD4BF")
+                t.column("provider", .text).notNull().defaults(to: "claude")
+                t.column("model", .text).notNull()
+                t.column("effort", .text)
+                t.column("accountId", .text).references("account", onDelete: .setNull)
+                t.column("instructions", .text).notNull().defaults(to: "")
+                t.column("permission", .text).notNull().defaults(to: "standard")
+                t.column("pinnedToDock", .boolean).notNull().defaults(to: false)
+                t.column("workspaceDir", .text).notNull()
+                t.column("createdAt", .integer).notNull()
+                t.column("updatedAt", .integer).notNull()
+            }
+            try db.create(table: "thread") { t in
+                t.primaryKey("id", .text)
+                t.column("agentId", .text).notNull().indexed().references("agent", onDelete: .cascade)
+                t.column("title", .text).notNull()
+                t.column("provider", .text)
+                t.column("sessionId", .text)
+                t.column("source", .text).notNull().defaults(to: "chat")
+                t.column("createdAt", .integer).notNull()
+                t.column("updatedAt", .integer).notNull()
+            }
+            try db.create(table: "message") { t in
+                t.primaryKey("id", .text)
+                t.column("threadId", .text).notNull().indexed().references("thread", onDelete: .cascade)
+                t.column("role", .text).notNull()
+                t.column("content", .text).notNull().defaults(to: "")
+                t.column("meta", .text).notNull().defaults(to: "{}")
+                t.column("createdAt", .integer).notNull()
+            }
+            try db.create(table: "run") { t in
+                t.primaryKey("id", .text)
+                t.column("agentId", .text).notNull().indexed().references("agent", onDelete: .cascade)
+                t.column("threadId", .text).notNull().references("thread", onDelete: .cascade)
+                t.column("accountId", .text)
+                t.column("source", .text).notNull()
+                t.column("provider", .text).notNull()
+                t.column("model", .text).notNull()
+                t.column("status", .text).notNull()
+                t.column("error", .text)
+                t.column("costUsd", .double).notNull().defaults(to: 0)
+                t.column("inputTokens", .integer).notNull().defaults(to: 0)
+                t.column("outputTokens", .integer).notNull().defaults(to: 0)
+                t.column("cacheRead", .integer).notNull().defaults(to: 0)
+                t.column("cacheWrite", .integer).notNull().defaults(to: 0)
+                t.column("skills", .text).notNull().defaults(to: "[]")
+                t.column("startedAt", .integer).notNull().indexed()
+                t.column("finishedAt", .integer)
+            }
+            try db.create(table: "task") { t in
+                t.primaryKey("id", .text)
+                t.column("agentId", .text).notNull().references("agent", onDelete: .cascade)
+                t.column("threadId", .text).references("thread", onDelete: .cascade)
+                t.column("prompt", .text).notNull()
+                t.column("status", .text).notNull()
+                t.column("summary", .text).notNull().defaults(to: "")
+                t.column("createdAt", .integer).notNull()
+                t.column("updatedAt", .integer).notNull()
+            }
+            try db.create(table: "routine") { t in
+                t.primaryKey("id", .text)
+                t.column("agentId", .text).notNull().references("agent", onDelete: .cascade)
+                t.column("name", .text).notNull()
+                t.column("instruction", .text).notNull()
+                t.column("freq", .text).notNull().defaults(to: "daily")
+                t.column("weekday", .integer)
+                t.column("monthday", .integer)
+                t.column("time", .text).notNull().defaults(to: "09:00")
+                t.column("active", .boolean).notNull().defaults(to: true)
+                t.column("silentToken", .boolean).notNull().defaults(to: true)
+                t.column("nextRun", .integer)
+                t.column("lastRun", .integer)
+                t.column("createdAt", .integer).notNull()
+            }
+            try db.create(table: "routineRun") { t in
+                t.primaryKey("id", .text)
+                t.column("routineId", .text).notNull().references("routine", onDelete: .cascade)
+                t.column("threadId", .text)
+                t.column("status", .text).notNull()
+                t.column("note", .text)
+                t.column("at", .integer).notNull()
+            }
+            try db.create(table: "memory") { t in
+                t.primaryKey("id", .text)
+                t.column("agentId", .text).notNull().indexed().references("agent", onDelete: .cascade)
+                t.column("text", .text).notNull()
+                t.column("createdAt", .integer).notNull()
+            }
+            try db.create(table: "skill") { t in
+                t.primaryKey("id", .text)
+                t.column("slug", .text).notNull().unique()
+                t.column("name", .text).notNull()
+                t.column("summary", .text).notNull().defaults(to: "")
+                t.column("body", .text).notNull().defaults(to: "")
+                t.column("category", .text).notNull().defaults(to: "Custom")
+                t.column("source", .text).notNull().defaults(to: "custom")
+                t.column("createdAt", .integer).notNull()
+            }
+            try db.create(table: "agentSkill") { t in
+                t.column("agentId", .text).notNull().references("agent", onDelete: .cascade)
+                t.column("skillId", .text).notNull().references("skill", onDelete: .cascade)
+                t.primaryKey(["agentId", "skillId"])
+            }
+            try db.create(table: "appConnection") { t in
+                t.primaryKey("id", .text)
+                t.column("account", .text)
+                t.column("connectedAt", .integer).notNull()
+            }
+            try db.create(table: "vaultItem") { t in
+                t.primaryKey("id", .text)
+                t.column("name", .text).notNull().unique()
+                t.column("kind", .text).notNull()
+                t.column("createdAt", .integer).notNull()
+            }
+            try db.create(table: "workflow") { t in
+                t.primaryKey("id", .text)
+                t.column("name", .text).notNull()
+                t.column("graph", .text).notNull().defaults(to: #"{"nodes":[],"edges":[]}"#)
+                t.column("nextRun", .integer)
+                t.column("createdAt", .integer).notNull()
+                t.column("updatedAt", .integer).notNull()
+            }
+            try db.create(table: "workflowRun") { t in
+                t.primaryKey("id", .text)
+                t.column("workflowId", .text).notNull().references("workflow", onDelete: .cascade)
+                t.column("status", .text).notNull()
+                t.column("trigger", .text)
+                t.column("log", .text).notNull().defaults(to: "[]")
+                t.column("waitingNode", .text)
+                t.column("state", .text).notNull().defaults(to: "{}")
+                t.column("startedAt", .integer).notNull()
+                t.column("finishedAt", .integer)
+            }
+        }
+        return m
+    }
+}
+
+// MARK: - Settings
+
+extension AppDatabase {
+    public func setting<T: Decodable>(_ key: String, as type: T.Type) throws -> T? {
+        try writer.read { db in
+            guard let raw = try String.fetchOne(db, sql: "SELECT value FROM setting WHERE key = ?", arguments: [key]),
+                  let data = raw.data(using: .utf8) else { return nil }
+            return try? JSONDecoder().decode(T.self, from: data)
+        }
+    }
+
+    public func setSetting<T: Encodable>(_ key: String, _ value: T) throws {
+        let data = try JSONEncoder().encode(value)
+        let raw = String(decoding: data, as: UTF8.self)
+        try writer.write { db in
+            try db.execute(sql: """
+                INSERT INTO setting (key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """, arguments: [key, raw])
+        }
+    }
+}
+
+// MARK: - Agents
+
+extension AppDatabase {
+    public static let seedAgentName = "Assistant"
+
+    /// Seeds the "Assistant" agent the first time the app launches.
+    @discardableResult
+    public func seedIfNeeded() throws -> Agent? {
+        if try setting("didSeed", as: Bool.self) == true { return nil }
+        let existing = try writer.read { try Agent.fetchCount($0) }
+        var seeded: Agent?
+        if existing == 0 {
+            seeded = try createAgent(name: Self.seedAgentName, provider: .claude, model: "claude-sonnet-5-5",
+                                     effort: "medium", avatar: "✨",
+                                     summary: "A helpful generalist for everyday questions and tasks.")
+        }
+        try setSetting("didSeed", true)
+        return seeded
+    }
+
+    /// Creates an agent and its workspace folder at ~/Crewbase/Agents/<slug>/.
+    @discardableResult
+    public func createAgent(name: String, provider: ProviderID = .claude, model: String? = nil,
+                            effort: String? = "medium", avatar: String = "🤖", color: String = "#2DD4BF",
+                            title: String = "", summary: String = "") throws -> Agent {
+        let workspace = try makeWorkspace(for: name)
+        let agent = Agent(name: name, title: title, summary: summary, avatar: avatar, color: color,
+                          provider: provider, model: model, effort: provider.info.normalizedEffort(effort),
+                          workspaceDir: workspace.path)
+        try writer.write { db in try agent.insert(db) }
+        return agent
+    }
+
+    func makeWorkspace(for name: String) throws -> URL {
+        let base = Self.slug(name)
+        let fm = FileManager.default
+        try fm.createDirectory(at: paths.agentsDir, withIntermediateDirectories: true)
+        let taken = Set(try writer.read { db in try String.fetchAll(db, sql: "SELECT workspaceDir FROM agent") })
+        var slug = base
+        var n = 2
+        while taken.contains(paths.agentsDir.appendingPathComponent(slug).path) {
+            slug = "\(base)-\(n)"
+            n += 1
+        }
+        let dir = paths.agentsDir.appendingPathComponent(slug, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    public static func slug(_ name: String) -> String {
+        let lowered = name.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+        var out = ""
+        var lastDash = false
+        for ch in lowered.unicodeScalars {
+            if CharacterSet.alphanumerics.contains(ch), ch.isASCII {
+                out.unicodeScalars.append(ch)
+                lastDash = false
+            } else if !lastDash, !out.isEmpty {
+                out.append("-")
+                lastDash = true
+            }
+        }
+        while out.hasSuffix("-") { out.removeLast() }
+        return out.isEmpty ? "agent" : out
+    }
+
+    public func agent(id: String) throws -> Agent? {
+        try writer.read { try Agent.fetchOne($0, key: id) }
+    }
+
+    public func agents() throws -> [Agent] {
+        try writer.read { try Agent.order(Column("createdAt")).fetchAll($0) }
+    }
+
+    /// Changes an agent's provider, model and effort. A provider change clears every thread's CLI session,
+    /// because sessions cannot be resumed across providers.
+    public func updateAgentModel(agentId: String, provider: ProviderID, model: String, effort: String?) throws {
+        try writer.write { db in
+            guard var agent = try Agent.fetchOne(db, key: agentId) else { return }
+            let changed = agent.provider != provider
+            agent.provider = provider
+            agent.model = provider.info.models.contains { $0.id == model } || !changed ? model : provider.info.defaultModel
+            agent.effort = provider.info.normalizedEffort(effort)
+            agent.updatedAt = nowMillis()
+            try agent.update(db)
+            if changed {
+                try db.execute(sql: "UPDATE thread SET sessionId = NULL, provider = ? WHERE agentId = ?",
+                               arguments: [provider.rawValue, agentId])
+            }
+        }
+    }
+
+    public func memories(agentId: String) throws -> [Memory] {
+        try writer.read { try Memory.filter(Column("agentId") == agentId).order(Column("createdAt")).fetchAll($0) }
+    }
+}
+
+// MARK: - Threads and messages
+
+extension AppDatabase {
+    @discardableResult
+    public func createThread(agentId: String, title: String = ChatThread.defaultTitle,
+                             source: ThreadSource = .chat) throws -> ChatThread {
+        try writer.write { db in
+            let agent = try Agent.fetchOne(db, key: agentId)
+            let thread = ChatThread(agentId: agentId, title: title, provider: agent?.provider, source: source)
+            try thread.insert(db)
+            return thread
+        }
+    }
+
+    public func thread(id: String) throws -> ChatThread? {
+        try writer.read { try ChatThread.fetchOne($0, key: id) }
+    }
+
+    public func threads(agentId: String) throws -> [ChatThread] {
+        try writer.read { db in
+            try ChatThread.filter(Column("agentId") == agentId).order(Column("updatedAt").desc).fetchAll(db)
+        }
+    }
+
+    public func messages(threadId: String) throws -> [ChatMessage] {
+        try writer.read { db in
+            try ChatMessage.filter(Column("threadId") == threadId).order(Column("createdAt"), Column("rowid")).fetchAll(db)
+        }
+    }
+
+    /// Inserts the user's message and names a new thread after it.
+    @discardableResult
+    public func addUserMessage(threadId: String, text: String, attachments: [String] = []) throws -> ChatMessage {
+        try writer.write { db in
+            let message = ChatMessage(threadId: threadId, role: .user, content: text,
+                                      meta: MessageMeta(attachments: attachments.isEmpty ? nil : attachments))
+            let count = try ChatMessage.filter(Column("threadId") == threadId).fetchCount(db)
+            try message.insert(db)
+            if count == 0 {
+                let title = String(text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .replacingOccurrences(of: "\n", with: " ").prefix(60))
+                try db.execute(sql: "UPDATE thread SET title = ? WHERE id = ? AND title = ?",
+                               arguments: [title.isEmpty ? ChatThread.defaultTitle : title, threadId, ChatThread.defaultTitle])
+            }
+            try db.execute(sql: "UPDATE thread SET updatedAt = ? WHERE id = ?", arguments: [nowMillis(), threadId])
+            return message
+        }
+    }
+
+    /// Searches thread titles and message text.
+    public func search(_ query: String, limit: Int = 40) throws -> [SearchHit] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return [] }
+        let escaped = q.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_")
+        let pattern = "%\(escaped)%"
+        return try writer.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT t.*, a.name AS agentName, a.avatar AS agentAvatar, a.color AS agentColor,
+                  (SELECT m.content FROM message m WHERE m.threadId = t.id AND m.content LIKE :p ESCAPE '\\'
+                   ORDER BY m.createdAt DESC LIMIT 1) AS snippet
+                FROM thread t JOIN agent a ON a.id = t.agentId
+                WHERE t.title LIKE :p ESCAPE '\\'
+                   OR EXISTS (SELECT 1 FROM message m WHERE m.threadId = t.id AND m.content LIKE :p ESCAPE '\\')
+                ORDER BY t.updatedAt DESC LIMIT :limit
+                """, arguments: ["p": pattern, "limit": limit])
+            return try rows.map { row in
+                SearchHit(thread: try ChatThread(row: row), agentName: row["agentName"],
+                          agentAvatar: row["agentAvatar"], agentColor: row["agentColor"],
+                          snippet: Self.snippet(row["snippet"], around: q))
+            }
+        }
+    }
+
+    static func snippet(_ text: String?, around query: String) -> String? {
+        guard let text else { return nil }
+        let flat = text.replacingOccurrences(of: "\n", with: " ")
+        guard let range = flat.range(of: query, options: .caseInsensitive) else { return String(flat.prefix(90)) }
+        let start = flat.index(range.lowerBound, offsetBy: -30, limitedBy: flat.startIndex) ?? flat.startIndex
+        let prefix = start == flat.startIndex ? "" : "…"
+        return prefix + String(flat[start...].prefix(90))
+    }
+
+    static func fetchAgentSummaries(_ db: Database) throws -> [AgentSummary] {
+        let agents = try Agent.order(Column("createdAt")).fetchAll(db)
+        let rows = try Row.fetchAll(db, sql: """
+            SELECT t.agentId AS agentId, m.content AS content, m.createdAt AS createdAt
+            FROM message m JOIN thread t ON t.id = m.threadId
+            WHERE m.createdAt = (SELECT MAX(m2.createdAt) FROM message m2 JOIN thread t2 ON t2.id = m2.threadId
+                                 WHERE t2.agentId = t.agentId)
+            """)
+        var last: [String: (String, Int64)] = [:]
+        for row in rows {
+            last[row["agentId"]] = (row["content"], row["createdAt"])
+        }
+        return agents.map { agent in
+            let entry = last[agent.id]
+            let preview = entry.map { $0.0.replacingOccurrences(of: "\n", with: " ") }
+            return AgentSummary(agent: agent, lastMessage: preview.map { String($0.prefix(120)) }, lastAt: entry?.1)
+        }
+    }
+}
+
+// MARK: - Observation (async streams so the app target does not need to import GRDB)
+
+extension AppDatabase {
+    private func observe<T: Sendable & Equatable>(_ fetch: @escaping @Sendable (Database) throws -> T)
+        -> AsyncThrowingStream<T, Error> {
+        let observation = ValueObservation.tracking(fetch).removeDuplicates()
+        let writer = self.writer
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for try await value in observation.values(in: writer) {
+                        continuation.yield(value)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    public func observeAgentSummaries() -> AsyncThrowingStream<[AgentSummary], Error> {
+        observe { try AppDatabase.fetchAgentSummaries($0) }
+    }
+
+    public func observeThreads(agentId: String) -> AsyncThrowingStream<[ChatThread], Error> {
+        observe { db in
+            try ChatThread.filter(Column("agentId") == agentId).order(Column("updatedAt").desc).fetchAll(db)
+        }
+    }
+
+    public func observeMessages(threadId: String) -> AsyncThrowingStream<[ChatMessage], Error> {
+        observe { db in
+            try ChatMessage.filter(Column("threadId") == threadId).order(Column("createdAt"), Column("rowid")).fetchAll(db)
+        }
+    }
+}
