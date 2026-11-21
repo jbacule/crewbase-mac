@@ -209,7 +209,7 @@ struct RunErrorCard: View {
                 Spacer(minLength: 6)
                 if detail != nil {
                     Button {
-                        withAnimation(.easeOut(duration: 0.15)) { open.toggle() }
+                        Theme.animate { open.toggle() }
                     } label: {
                         HStack(spacing: 4) {
                             Text(open ? "Hide Details" : "Show Details")
@@ -252,7 +252,7 @@ struct StepsDisclosure: View {
         if !steps.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Button {
-                    withAnimation(.easeOut(duration: 0.15)) { open.toggle() }
+                    Theme.animate { open.toggle() }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.right")

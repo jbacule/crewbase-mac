@@ -54,18 +54,32 @@ struct AgentsListView: View {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if !model.searchText.trimmingCharacters(in: .whitespaces).isEmpty {
                         if model.searchHits.isEmpty {
-                            Text("No chats match.")
-                                .foregroundStyle(Theme.muted)
-                                .font(.callout)
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, 24)
+                            BrandEmptyState(title: String(localized: "No Chats Match"),
+                                            message: String(localized: "Try other words, or clear the search to see every agent."),
+                                            markSize: 40) {
+                                Button(String(localized: "Clear Search")) { model.searchText = "" }
+                                    .buttonStyle(.cb(.secondary, .small))
+                            }
+                            .padding(.top, 12)
                         } else {
                             ForEach(model.searchHits) { hit in
                                 SearchHitRow(hit: hit, selected: hit.thread.id == model.selectedThreadId)
                                     .onTapGesture { model.openThread(hit.thread.id, agentId: hit.thread.agentId) }
+                                    .cbKeyboardActivatable(radius: 10) {
+                                        model.openThread(hit.thread.id, agentId: hit.thread.agentId)
+                                    }
                             }
                         }
                     } else if model.spaceFilter == .all {
+                        if model.agents.isEmpty, model.activeSpaces.isEmpty {
+                            BrandEmptyState(title: String(localized: "No Agents Yet"),
+                                            message: String(localized: "Create an agent to start chatting with Claude Code or Codex."),
+                                            markSize: 48) {
+                                Button(String(localized: "New Agent")) { _ = model.createAgent() }
+                                    .buttonStyle(.cb(.primary, .small))
+                            }
+                            .padding(.top, 12)
+                        }
                         ForEach(model.activeSpaces) { space in
                             SpaceSection(key: space.id, space: space, agents: model.agents(inSpace: space.id))
                         }
@@ -163,7 +177,7 @@ private struct SpaceSection: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 7) {
                 Button {
-                    withAnimation(.easeOut(duration: 0.15)) {
+                    Theme.animate {
                         if collapsed { model.collapsedSections.remove(key) } else { model.collapsedSections.insert(key) }
                     }
                 } label: {
@@ -183,7 +197,7 @@ private struct SpaceSection: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CBPlainFocusStyle(radius: 6))
                 .focusEffectDisabled()
                 .accessibilityLabel("\(name), \(agents.count) agents")
                 .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
@@ -285,6 +299,7 @@ struct AgentListRow: View {
             menuOpen.toggle()
         }
         .onTapGesture { model.selectAgent(summary.id) }
+        .cbKeyboardActivatable(radius: 10) { model.selectAgent(summary.id) }
         .onHover { hovering = $0 }
         .overlay(RightClickCatcher { menuOpen = true })
         .cbPopover(isPresented: $menuOpen) {

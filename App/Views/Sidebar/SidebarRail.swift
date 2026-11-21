@@ -67,7 +67,8 @@ private struct RailButton: View {
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CBPlainFocusStyle(radius: 10))
+        .focusEffectDisabled()
         .onHover { hovering = $0 }
         .help(area.title)
         .accessibilityLabel(badge > 0 ? "\(area.title), \(badge) need you" : area.title)

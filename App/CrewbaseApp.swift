@@ -62,6 +62,14 @@ struct CrewbaseApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 760)
         .commands {
+            CommandGroup(replacing: .appInfo) { AboutCommand() }
+            CommandGroup(replacing: .help) {
+                Button("Keyboard Shortcuts") { model.showKeyboardShortcuts() }
+                    .keyboardShortcut("/")
+                if let url = CrewbaseInfo.repositoryURL {
+                    Button("Crewbase on GitHub") { NSWorkspace.shared.open(url) }
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Chat") { model.newChat() }
                     .keyboardShortcut("n")
@@ -77,6 +85,11 @@ struct CrewbaseApp: App {
                     model.searchFocusToken += 1
                 }
                 .keyboardShortcut("f")
+                Divider()
+                Button("Next Agent") { model.selectAdjacentAgent(forward: true) }
+                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                Button("Previous Agent") { model.selectAdjacentAgent(forward: false) }
+                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
             }
             CommandGroup(after: .sidebar) {
                 // Settings has its own window and ⌘, shortcut.
@@ -86,6 +99,14 @@ struct CrewbaseApp: App {
                 }
             }
         }
+
+        Window("About Crewbase", id: "about") {
+            AboutView()
+                .captureOpenWindow(model)
+        }
+        .windowResizability(.contentSize)
+        .windowStyle(.hiddenTitleBar)
+        .defaultPosition(.center)
 
         Settings {
             SettingsView()
@@ -121,6 +142,7 @@ private struct CaptureOpenWindow: ViewModifier {
             guard model.openMainWindowAction == nil else { return }
             let open = openWindow
             model.openMainWindowAction = { open(id: "main") }
+            model.openAboutAction = { open(id: "about") }
         }
     }
 }
@@ -128,6 +150,15 @@ private struct CaptureOpenWindow: ViewModifier {
 extension View {
     /// Lets AppKit code (the Dock icon, the dock panel) reopen the main window after it was closed.
     func captureOpenWindow(_ model: AppModel) -> some View { modifier(CaptureOpenWindow(model: model)) }
+}
+
+/// Crewbase › About Crewbase opens the custom About window.
+private struct AboutCommand: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("About Crewbase") { openWindow(id: "about") }
+    }
 }
 
 struct RootView: View {

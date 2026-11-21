@@ -238,6 +238,8 @@ struct WorkflowNodeCard: View {
         .accessibilityLabel("\(node.type.label) step: \(node.title)")
         .accessibilityValue(summary)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        .accessibilityAction { editor.select(.node(node.id)) }
+        .accessibilityHint("Arrow keys move the selected step; Shift moves it further.")
     }
 
     private func branchLabel(_ branch: WorkflowBranch, y: CGFloat) -> some View {
@@ -383,6 +385,20 @@ private struct CanvasEventMonitor: NSViewRepresentable {
                        editor.selection != nil {
                         editor.deleteSelection()
                         return true
+                    }
+                    // Arrows move the selected step (Shift: larger steps); ⌥ arrows change the
+                    // selected step.
+                    let arrows: [UInt16: (CGFloat, CGFloat)] = [123: (-1, 0), 124: (1, 0), 125: (0, 1), 126: (0, -1)]
+                    let mods = flags.subtracting([.function, .numericPad])
+                    if let (dx, dy) = arrows[keyCode] {
+                        if mods == .option {
+                            editor.selectAdjacent(forward: dx + dy > 0)
+                            return true
+                        }
+                        if (mods.isEmpty || mods == .shift), editor.selectedNode != nil {
+                            editor.nudgeSelection(dx: dx, dy: dy, large: mods == .shift)
+                            return true
+                        }
                     }
                     return false
                 }

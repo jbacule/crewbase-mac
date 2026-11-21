@@ -80,6 +80,7 @@ import SwiftUI
 ///   -debugWorkflowRuns YES              show the runs panel
 ///   -debugWorkflowReport /tmp/wf.json   write workflows, ids, webhook URLs and runs as JSON
 ///   -debugQuitWhenDone YES              quit after the automation finishes
+///   Phase 9 arguments (About, shortcuts, Keychain check, canvas keyboard): see DebugPhase9.swift
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
 ///                                        shot-2.png, shot-3.png, …) when done
 @MainActor
@@ -106,7 +107,7 @@ enum DebugAutomation {
                       "debugRemoveApps", "debugFakeApp", "debugMarketplace", "debugConnectSheet", "debugAddCatalogAgent",
                       "debugCreateSkill", "debugDeleteSkills", "debugImportSkill", "debugSkillSearch", "debugSkillSheet",
                       "debugVaultItem", "debugDeleteVault", "debugVaultSheet", "debugFallbackOff", "debugAppsReport"]
-            + DebugAutomation.workflowKeys)
+            + DebugAutomation.workflowKeys + DebugAutomation.phase9Keys)
             .contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
                 || popover || snapshot != nil || phase3 else { return }
@@ -175,6 +176,7 @@ enum DebugAutomation {
             await runUsage(model, defaults: defaults)
             await runMarketplaceScreens(model, defaults: defaults)
             await runWorkflows(model, defaults: defaults)
+            await runPhase9(model, defaults: defaults)
             if let snapshot {
                 try? await Task.sleep(for: .seconds(2.5))
                 writeSnapshots(to: snapshot)

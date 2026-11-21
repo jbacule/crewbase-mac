@@ -438,7 +438,7 @@ private struct ScheduleEmptyOverlay: View {
         ZStack {
             Theme.ground.opacity(0.72)
             VStack(spacing: 14) {
-                BrandMark(size: 56)
+                BrandMark(size: 56).accessibilityHidden(true)
                 VStack(spacing: 2) {
                     Text("Set it once.")
                     Text("Wake up to it done.").foregroundStyle(Theme.accentText)

@@ -30,6 +30,7 @@ struct CBButtonStyle: ButtonStyle {
         let size: CBControlSize
         let selected: Bool
         @Environment(\.isEnabled) private var enabled
+        @Environment(\.isFocused) private var focused
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var hovering = false
 
@@ -48,6 +49,7 @@ struct CBButtonStyle: ButtonStyle {
                     }
                 }
                 .opacity(enabled ? (configuration.isPressed ? 0.9 : 1) : 0.45)
+                .cbFocusRing(focused, radius: Theme.fieldRadius)
                 .contentShape(Rectangle())
                 .onHover { hovering = enabled && $0 }
                 .animation(Theme.motion(reduceMotion), value: hovering)
@@ -88,6 +90,7 @@ struct CBIconButtonStyle: ButtonStyle {
         let on: Bool
         let bordered: Bool
         @Environment(\.isEnabled) private var enabled
+        @Environment(\.isFocused) private var focused
         @State private var hovering = false
 
         var body: some View {
@@ -103,10 +106,73 @@ struct CBIconButtonStyle: ButtonStyle {
                     }
                 }
                 .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+                .cbFocusRing(focused, radius: Theme.buttonRadius)
                 .contentShape(Rectangle())
                 .onHover { hovering = enabled && $0 }
                 .focusEffectDisabled()
         }
+    }
+}
+
+extension View {
+    /// A custom keyboard focus outline (accent, 2pt) for controls that turn the system ring off.
+    /// Shows only when the control has keyboard focus (Full Keyboard Access or Tab navigation).
+    func cbFocusRing(_ focused: Bool, radius: CGFloat) -> some View {
+        overlay {
+            if focused {
+                RoundedRectangle(cornerRadius: radius + 2, style: .continuous)
+                    .strokeBorder(Theme.focusRing, lineWidth: 2)
+                    .padding(-3)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+/// A plain button (no chrome of its own) that still shows the custom focus outline, for rows,
+/// rail buttons and menu triggers that draw their own look.
+struct CBPlainFocusStyle: ButtonStyle {
+    var radius: CGFloat = 8
+
+    func makeBody(configuration: Configuration) -> some View {
+        Styled(configuration: configuration, radius: radius)
+    }
+
+    private struct Styled: View {
+        let configuration: ButtonStyleConfiguration
+        let radius: CGFloat
+        @Environment(\.isFocused) private var focused
+
+        var body: some View {
+            configuration.label
+                .opacity(configuration.isPressed ? 0.85 : 1)
+                .cbFocusRing(focused, radius: radius)
+                .focusEffectDisabled()
+        }
+    }
+}
+
+/// Lets a tap-to-select row take keyboard focus (Full Keyboard Access / Tab) and act on Return or
+/// Space, with the custom focus outline.
+private struct KeyboardActivatable: ViewModifier {
+    let radius: CGFloat
+    let action: () -> Void
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focusable(interactions: .activate)
+            .focused($focused)
+            .focusEffectDisabled()
+            .cbFocusRing(focused, radius: radius)
+            .onKeyPress(.return) { action(); return .handled }
+            .onKeyPress(.space) { action(); return .handled }
+    }
+}
+
+extension View {
+    func cbKeyboardActivatable(radius: CGFloat = 8, action: @escaping () -> Void) -> some View {
+        modifier(KeyboardActivatable(radius: radius, action: action))
     }
 }
 
