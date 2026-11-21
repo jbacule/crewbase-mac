@@ -1,0 +1,10 @@
+.DS_Store
+build/
+DerivedData/
+.build/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcuserstate
+reference/web/node_modules/
+reference/web/data/
+reference/web/web/dist/
