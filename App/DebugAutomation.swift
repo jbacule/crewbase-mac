@@ -56,6 +56,19 @@ import SwiftUI
 ///   -debugUsageMetric cost|tokens       -debugUsageDays 7|30|90   -debugUsageDimension model|agent|day|skill|source|space
 ///   -debugUsageHover 2026-11-21|last    show the daily chart's tooltip for a day
 ///   -debugUsageReport /tmp/usage.json   write the shown usage report (totals and every breakdown) as JSON
+///   -debugRemoveApps github,jira@Acme   disconnect apps (Global, or in a space after @) and remove their secrets
+///   -debugFakeApp github=http://127.0.0.1:8765[@Acme]  connect an app to a local stub server (loopback only)
+///   -debugMarketplace apps|agents|skills  show a Marketplace page
+///   -debugConnectSheet github[@Acme]    open the Connect sheet; with -debugConnectToken <fake> it submits that token
+///   -debugAddCatalogAgent researcher    add a catalog agent to the shown space (logs its skills)
+///   -debugCreateSkill "Name|description|body"   create a custom skill; -debugDeleteSkills "slug,slug" deletes
+///   -debugImportSkill <github link>     import a SKILL.md and log it
+///   -debugSkillSearch <text>            start the Skills search field with text (a link shows the import card)
+///   -debugSkillSheet new|edit:slug|add:slug|delete:slug  open a skill dialog
+///   -debugVaultItem "Name|api_key|value" create a vault item; -debugDeleteVault "A,B" deletes by name
+///   -debugVaultSheet new                open the New Vault Item dialog (in Settings › Vault)
+///   -debugFallbackOff "Acme:github"     turn on "Only Use This Space's Connection" for an app
+///   -debugAppsReport /tmp/apps.json     write connections, the selected agent's app tools and prompt lines
 ///   -debugQuitWhenDone YES              quit after the automation finishes
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
 ///                                        shot-2.png, shot-3.png, …) when done
@@ -79,13 +92,17 @@ enum DebugAutomation {
                       "debugWindowSize", "debugDockEdge", "debugTask", "debugRoutine", "debugRoutineTestRun",
                       "debugRoutineEditor", "debugDeleteRoutines", "debugDeleteTasks", "debugScheduleAgent",
                       "debugHotKey", "debugUsageRing", "debugUsageSpace", "debugUsageAgent", "debugUsageMetric",
-                      "debugUsageDays", "debugUsageDimension", "debugUsageHover", "debugUsageReport"]
+                      "debugUsageDays", "debugUsageDimension", "debugUsageHover", "debugUsageReport",
+                      "debugRemoveApps", "debugFakeApp", "debugMarketplace", "debugConnectSheet", "debugAddCatalogAgent",
+                      "debugCreateSkill", "debugDeleteSkills", "debugImportSkill", "debugSkillSearch", "debugSkillSheet",
+                      "debugVaultItem", "debugDeleteVault", "debugVaultSheet", "debugFallbackOff", "debugAppsReport"]
             .contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
                 || popover || snapshot != nil || phase3 else { return }
         Task {
             while model.selectedAgent == nil { try? await Task.sleep(for: .milliseconds(100)) }
             await runSpaces(model, defaults: defaults)
+            await runMarketplaceSetup(model, defaults: defaults)
             guard let agent = model.selectedAgent else { return }
             if let modelArg {
                 let parts = modelArg.split(separator: ":").map(String.init)
@@ -145,6 +162,7 @@ enum DebugAutomation {
             await runDock(model, defaults: defaults)
             await runTasksAndSchedule(model, defaults: defaults)
             await runUsage(model, defaults: defaults)
+            await runMarketplaceScreens(model, defaults: defaults)
             if let snapshot {
                 try? await Task.sleep(for: .seconds(2.5))
                 writeSnapshots(to: snapshot)
@@ -634,6 +652,139 @@ enum DebugAutomation {
         if let data = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: URL(fileURLWithPath: path))
             log.info("debug: usage report written \(path, privacy: .public)")
+        }
+    }
+
+    // MARK: Phase 7: marketplace, apps, skills and vault
+
+    /// "github@Acme" → (GitHub, Acme's id); nil space means Global.
+    private static func appScope(_ text: String, _ model: AppModel) -> (AppID, String?)? {
+        let parts = text.split(separator: "@", maxSplits: 1).map(String.init)
+        guard let app = AppID(rawValue: parts[0].lowercased()) else { return nil }
+        return (app, parts.count > 1 ? space(named: parts[1], model)?.id : nil)
+    }
+
+    private static func runMarketplaceSetup(_ model: AppModel, defaults: UserDefaults) async {
+        guard let db = model.database else { return }
+        try? await Task.sleep(for: .milliseconds(300))
+        for item in (defaults.string(forKey: "debugRemoveApps") ?? "").split(separator: ",") {
+            if let (app, spaceId) = appScope(String(item), model), let connection = model.connection(app, spaceId: spaceId) {
+                model.disconnectApp(connection)
+                log.info("debug: disconnected \(item, privacy: .public)")
+            }
+        }
+        if let arg = defaults.string(forKey: "debugFakeApp") {
+            let parts = arg.split(separator: "=", maxSplits: 1).map(String.init)
+            let target = parts.count > 1 ? parts[1].split(separator: "@", maxSplits: 1).map(String.init) : []
+            if let app = AppID(rawValue: parts[0]), let base = target.first, let url = URL(string: base),
+               ["127.0.0.1", "localhost"].contains(url.host ?? "") {
+                let spaceId = target.count > 1 ? space(named: target[1], model)?.id : nil
+                do {
+                    let connection = try await model.connectApp(app, values: ["token": "stub-token", "baseURL": base], spaceId: spaceId)
+                    log.info("debug: fake \(app.rawValue, privacy: .public) connected account=\(connection.account ?? "-", privacy: .public) scope=\(spaceId ?? "global", privacy: .public)")
+                } catch {
+                    log.error("debug: fake app failed: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+        }
+        if let arg = defaults.string(forKey: "debugFallbackOff") {
+            let parts = arg.split(separator: ":").map(String.init)
+            if parts.count == 2, let s = space(named: parts[0], model), let app = AppID(rawValue: parts[1]) {
+                model.setGlobalFallback(off: true, app: app, space: s)
+            }
+        }
+        for name in (defaults.string(forKey: "debugDeleteVault") ?? "").split(separator: ",") {
+            if let item = model.vaultItems.first(where: { $0.name.caseInsensitiveCompare(String(name)) == .orderedSame }) {
+                model.deleteVaultItem(item)
+                log.info("debug: deleted vault item \(name, privacy: .public)")
+            }
+        }
+        if let arg = defaults.string(forKey: "debugVaultItem") {
+            let parts = arg.components(separatedBy: "|")
+            if parts.count == 3, let kind = VaultKind(rawValue: parts[1]) {
+                let error = model.createVaultItem(name: parts[0], kind: kind, value: parts[2])
+                log.info("debug: vault item \(parts[0], privacy: .public) env=\(VaultItem.envName(for: parts[0]), privacy: .public) error=\(error ?? "-", privacy: .public)")
+            }
+        }
+        for slug in (defaults.string(forKey: "debugDeleteSkills") ?? "").split(separator: ",") {
+            if let skill = model.skills.first(where: { $0.slug == slug }) {
+                model.deleteSkill(id: skill.id)
+                log.info("debug: deleted skill \(slug, privacy: .public)")
+            }
+        }
+        if let arg = defaults.string(forKey: "debugCreateSkill") {
+            let parts = arg.components(separatedBy: "|")
+            if case .success(let skill) = model.createSkill(name: parts[0], summary: parts.count > 1 ? parts[1] : "",
+                                                            body: parts.count > 2 ? parts[2...].joined(separator: "|").replacingOccurrences(of: "\\n", with: "\n") : "") {
+                log.info("debug: created skill \(skill.slug, privacy: .public)")
+            }
+        }
+        if let link = defaults.string(forKey: "debugImportSkill") {
+            do {
+                let skill = try await model.importSkill(link: link)
+                log.info("debug: imported skill slug=\(skill.slug, privacy: .public) name=\(skill.name, privacy: .public) summary=\(skill.summary.prefix(80), privacy: .public) bodyChars=\(skill.body.count) source=\(skill.source.rawValue, privacy: .public)")
+            } catch {
+                log.error("debug: import failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        if let key = defaults.string(forKey: "debugAddCatalogAgent"), let entry = AgentCatalog.entry(key: key) {
+            if let agent = model.addCatalogAgent(entry) {
+                let skills = (try? db.assignedSkills(agentId: agent.id).map(\.slug)) ?? []
+                log.info("debug: catalog agent \(agent.name, privacy: .public) space=\(model.space(id: agent.spaceId)?.name ?? "Personal", privacy: .public) skills=\(skills.joined(separator: ","), privacy: .public) instructions=\(agent.instructions.prefix(40), privacy: .public) workspace=\(agent.workspaceDir, privacy: .public)")
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        if let path = defaults.string(forKey: "debugDumpPrompt"), let agent = model.selectedAgent {
+            try? db.assemblePrompt(for: agent, toolServerAvailable: true).system.write(toFile: path, atomically: true, encoding: .utf8)
+        }
+        if let path = defaults.string(forKey: "debugAppsReport") {
+            var json: [String: Any] = ["connections": model.appConnections.map {
+                ["app": $0.app.rawValue, "scope": model.scopeName($0.spaceId), "account": $0.account ?? ""]
+            }]
+            if let agent = model.selectedAgent {
+                let tools = AppTools(database: db, secrets: model.secrets, agentId: agent.id).tools().map(\.name)
+                json["agent"] = agent.name
+                json["agentSpace"] = model.space(id: agent.spaceId)?.name ?? "Personal"
+                json["tools"] = tools
+                json["promptLines"] = AppResolution.promptLines((try? db.resolvedApps(for: agent)) ?? [:])
+            }
+            json["vault"] = model.vaultItems.map { ["name": $0.name, "kind": $0.kind.rawValue, "env": $0.envName] }
+            json["skills"] = model.skills.map { ["slug": $0.slug, "source": $0.source.rawValue, "agents": model.skillAgentCounts[$0.id] ?? 0] }
+            if let data = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: path))
+            }
+        }
+    }
+
+    private static func runMarketplaceScreens(_ model: AppModel, defaults: UserDefaults) async {
+        if let page = defaults.string(forKey: "debugMarketplace").flatMap(MarketplacePage.init(rawValue:)) {
+            model.debugSkillSearch = defaults.string(forKey: "debugSkillSearch")
+            model.openMarketplace(page)
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        if let arg = defaults.string(forKey: "debugConnectSheet"), let (app, spaceId) = appScope(arg, model) {
+            model.debugConnectToken = defaults.string(forKey: "debugConnectToken")
+            model.mainSheet = .connectApp(app, spaceId: spaceId)
+            if model.debugConnectToken != nil { try? await Task.sleep(for: .seconds(5)) }
+        }
+        if let arg = defaults.string(forKey: "debugSkillSheet") {
+            let slug = arg.split(separator: ":").dropFirst().joined(separator: ":")
+            let skill = model.skills.first { $0.slug == slug }
+            if arg == "new" {
+                model.mainSheet = .editSkill(id: nil)
+            } else if arg.hasPrefix("edit:"), let skill {
+                model.mainSheet = .editSkill(id: skill.id)
+            } else if arg.hasPrefix("add:") {
+                model.mainSheet = .addSkill(slug: slug)
+            } else if arg.hasPrefix("delete:"), let skill {
+                model.mainSheet = .deleteSkill(skill.id)
+            }
+        }
+        if defaults.string(forKey: "debugVaultSheet") == "new" {
+            model.openSettings(.vault)
+            try? await Task.sleep(for: .milliseconds(500))
+            model.settingsSheet = .newVaultItem
         }
     }
 

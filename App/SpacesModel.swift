@@ -61,6 +61,13 @@ enum MainSheet: Identifiable {
     /// The routine editor; nil creates a routine.
     case routine(id: String?)
     case deleteRoutine(String)
+    case connectApp(AppID, spaceId: String?)
+    case disconnectApp(AppConnection)
+    /// Install a catalog skill, optionally assigning it to an agent.
+    case addSkill(slug: String)
+    /// View and edit an installed skill; nil creates one.
+    case editSkill(id: String?)
+    case deleteSkill(String)
 
     var id: String {
         switch self {
@@ -70,6 +77,11 @@ enum MainSheet: Identifiable {
         case .deleteFile(let f): "delete-file-\(f.id)"
         case .routine(let id): "routine-\(id ?? "new")"
         case .deleteRoutine(let id): "delete-routine-\(id)"
+        case let .connectApp(app, space): "connect-\(app.rawValue)-\(space ?? "global")"
+        case .disconnectApp(let c): "disconnect-\(c.id)"
+        case .addSkill(let slug): "add-skill-\(slug)"
+        case .editSkill(let id): "edit-skill-\(id ?? "new")"
+        case .deleteSkill(let id): "delete-skill-\(id)"
         }
     }
 }
@@ -171,7 +183,9 @@ extension AppModel {
                     try db.moveAgent(id: summary.id, toSpace: nil, claudeConfigDirs: db.claudeConfigDirs())
                 }
             }
+            let connections = appConnections.filter { $0.spaceId == space.id }
             try db.deleteSpace(id: space.id)
+            removeAppSecrets(connections)
             return nil
         } catch {
             return error.localizedDescription

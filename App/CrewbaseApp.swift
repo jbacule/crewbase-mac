@@ -146,6 +146,7 @@ struct RootView: View {
                     case .schedule: ScheduleView()
                     case .usage: UsageView()
                     case .library: LibraryView()
+                    case .marketplace: MarketplaceView()
                     default: ComingSoonView(area: model.area)
                     }
                 }

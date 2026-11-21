@@ -20,6 +20,16 @@ struct MainSheetView: View {
             RoutineEditorSheet(routineId: id)
         case .deleteRoutine(let id):
             DeleteRoutineSheet(routineId: id)
+        case let .connectApp(app, spaceId):
+            ConnectAppSheet(app: app, spaceId: spaceId) { model.mainSheet = nil }
+        case .disconnectApp(let connection):
+            DisconnectAppSheet(connection: connection) { model.mainSheet = nil }
+        case .addSkill(let slug):
+            AddSkillSheet(slug: slug)
+        case .editSkill(let id):
+            SkillEditorSheet(skillId: id)
+        case .deleteSkill(let id):
+            DeleteSkillSheet(skillId: id)
         case .deleteFile(let file):
             CBSheetPanel(title: String(localized: "Move to Trash"), width: 420, close: { model.mainSheet = nil }) {
                 Text("Move “\(file.name)” to the Trash?").font(.system(size: 14, weight: .medium))

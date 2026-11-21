@@ -53,6 +53,7 @@ struct SettingsView: View {
                 case .providers: ProvidersSettingsView()
                 case .spaces: SpacesSettingsView()
                 case .dock: DockSettingsView()
+                case .vault: VaultSettingsView()
                 default: SettingsPlaceholder(section: model.settingsSection)
                 }
             }

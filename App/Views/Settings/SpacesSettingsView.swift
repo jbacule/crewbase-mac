@@ -77,13 +77,7 @@ private struct SpaceSettingsPage: View {
 
                 VStack(alignment: .leading, spacing: 18) {
                     DefaultAccountsSection(space: space)
-                    VStack(alignment: .leading, spacing: 6) {
-                        CBSectionLabel(String(localized: "App Connections"))
-                        CBCard {
-                            CBSettingsRow(title: String(localized: "Per-Space Apps"),
-                                          subtitle: String(localized: "Connect this client's Jira, GitHub or Slack for this space only. Coming with the Marketplace."))
-                        }
-                    }
+                    SpaceAppConnectionsSection(space: space)
                     VStack(alignment: .leading, spacing: 6) {
                         CBSectionLabel(String(localized: "Folder"))
                         CBCard {
@@ -231,6 +225,91 @@ private struct DefaultAccountsSection: View {
                 .font(.system(size: 12)).foregroundStyle(Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// App Connections (PRD 7.13): the space's own connections, what falls back to Global, and the per-app
+/// "Only Use This Space's Connection" switches.
+private struct SpaceAppConnectionsSection: View {
+    @Environment(AppModel.self) private var model
+    let space: Space
+
+    var body: some View {
+        let fallbackOff = Set(space.globalFallbackOff)
+        let withGlobal = AppID.allCases.filter { model.connection($0, spaceId: nil) != nil }
+        VStack(alignment: .leading, spacing: 6) {
+            CBSectionLabel(String(localized: "App Connections"))
+            CBCard {
+                ForEach(Array(AppID.allCases.enumerated()), id: \.element) { index, app in
+                    if index > 0 { CBDivider() }
+                    row(app, fallbackOff: fallbackOff)
+                }
+                if !withGlobal.isEmpty {
+                    CBDivider()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Only Use This Space's Connection").font(.system(size: 13, weight: .medium))
+                        Text("On: agents here never use your Global connection for that app.")
+                            .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+                    ForEach(withGlobal) { app in
+                        HStack(spacing: 8) {
+                            Text(app.info.name).font(.system(size: 12.5))
+                            Spacer()
+                            Toggle(isOn: Binding(get: { fallbackOff.contains(app.rawValue) },
+                                                 set: { model.setGlobalFallback(off: $0, app: app, space: space) })) {
+                                EmptyView()
+                            }
+                            .toggleStyle(.cb)
+                            .accessibilityLabel("Only Use \(space.name)'s \(app.info.name) Connection")
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 3)
+                    }
+                    Spacer().frame(height: 8)
+                }
+            }
+            Text("Green rows are connected for \(space.name) only. Agents here use those first, then your Global connections.")
+                .font(.system(size: 12)).foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private func row(_ app: AppID, fallbackOff: Set<String>) -> some View {
+        let own = model.connection(app, spaceId: space.id)
+        let global = model.connection(app, spaceId: nil)
+        let usesGlobal = own == nil && global != nil && !fallbackOff.contains(app.rawValue)
+        HStack(spacing: 10) {
+            AppMark(app: app, size: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(app.info.name).font(.system(size: 13))
+                Group {
+                    if let own {
+                        Text(own.account ?? String(localized: "This space")).foregroundStyle(Theme.accentText)
+                            .help("Connected for \(space.name) only")
+                    } else if usesGlobal, let global {
+                        Text("Global · \(global.account ?? "")").foregroundStyle(Theme.muted)
+                    } else {
+                        Text("Not connected").foregroundStyle(Theme.faint)
+                    }
+                }
+                .font(.system(size: 11.5)).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            if let own {
+                Button(String(localized: "Disconnect")) { model.settingsSheet = .disconnectApp(own) }
+                    .buttonStyle(.cb(.ghost, .small))
+                    .accessibilityLabel("Disconnect \(app.info.name) for \(space.name)")
+            } else {
+                Button(String(localized: "+ Connect")) { model.settingsSheet = .connectApp(app, spaceId: space.id) }
+                    .buttonStyle(.cb(.secondary, .small))
+                    .accessibilityLabel("Connect \(app.info.name) for \(space.name)")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 }
 
