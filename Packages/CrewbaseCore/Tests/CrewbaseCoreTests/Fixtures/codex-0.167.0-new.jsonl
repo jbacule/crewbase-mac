@@ -1,0 +1,8 @@
+{"type":"thread.started","thread_id":"01a1fe5e-32d1-7e61-9f99-8fd3c59d7030"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  user (/Users/user/.codex/config.toml): `features.rmcp_client` is ignored."}}
+{"type":"item.completed","item":{"id":"item_1","type":"error","message":"Codex is ignoring 1 unrecognized configuration setting. Check for typos or deprecated settings.\n  user (/Users/user/.codex/config.toml): `features.rmcp_client` is ignored."}}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"/bin/zsh -lc 'cat note.txt'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"/bin/zsh -lc 'cat note.txt'","aggregated_output":"hello\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"Hi there"}}
+{"type":"turn.completed","usage":{"input_tokens":54153,"cached_input_tokens":39808,"cache_write_input_tokens":0,"output_tokens":34,"reasoning_output_tokens":0}}

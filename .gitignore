@@ -8,3 +8,5 @@ DerivedData/
 reference/web/node_modules/
 reference/web/data/
 reference/web/web/dist/
+.swiftpm/
+Packages/CrewbaseCore/.build/
