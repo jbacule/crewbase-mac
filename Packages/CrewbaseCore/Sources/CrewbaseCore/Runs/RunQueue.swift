@@ -190,7 +190,7 @@ public actor RunQueue {
         let account = try database.resolveAccount(for: agent)
         var env = RunEnvironment.assemble(base: await detector.runEnvironment(), provider: provider,
                                           account: account, apiKey: secrets.apiKey(for: provider),
-                                          agentId: agent.id)
+                                          agentId: agent.id, vault: database.vaultValues(secrets: secrets))
         let workspace = agent.workspaceDir
         try? FileManager.default.createDirectory(atPath: workspace, withIntermediateDirectories: true)
 
