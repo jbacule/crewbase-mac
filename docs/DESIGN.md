@@ -41,3 +41,35 @@ Type: SF Pro (system font) in the app; the canvas uses Inter as a stand-in. Rout
 Icons: SF Symbols in the app.
 
 The app should follow the system light/dark setting; the canvas shows dark mode. Light mode uses the same accent with neutral light surfaces.
+
+## Components
+
+Every control uses these custom styles. Do not ship default SwiftUI or AppKit control chrome (bezeled buttons, system pickers, system toggles, system segmented controls, focus rings) anywhere in the app. Shared styles live in `App/DesignSystem/`; screens use them instead of styling controls one by one.
+
+| Component | Spec |
+|---|---|
+| Primary button | Fill accent `#2DD4BF`, text `#052E2A`, weight 600, radius 9, height 34 (small 30), horizontal padding 14 (small 11). Hover slightly lighter (`#5EEAD4`), pressed 90% opacity, disabled 45% opacity. |
+| Secondary button | Fill `#22272D`, 1px border `#323840`, text `#E8EAED`, weight 550. Hover fill `#2A3037`. |
+| Ghost button | Transparent fill, 1px border `#323840`. Selected/on state fill `#22272D`. |
+| Danger button | Ghost button with text `#F87171`. Destructive actions always confirm first. |
+| Icon button | 32×32, radius 8, icon `#9AA3AD`. Hover/on: fill `#22272D`, icon `#E8EAED`. Always has an accessibility label. |
+| Send button | 34×34 circle, accent fill, arrow icon in ink. While running it turns into Stop: light fill `#E8EAED` with a dark square. |
+| Text field | Fill `#1C2025`, 1px border `#323840`, radius 9, padding 8×11, text 14. Focus: border accent, no system focus ring. Placeholder `#7D8590`. |
+| Text editor | Same as text field, min height 40, grows with content up to a max. |
+| Search field | Text field with a leading magnifier icon, height 34, border `#262B31`. |
+| Select / dropdown | A field-styled pill (text field look, height 34) with the value and a chevron on the right. Opens a custom popover menu, never the system `Picker` menu. |
+| Menu / popover | Fill `#181B1F`, 1px border `#323840`, radius 11, padding 6, shadow 0 12 40 black 50%. Rows: padding 7×9, radius 7, hover `#22272D`, selected row shows a check. Group labels 11pt uppercase `#5D656E`. Separators 1px `#262B31`. |
+| Toggle | Track 38×22 radius 11: off `#323840`, on accent. Knob 16pt white, 3pt inset, animates. |
+| Segmented control | Container fill `#1C2025`, 1px border `#262B31`, radius 9, padding 2. Active segment fill `#22272D` radius 7, text `#E8EAED`; inactive text `#9AA3AD`. |
+| Card | Fill `#1C2025`, 1px border `#262B31`, radius 12. |
+| Settings row | Inside a card: padding 12×16, title 14 weight 550, subtitle 12.5 muted, trailing control; rows separated by 1px `#262B31`. |
+| Section label | 12pt, weight 600, uppercase, tracking 0.06em, `#9AA3AD` (11.5pt `#5D656E` inside narrow panels). |
+| Sheet / dialog | Panel `#181B1F`, border `#323840`, radius 16; header title 16 weight 650 with a close icon button; footer row with buttons right-aligned and a separator above. Dimmed backdrop 60% black. |
+| Chip | Fill `#22272D`, 1px border `#323840`, radius 7, padding 2×8, text 12. |
+| Pill badge | Radius 10, padding 2×8, 11pt weight 600: success (`#34D399` text on 15% fill), neutral (muted on `#22272D`). |
+| Status dot | 9pt circle: teal = needs you/done, amber `#FBBF24` pulsing = working, orange `#FB923C` = waiting, red `#F87171` = error, `#3A424B` = idle. |
+| Avatar | Rounded square, radius about 28% of size, fill = agent color at 15%, 1px border = agent color at 40%, emoji or initial centered. |
+| Chat bubbles | User: fill `#1F3B37`, border `#2B524C`, radius 16 with a 5pt bottom-right corner. Agent: fill `#1C2025`, border `#262B31`, radius 16 with a 5pt bottom-left corner. |
+| Sidebar rail | 60pt wide, fill `#0A0B0D`, buttons 40×40 radius 10; active: fill accent at 12%, icon accent. |
+
+Motion: 150 ms ease for hover and toggles; respect Reduce Motion. Light mode: same structure with neutral light surfaces (ground `#F7F7F6`, card `#FFFFFF`, line `#E4E4E1`, text `#1F2328`, muted `#5E6670`) and the same accent; dark mode is the reference.

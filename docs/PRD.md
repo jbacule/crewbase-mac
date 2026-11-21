@@ -38,7 +38,7 @@ One technical person on their own Mac who already uses Claude Code and/or Codex,
 
 ## 4. Design Principles
 
-1. **Native first.** SwiftUI controls, system fonts, SF Symbols, standard shortcuts, light and dark mode.
+1. **Native feel, custom look.** Native behavior (keyboard, menus, windows, shortcuts, accessibility, SF Symbols, system font, light and dark mode), but every visible control uses the custom component styles in `docs/DESIGN.md` › Components. No default SwiftUI or AppKit control chrome (bezeled buttons, system pickers, toggles, segmented controls, focus rings).
 2. **Calm by default.** Dark-leaning neutral surfaces, one accent color (teal `#2DD4BF`), no decoration that does not carry meaning.
 3. **Show work, hide noise.** Replies stream live; tool steps collapse under a "N steps" disclosure.
 4. **Never surprise.** Destructive actions confirm. Agents never send email; they save drafts.
@@ -327,7 +327,7 @@ A space groups the agents for one client and holds what they share. Every agent 
 
 ## 10. Phases and Acceptance Criteria
 
-Each phase ends with: `xcodegen generate` succeeds, `xcodebuild -scheme Crewbase -destination 'platform=macOS' build` succeeds with no warnings treated as errors, `swift test` in `Packages/CrewbaseCore` passes, the app launches and the phase's acceptance checks pass, and the work is committed on a `phase-N-<name>` branch, pushed, and opened as a pull request against `main`.
+Each phase ends with: every new or changed screen uses the shared components from `App/DesignSystem/` (no default control chrome), `xcodegen generate` succeeds, `xcodebuild -scheme Crewbase -destination 'platform=macOS' build` succeeds with no warnings treated as errors, `swift test` in `Packages/CrewbaseCore` passes, the app launches and the phase's acceptance checks pass, and the work is committed on a `phase-N-<name>` branch, pushed, and opened as a pull request against `main`.
 
 | # | Phase | Scope | Acceptance |
 |---|---|---|---|
