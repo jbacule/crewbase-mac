@@ -348,6 +348,7 @@ Each phase ends with: every new or changed screen uses the shared components fro
 - Keep UI strings in Title Case for labels and sentence case for sentences (section 4).
 - Unit tests live in `Packages/CrewbaseCore/Tests`; recorded CLI output fixtures live in `Tests/CrewbaseCoreTests/Fixtures/`.
 - Do not run real sign-in flows or send messages to external services in automated tests.
+- Live test runs use only Claude (prefer `claude-haiku-5-5`) and ChatGPT/Codex (prefer `gpt-6-luna`), the providers the owner subscribes to. Never run Gemini or OpenCode live (no runs, no Test Connection); cover them with unit tests on synthetic output.
 
 ## 12. Risks and Open Questions
 | Risk | Mitigation |
