@@ -144,7 +144,7 @@ struct RootView: View {
                     case .agents: AgentsView()
                     case .tasks: TasksView()
                     case .schedule: ScheduleView()
-                    case .usage: UsagePlaceholderView()
+                    case .usage: UsageView()
                     case .library: LibraryView()
                     default: ComingSoonView(area: model.area)
                     }
@@ -160,30 +160,6 @@ struct RootView: View {
         .cbSheet(isPresented: model.mainSheet != nil) {
             if let sheet = model.mainSheet { MainSheetView(sheet: sheet) }
         }
-    }
-}
-
-/// The Usage area arrives in Phase 6; a ring click lands here filtered to its account.
-struct UsagePlaceholderView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let account = model.accounts.first { $0.id == model.usageAccountId }
-        VStack(spacing: 10) {
-            Image(systemName: Area.usage.symbol)
-                .font(.system(size: 34, weight: .light))
-                .foregroundStyle(Theme.faint)
-            Text(Area.usage.title).font(.title2.weight(.semibold))
-            if let account {
-                Text("Filtered to \(account.provider.info.name) · \(account.displayName)")
-                    .foregroundStyle(Theme.muted)
-                Button("Show All Accounts") { model.usageAccountId = nil }
-                    .buttonStyle(CBLinkButtonStyle())
-            }
-            Text("Usage charts and breakdowns arrive in a later phase.")
-                .foregroundStyle(Theme.faint)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

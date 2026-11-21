@@ -94,7 +94,7 @@ All ids are UUID strings; times are Unix milliseconds.
 | `agent` | id, spaceId (nullable = Personal), name, title, summary, avatar (emoji), color (hex), provider, model, effort, accountId (nullable = default account), instructions, permission (`standard` \| `full`), pinnedToDock, workspaceDir, createdAt, updatedAt |
 | `thread` | id, agentId, title, provider, sessionId (CLI session for resume), source (`chat` \| `task` \| `routine` \| `workflow` \| `test`), createdAt, updatedAt |
 | `message` | id, threadId, role (`user` \| `assistant`), content, meta (JSON: steps, attachments, runId, model, status, error, durationMs), createdAt |
-| `run` | id, agentId, spaceId, threadId, accountId, source, provider, model, status, error, costUsd, inputTokens, outputTokens, cacheRead, cacheWrite, skills (JSON array of names), startedAt, finishedAt |
+| `run` | id, agentId, spaceId, threadId, accountId, source, provider, model, status, error, costUsd, inputTokens, outputTokens, cacheRead, cacheWrite, skills (JSON array of names), agentName and spaceName (as they were at run time), startedAt, finishedAt. agentId, threadId, spaceId and accountId are plain values without foreign keys, so runs outlive what they point at. |
 | `task` | id, agentId, threadId, prompt, status (`waiting` \| `working` \| `needs_you` \| `done` \| `failed` \| `stopped`), summary, createdAt, updatedAt |
 | `routine` | id, agentId, name, instruction, freq (`hourly` \| `daily` \| `weekdays` \| `weekly` \| `monthly`), weekday, monthday, time ("HH:mm"), active, silentToken, nextRun, lastRun, createdAt |
 | `routineRun` | id, routineId, threadId, status (`running` \| `done` \| `silent` \| `error`), note, at |
@@ -106,7 +106,7 @@ All ids are UUID strings; times are Unix milliseconds.
 | `workflow` | id, name, graph (JSON: nodes, edges), nextRun, createdAt, updatedAt |
 | `workflowRun` | id, workflowId, status (`running` \| `waiting_approval` \| `done` \| `error` \| `rejected`), trigger, log (JSON), waitingNode, state (JSON), startedAt, finishedAt |
 
-Foreign keys cascade on delete. Seed one agent ("Assistant", Claude, `claude-sonnet-5-5`, effort `medium`) on first launch.
+Foreign keys cascade on delete, except for `run`: runs are kept when their agent, thread, space or account is deleted, so usage history (per client too) survives, and Usage labels them by the stored names, e.g. "Writer (Deleted)". Seed one agent ("Assistant", Claude, `claude-sonnet-5-5`, effort `medium`) on first launch.
 
 ## 7. Functional Requirements
 

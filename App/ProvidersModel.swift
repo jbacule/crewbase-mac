@@ -171,8 +171,11 @@ extension AppModel {
         }
     }
 
+    /// A usage ring's click: Usage for that account across every agent and space.
     func openUsage(account: Account) {
         usageAccountId = account.id
+        usageAgentId = nil
+        usageSpaceOverride = .all
         area = .usage
     }
 

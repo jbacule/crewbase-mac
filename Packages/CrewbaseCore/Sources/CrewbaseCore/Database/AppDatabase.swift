@@ -300,6 +300,51 @@ public final class AppDatabase: Sendable {
             try db.rename(table: "memory_new", to: "memory")
             try db.create(index: "agentSkill_on_skillId", on: "agentSkill", columns: ["skillId"])
         }
+        // Usage history outlives agents, threads, spaces and accounts: `run` drops its cascading foreign
+        // keys (the ids stay as plain values) and keeps the agent's and space's names from run time.
+        // SQLite can't drop a foreign key in place, so this is GRDB's table-rebuild pattern; the migrator
+        // turns foreign keys off for the migration and checks them before committing.
+        m.registerMigration("v4-keep-run-history") { db in
+            try db.create(table: "run_new") { t in
+                t.primaryKey("id", .text)
+                t.column("agentId", .text).notNull()
+                t.column("threadId", .text).notNull()
+                t.column("accountId", .text)
+                t.column("source", .text).notNull()
+                t.column("provider", .text).notNull()
+                t.column("model", .text).notNull()
+                t.column("status", .text).notNull()
+                t.column("error", .text)
+                t.column("costUsd", .double).notNull().defaults(to: 0)
+                t.column("inputTokens", .integer).notNull().defaults(to: 0)
+                t.column("outputTokens", .integer).notNull().defaults(to: 0)
+                t.column("cacheRead", .integer).notNull().defaults(to: 0)
+                t.column("cacheWrite", .integer).notNull().defaults(to: 0)
+                t.column("skills", .text).notNull().defaults(to: "[]")
+                t.column("startedAt", .integer).notNull()
+                t.column("finishedAt", .integer)
+                t.column("spaceId", .text)
+                t.column("agentName", .text).notNull().defaults(to: "")
+                t.column("spaceName", .text)
+            }
+            let columns = """
+                id, agentId, threadId, accountId, source, provider, model, status, error, costUsd, inputTokens,
+                outputTokens, cacheRead, cacheWrite, skills, startedAt, finishedAt, spaceId
+                """
+            try db.execute(sql: """
+                INSERT INTO run_new (\(columns), agentName, spaceName)
+                SELECT \(columns),
+                       COALESCE((SELECT a.name FROM agent a WHERE a.id = run.agentId), ''),
+                       (SELECT s.name FROM space s WHERE s.id = run.spaceId)
+                FROM run
+                """)
+            try db.drop(table: "run")
+            try db.rename(table: "run_new", to: "run")
+            try db.create(index: "run_on_agentId", on: "run", columns: ["agentId"])
+            try db.create(index: "run_on_startedAt", on: "run", columns: ["startedAt"])
+            try db.create(index: "run_on_accountId", on: "run", columns: ["accountId"])
+            try db.create(index: "run_on_spaceId", on: "run", columns: ["spaceId"])
+        }
         return m
     }
 }
