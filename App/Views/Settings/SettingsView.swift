@@ -1,7 +1,7 @@
 import CrewbaseCore
 import SwiftUI
 
-/// The Settings window (⌘, or the rail's gear). Only Providers is built in Phase 2.
+/// The Settings window (⌘, or the rail's gear).
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
@@ -49,8 +49,10 @@ struct SettingsView: View {
 
             Group {
                 switch model.settingsSection {
+                case .general: GeneralSettingsView()
                 case .providers: ProvidersSettingsView()
                 case .spaces: SpacesSettingsView()
+                case .dock: DockSettingsView()
                 default: SettingsPlaceholder(section: model.settingsSection)
                 }
             }

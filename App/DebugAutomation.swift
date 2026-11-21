@@ -2,6 +2,7 @@
 import AppKit
 import CrewbaseCore
 import Foundation
+import SwiftUI
 
 /// Debug-only launch arguments that drive the app without clicking, for smoke tests:
 ///   -debugModel codex:gpt-6-luna[:low]   switch the selected agent's provider, model and effort
@@ -30,6 +31,18 @@ import Foundation
 ///   -debugDumpPrompt /tmp/prompt.txt    write the selected agent's system prompt (as a Claude run gets it)
 ///   -debugDeleteAgents "A,B"            delete agents by name (cleanup)
 ///   -debugDeleteSpaces "A,B"            delete spaces by name, moving any agents to Personal (cleanup)
+///   -debugWindowSize 980x680            resize the main window
+///   -debugPinAgents "A,B"               pin agents to the dock; -debugUnpinAgents "A,B" unpins
+///   -debugDockEdge left|right           move the dock to an edge (saved like the setting)
+///   -debugDock collapsed|picker|"Name"  show the dock tab, the "+" picker, or the quick chat on an agent
+///   -debugDockSend "text"               send from the quick chat and wait for the reply to stream
+///   -debugDockMidSnapshot /tmp/mid.png  snapshot every window while that reply is streaming
+///   -debugDockBackground "text"         ⌘Return from the quick chat: run it as a background task
+///   -debugCloseMain YES                 close the main window while the dock reply streams
+///   -debugReopenMain YES                reopen the main window at the end (like the Dock icon)
+///   -debugMenuBarSnapshot /tmp/menu.png render the menu bar extra's content (and its icon) to PNGs
+///   -debugLoginItem status|cycle        log launch-at-login status; cycle registers then unregisters
+///   -debugQuitWhenDone YES              quit after the automation finishes
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
 ///                                        shot-2.png, shot-3.png, …) when done
 @MainActor
@@ -47,7 +60,9 @@ enum DebugAutomation {
         let snapshot = defaults.string(forKey: "debugSnapshot")
         let report = defaults.string(forKey: "debugReport")
         let phase3 = ["debugCreateSpace", "debugNewAgent", "debugSelectAgent", "debugSpaceSettings", "debugDumpPrompt",
-                      "debugDeleteAgents", "debugDeleteSpaces", "debugInspector", "debugArea", "debugSpaceFilter"]
+                      "debugDeleteAgents", "debugDeleteSpaces", "debugInspector", "debugArea", "debugSpaceFilter",
+                      "debugDock", "debugPinAgents", "debugUnpinAgents", "debugMenuBarSnapshot", "debugLoginItem",
+                      "debugWindowSize", "debugDockEdge"]
             .contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
                 || popover || snapshot != nil || phase3 else { return }
@@ -110,12 +125,17 @@ enum DebugAutomation {
                 log.info("debug: ring popover for \(model.debugPopoverAccountId ?? "-", privacy: .public)")
             }
             await runAfterSend(model, defaults: defaults)
+            await runDock(model, defaults: defaults)
             if let snapshot {
                 try? await Task.sleep(for: .seconds(2.5))
                 writeSnapshots(to: snapshot)
             }
             if let report { writeReport(model, to: report) }
             log.info("debug: automation finished")
+            if defaults.bool(forKey: "debugQuitWhenDone") {
+                try? await Task.sleep(for: .milliseconds(500))
+                NSApp.terminate(nil)
+            }
         }
     }
 
@@ -240,6 +260,150 @@ enum DebugAutomation {
         }
     }
 
+
+    // MARK: Phase 4: dock, menu bar and background
+
+    private static func runDock(_ model: AppModel, defaults: UserDefaults) async {
+        let pause = { (ms: Int) in try? await Task.sleep(for: .milliseconds(ms)) }
+        if let size = defaults.string(forKey: "debugWindowSize") {
+            let parts = size.split(separator: "x").compactMap { Double($0) }
+            if parts.count == 2, let window = model.mainWindow {
+                var frame = window.frame
+                frame.origin.y += frame.height - parts[1]
+                frame.size = NSSize(width: parts[0], height: parts[1])
+                window.setFrame(frame, display: true)
+                log.info("debug: main window resized to \(size, privacy: .public)")
+            }
+        }
+        for (key, pin) in [("debugPinAgents", true), ("debugUnpinAgents", false)] {
+            for name in (defaults.string(forKey: key) ?? "").split(separator: ",") {
+                if let agent = agent(named: String(name), model) {
+                    model.setPinned(pin, agentId: agent.id)
+                    log.info("debug: \(pin ? "pinned" : "unpinned", privacy: .public) \(name, privacy: .public)")
+                }
+            }
+        }
+        if let edge = defaults.string(forKey: "debugDockEdge").flatMap(DockEdge.init(rawValue:)) {
+            model.updateDockSettings { $0.edge = edge }
+        }
+        await pause(600)
+        if let arg = defaults.string(forKey: "debugLoginItem") {
+            log.info("debug: login item status=\(LoginItem.statusName, privacy: .public)")
+            if arg == "cycle" {
+                let registered = LoginItem.set(true)
+                log.info("debug: login item register error=\(registered ?? "-", privacy: .public) status=\(LoginItem.statusName, privacy: .public)")
+                let unregistered = LoginItem.set(false)
+                log.info("debug: login item unregister error=\(unregistered ?? "-", privacy: .public) status=\(LoginItem.statusName, privacy: .public)")
+            }
+        }
+        if let path = defaults.string(forKey: "debugMenuBarSnapshot") {
+            writeMenuBarSnapshot(model, to: path)
+        }
+        guard let dock = model.dock else { return }
+        log.info("debug: dock agents=\(model.dockAgents.map(\.name).joined(separator: ","), privacy: .public) hotkey=\(model.hotKey?.isRegistered == true) status=\(model.hotKey?.status ?? -1)")
+        if let target = defaults.string(forKey: "debugDock") {
+            switch target {
+            case "collapsed": dock.collapse()
+            case "picker": dock.openPicker()
+            default:
+                if let agent = agent(named: target, model) { dock.open(agentId: agent.id) }
+            }
+            await pause(1500)
+            log.info("debug: dock keyWindow=\(String(describing: NSApp.keyWindow.map { type(of: $0) }), privacy: .public) firstResponder=\(String(describing: dock.debugWindows.last?.firstResponder.map { type(of: $0) }), privacy: .public)")
+            log.info("debug: dock expanded=\(dock.isExpanded) agent=\(dock.agentId ?? "-", privacy: .public) windows=\(dock.debugWindows.map { NSStringFromRect($0.frame) }.joined(separator: " "), privacy: .public) key=\(dock.debugWindows.contains { $0.isKeyWindow }) appActive=\(NSApp.isActive)")
+        }
+        if let text = defaults.string(forKey: "debugDockSend"), dock.agentId != nil {
+            dock.draft = text
+            dock.send(text)
+            dock.draft = ""
+            let threadId = dock.threadId
+            log.info("debug: dock sent thread=\(threadId ?? "-", privacy: .public)")
+            let start = Date()
+            while !model.live.values.contains(where: { !$0.text.isEmpty }), Date().timeIntervalSince(start) < 90 {
+                await pause(100)
+            }
+            log.info("debug: dock first text after \(Date().timeIntervalSince(start), format: .fixed(precision: 1))s")
+            if defaults.bool(forKey: "debugCloseMain"), let window = model.mainWindow {
+                window.performClose(nil)
+                await pause(500)
+                log.info("debug: main window closed; visible windows=\(NSApp.windows.filter(\.isVisible).count) busy=\(model.isThreadBusy(threadId)) pid=\(ProcessInfo.processInfo.processIdentifier)")
+            }
+            if let mid = defaults.string(forKey: "debugDockMidSnapshot") {
+                await pause(900)
+                let partial = model.live.values.map(\.text.count).max() ?? 0
+                log.info("debug: mid-stream live chars=\(partial) busy=\(model.isThreadBusy(threadId))")
+                writeSnapshots(to: mid)
+                if let menu = defaults.string(forKey: "debugMenuBarSnapshot") {
+                    writeMenuBarSnapshot(model, to: (menu as NSString).deletingPathExtension + "-running.png")
+                }
+            }
+            while model.isThreadBusy(threadId) { await pause(200) }
+            let reply = (try? threadId.flatMap { try model.database?.messages(threadId: $0) })??.last
+            log.info("debug: dock reply finished status=\(reply?.meta.status?.rawValue ?? "-", privacy: .public) model=\(reply?.meta.model ?? "-", privacy: .public) chars=\(reply?.content.count ?? 0) mainVisible=\(model.mainWindow?.isVisible == true) unseen=\(model.unseenReplies.count)")
+        }
+        if let text = defaults.string(forKey: "debugDockBackground"), dock.agentId != nil {
+            dock.sendInBackground(text)
+            log.info("debug: background notice=\(dock.notice ?? "-", privacy: .public) error=\(dock.error ?? "-", privacy: .public)")
+            await pause(800)
+            let taskThreads = Array(model.taskByThread.keys)
+            log.info("debug: task threads=\(taskThreads.count) statuses=\(model.tasks.prefix(3).map(\.status.rawValue).joined(separator: ","), privacy: .public)")
+            while taskThreads.contains(where: { model.isThreadBusy($0) }) { await pause(200) }
+            await pause(500)
+            if let task = model.tasks.first {
+                log.info("debug: task ended status=\(task.status.rawValue, privacy: .public) summary=\(task.summary.prefix(80), privacy: .public) needsYou=\(model.needsYouCount)")
+            }
+        }
+        if defaults.bool(forKey: "debugReopenMain") {
+            model.showMainWindow()
+            await pause(1200)
+            log.info("debug: main window reopened visible=\(model.mainWindow?.isVisible == true)")
+        }
+    }
+
+    /// The menu bar extra's window only exists while it is open, so render its content offscreen, plus
+    /// the template icon as the menu bar would tint it (black on a light bar, white on a dark one).
+    private static func writeMenuBarSnapshot(_ model: AppModel, to path: String) {
+        let host = NSHostingView(rootView: MenuBarContent().environment(model))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 400), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        window.setContentSize(host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            log.info("debug: menu bar content snapshot \(path, privacy: .public) size=\(NSStringFromSize(host.bounds.size), privacy: .public)")
+        }
+        guard let icon = NSImage(named: MenuBarIcon.imageName) else {
+            log.error("debug: menu bar icon missing")
+            return
+        }
+        let base = (path as NSString).deletingPathExtension
+        let side = 72
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side * 2, pixelsHigh: side, bitsPerSample: 8,
+                                            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                            bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        for (index, (ground, ink)) in [(NSColor.white, NSColor.black), (NSColor.black, NSColor.white)].enumerated() {
+            let cell = NSRect(x: index * side, y: 0, width: side, height: side)
+            ground.setFill()
+            cell.fill()
+            let tinted = NSImage(size: icon.size, flipped: false) { rect in
+                icon.draw(in: rect)
+                ink.set()
+                rect.fill(using: .sourceAtop)
+                return true
+            }
+            tinted.draw(in: cell.insetBy(dx: 12, dy: 12))
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: base + "-icon.png"))
+        log.info("debug: menu bar icon template=\(icon.isTemplate) size=\(NSStringFromSize(icon.size), privacy: .public)")
+    }
+
     private static func writeReport(_ model: AppModel, to path: String) {
         var tests: [String: Any] = [:]
         for (provider, state) in model.testResults {
@@ -273,7 +437,7 @@ enum DebugAutomation {
             guard let data = rep.representation(using: .png, properties: [:]) else { continue }
             let target = index == 0 ? path : "\(base)-\(index + 1).\(ext)"
             try? data.write(to: URL(fileURLWithPath: target))
-            log.info("debug: snapshot written \(target, privacy: .public) (\(window.title, privacy: .public))")
+            log.info("debug: snapshot written \(target, privacy: .public) (\(window.title, privacy: .public) \(String(describing: type(of: window)), privacy: .public) \(NSStringFromRect(window.frame), privacy: .public))")
         }
     }
 }

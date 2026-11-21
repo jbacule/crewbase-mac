@@ -15,7 +15,9 @@ struct ChatView: View {
                 ChatHeader(agent: agent, threads: threads)
                 Rectangle().fill(Theme.line).frame(height: 1)
                 MessagesList(agent: agent, messages: messages)
-                Composer(agent: agent, text: $draft)
+                Composer(agent: agent, text: $draft, config: ComposerConfig(
+                    threadId: model.selectedThreadId, focusToken: model.composerFocusToken, error: model.sendError,
+                    send: { model.send($0) }, stop: { model.stop() }))
             }
             .background(Theme.ground)
             .overlay {
@@ -79,15 +81,19 @@ private struct ChatHeader: View {
             } label: {
                 HStack(spacing: 8) {
                     AgentAvatar(emoji: agent.avatar, color: agent.color, size: 26, spaceColor: model.spaceColor(for: agent))
+                    // One line always: the name truncates only after the thread title and model chip gave way.
                     Text(agent.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(minWidth: 110, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
             .help(model.space(for: agent).map { "\(agent.name) · \($0.name)" } ?? agent.name)
-            .layoutPriority(1)
+            .layoutPriority(3)
             .accessibilityLabel("Agent \(agent.name), open settings")
 
             Text("/").foregroundStyle(Theme.faint)
@@ -100,7 +106,7 @@ private struct ChatHeader: View {
                         .lineLimit(1)
                     Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.faint)
                 }
-                .frame(maxWidth: 320, alignment: .leading)
+                .frame(minWidth: 44, maxWidth: 320, alignment: .leading)
                 .contentShape(Rectangle())
             } menu: {
                 CBMenu(width: 340) {
@@ -127,10 +133,14 @@ private struct ChatHeader: View {
             }
             .help("Chats")
 
-            Spacer()
+            Spacer(minLength: 6)
 
-            ModelChip(agent: agent, providers: model.providers)
-                .fixedSize()
+            // The full chip when it fits, else provider mark + short model name.
+            ViewThatFits(in: .horizontal) {
+                ModelChip(agent: agent, providers: model.providers).fixedSize()
+                ModelChip(agent: agent, providers: model.providers, compact: true).fixedSize()
+            }
+            .layoutPriority(2)
 
             Button { model.newChat() } label: { Image(systemName: "square.and.pencil") }
                 .buttonStyle(CBIconButtonStyle(bordered: true))
@@ -156,20 +166,30 @@ struct ModelChip: View {
     @Environment(AppModel.self) private var model
     let agent: Agent
     let providers: [ProviderID: ProviderStatus]
+    /// Provider mark and short model name only, for a narrow header.
+    var compact = false
 
     var body: some View {
         let info = agent.provider.info
         let account = model.account(for: agent)
         CBMenuButton(accessibilityLabel: String(localized: "Model: \(info.name), \(info.modelName(agent.model)), account \(account?.displayName ?? "")")) {
             CBChip {
-                CBStatusDot(status: .done, size: 6)
-                Text(info.modelName(agent.model)).foregroundStyle(Theme.text).fontWeight(.medium)
-                if let effort = agent.effort {
-                    Text(effort.capitalized).foregroundStyle(Theme.faint)
-                }
-                if agent.accountId != nil, let account {
-                    Text("·").foregroundStyle(Theme.faint)
-                    Text(account.displayName).foregroundStyle(Theme.muted).lineLimit(1).frame(maxWidth: 140)
+                if compact {
+                    Image(systemName: agent.provider.symbol)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.accentText)
+                    Text(info.shortModelName(agent.model)).foregroundStyle(Theme.text).fontWeight(.medium)
+                        .lineLimit(1)
+                } else {
+                    CBStatusDot(status: .done, size: 6)
+                    Text(info.modelName(agent.model)).foregroundStyle(Theme.text).fontWeight(.medium)
+                    if let effort = agent.effort {
+                        Text(effort.capitalized).foregroundStyle(Theme.faint)
+                    }
+                    if agent.accountId != nil, let account {
+                        Text("·").foregroundStyle(Theme.faint)
+                        Text(account.displayName).foregroundStyle(Theme.muted).lineLimit(1).frame(maxWidth: 140)
+                    }
                 }
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Theme.faint)
             }
