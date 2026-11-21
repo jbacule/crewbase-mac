@@ -16,7 +16,6 @@ struct AgentsView: View {
 /// Left column: search and the list of agents (or search results).
 struct AgentsListView: View {
     @Environment(AppModel.self) private var model
-    @FocusState private var searchFocused: Bool
 
     var body: some View {
         @Bindable var model = model
@@ -28,12 +27,9 @@ struct AgentsListView: View {
                 Button {
                     model.createAgent()
                 } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 26, height: 26)
-                        .background(RoundedRectangle(cornerRadius: Theme.buttonRadius).fill(Theme.cardRaised))
+                    Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CBIconButtonStyle(size: 30, bordered: true))
                 .help("New Agent")
                 .accessibilityLabel("New Agent")
             }
@@ -41,29 +37,11 @@ struct AgentsListView: View {
             .padding(.top, 14)
             .frame(height: 52, alignment: .bottom)
 
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(Theme.faint)
-                TextField("Search chats", text: $model.searchText)
-                    .textFieldStyle(.plain)
-                    .focused($searchFocused)
-                    .onExitCommand { model.searchText = "" }
-                if !model.searchText.isEmpty {
-                    Button {
-                        model.searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.faint)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear Search")
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: Theme.buttonRadius).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: Theme.buttonRadius).strokeBorder(Theme.line))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            CBSearchField(placeholder: String(localized: "Search chats"), text: $model.searchText,
+                          focusToken: model.searchFocusToken)
+                .onExitCommand { model.searchText = "" }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
 
             ScrollView {
                 LazyVStack(spacing: 2) {
@@ -91,7 +69,6 @@ struct AgentsListView: View {
             }
         }
         .background(Theme.pane)
-        .onChange(of: model.searchFocusToken) { searchFocused = true }
     }
 }
 

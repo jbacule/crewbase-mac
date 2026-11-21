@@ -22,6 +22,10 @@ public struct AppPaths: Sendable {
     }
 
     public var databaseURL: URL { supportDir.appendingPathComponent("crewbase.sqlite") }
+    /// One CLI config folder per added account.
+    public var accountsDir: URL { supportDir.appendingPathComponent("accounts", isDirectory: true) }
+    /// Scratch working folder for Test Connection runs.
+    public var testRunDir: URL { supportDir.appendingPathComponent("tmp/test-connection", isDirectory: true) }
 }
 
 public final class AppDatabase: Sendable {
@@ -220,6 +224,30 @@ public final class AppDatabase: Sendable {
                 t.column("finishedAt", .integer)
             }
         }
+        m.registerMigration("v2-accounts") { db in
+            try db.alter(table: "account") { t in
+                t.add(column: "rateLimit", .text)
+            }
+            // "This Mac's Sign-In" for every provider that supports accounts.
+            for provider in ProviderID.allCases where provider.info.accountEnv != nil {
+                let hasDefault = try Bool.fetchOne(db, sql: """
+                    SELECT EXISTS(SELECT 1 FROM account WHERE provider = ? AND configDir IS NULL)
+                    """, arguments: [provider.rawValue]) ?? false
+                guard !hasDefault else { continue }
+                let anyDefault = try Bool.fetchOne(db, sql: """
+                    SELECT EXISTS(SELECT 1 FROM account WHERE provider = ? AND isDefault = 1)
+                    """, arguments: [provider.rawValue]) ?? false
+                try Account(provider: provider, label: Account.systemLabel, isDefault: !anyDefault).insert(db)
+            }
+            // Phase 1 kept one Claude snapshot in a setting; move it onto the system account.
+            if let raw = try String.fetchOne(db, sql: "SELECT value FROM setting WHERE key = 'rateLimit.claude.default'") {
+                try db.execute(sql: """
+                    UPDATE account SET rateLimit = ? WHERE provider = 'claude' AND configDir IS NULL
+                    """, arguments: [raw])
+                try db.execute(sql: "DELETE FROM setting WHERE key = 'rateLimit.claude.default'")
+            }
+            try db.create(index: "run_on_accountId", on: "run", columns: ["accountId"], ifNotExists: true)
+        }
         return m
     }
 }
@@ -329,6 +357,8 @@ extension AppDatabase {
             let changed = agent.provider != provider
             agent.provider = provider
             agent.model = provider.info.models.contains { $0.id == model } || !changed ? model : provider.info.defaultModel
+            // Accounts belong to one provider.
+            if changed { agent.accountId = nil }
             agent.effort = provider.info.normalizedEffort(effort)
             agent.updatedAt = nowMillis()
             try agent.update(db)
@@ -450,7 +480,7 @@ extension AppDatabase {
 // MARK: - Observation (async streams so the app target does not need to import GRDB)
 
 extension AppDatabase {
-    private func observe<T: Sendable & Equatable>(_ fetch: @escaping @Sendable (Database) throws -> T)
+    func observeValue<T: Sendable & Equatable>(_ fetch: @escaping @Sendable (Database) throws -> T)
         -> AsyncThrowingStream<T, Error> {
         let observation = ValueObservation.tracking(fetch).removeDuplicates()
         let writer = self.writer
@@ -470,17 +500,17 @@ extension AppDatabase {
     }
 
     public func observeAgentSummaries() -> AsyncThrowingStream<[AgentSummary], Error> {
-        observe { try AppDatabase.fetchAgentSummaries($0) }
+        observeValue { try AppDatabase.fetchAgentSummaries($0) }
     }
 
     public func observeThreads(agentId: String) -> AsyncThrowingStream<[ChatThread], Error> {
-        observe { db in
+        observeValue { db in
             try ChatThread.filter(Column("agentId") == agentId).order(Column("updatedAt").desc).fetchAll(db)
         }
     }
 
     public func observeMessages(threadId: String) -> AsyncThrowingStream<[ChatMessage], Error> {
-        observe { db in
+        observeValue { db in
             try ChatMessage.filter(Column("threadId") == threadId).order(Column("createdAt"), Column("rowid")).fetchAll(db)
         }
     }

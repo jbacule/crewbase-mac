@@ -207,6 +207,46 @@ public struct RunRecord: Codable, Sendable, Hashable, Identifiable, FetchableRec
     }
 }
 
+// MARK: - Account
+
+/// One CLI sign-in. The row with no `configDir` is "This Mac's Sign-In": the person's own CLI login,
+/// run with no config folder override. Every other row owns a folder under accounts/<id>/.
+public struct Account: Codable, Sendable, Hashable, Identifiable, FetchableRecord, PersistableRecord {
+    public static let databaseTableName = "account"
+    public static let systemLabel = "This Mac's Sign-In"
+
+    public var id: String
+    public var provider: ProviderID
+    public var label: String
+    public var email: String?
+    public var configDir: String?
+    public var isDefault: Bool
+    /// The latest rate-limit snapshot from a run on this account (Claude only).
+    public var rateLimit: RateLimitSnapshot?
+    public var createdAt: Int64
+
+    public init(id: String = newID(), provider: ProviderID, label: String, email: String? = nil,
+                configDir: String? = nil, isDefault: Bool = false, rateLimit: RateLimitSnapshot? = nil,
+                createdAt: Int64 = nowMillis()) {
+        self.id = id
+        self.provider = provider
+        self.label = label
+        self.email = email
+        self.configDir = configDir
+        self.isDefault = isDefault
+        self.rateLimit = rateLimit
+        self.createdAt = createdAt
+    }
+
+    /// True for the person's own CLI login.
+    public var isSystem: Bool { configDir == nil }
+
+    public var displayName: String {
+        if !label.isEmpty { return label }
+        return email ?? (isSystem ? Self.systemLabel : provider.info.name)
+    }
+}
+
 // MARK: - Memory (read by the system prompt; edited in a later phase)
 
 public struct Memory: Codable, Sendable, Hashable, Identifiable, FetchableRecord, PersistableRecord {

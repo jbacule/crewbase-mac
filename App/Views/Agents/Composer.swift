@@ -7,6 +7,7 @@ struct Composer: View {
     let agent: Agent
     @Binding var text: String
     @State private var height: CGFloat = 22
+    @State private var focused = false
 
     private var busy: Bool { model.isThreadBusy(model.selectedThreadId) }
 
@@ -27,7 +28,7 @@ struct Composer: View {
                             .padding(.top, 2)
                             .allowsHitTesting(false)
                     }
-                    ComposerTextView(text: $text, height: $height, focusToken: model.composerFocusToken) {
+                    ComposerTextView(text: $text, height: $height, focused: $focused, focusToken: model.composerFocusToken) {
                         submit()
                     }
                     .frame(height: height)
@@ -37,26 +38,28 @@ struct Composer: View {
 
                 if busy {
                     Button(action: model.stop) {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 11, weight: .bold))
-                            .frame(width: 30, height: 30)
-                            .background(Circle().fill(Theme.cardRaised))
-                            .overlay(Circle().strokeBorder(Theme.lineStrong))
+                        RoundedRectangle(cornerRadius: 2.5)
+                            .fill(Theme.stopInk)
+                            .frame(width: 11, height: 11)
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(Theme.stopFill))
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Theme.text)
+                    .focusEffectDisabled()
                     .help("Stop")
                     .accessibilityLabel("Stop")
                 } else {
                     let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     Button(action: submit) {
                         Image(systemName: "arrow.up")
-                            .font(.system(size: 13, weight: .bold))
-                            .frame(width: 30, height: 30)
-                            .background(Circle().fill(empty ? Theme.cardRaised : Theme.accent))
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Theme.accentInk)
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(Theme.accent))
+                            .opacity(empty ? 0.45 : 1)
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(empty ? Theme.faint : Theme.accentInk)
+                    .focusEffectDisabled()
                     .disabled(empty)
                     .help("Send")
                     .accessibilityLabel("Send")
@@ -65,8 +68,9 @@ struct Composer: View {
             .padding(.leading, 14)
             .padding(.trailing, 8)
             .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.lineStrong))
+            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                .strokeBorder(focused ? Theme.accent : Theme.lineStrong))
         }
         .frame(maxWidth: 760)
         .padding(.horizontal, 24)
@@ -88,6 +92,7 @@ struct Composer: View {
 struct ComposerTextView: NSViewRepresentable {
     @Binding var text: String
     @Binding var height: CGFloat
+    @Binding var focused: Bool
     var focusToken: Int
     var onSubmit: () -> Void
 
@@ -97,7 +102,8 @@ struct ComposerTextView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let textView = NSTextView()
+        let textView = FocusTextView()
+        textView.onFocusChange = { [weak coordinator = context.coordinator] in coordinator?.setFocused($0) }
         textView.delegate = context.coordinator
         textView.isRichText = false
         textView.importsGraphics = false
@@ -150,6 +156,11 @@ struct ComposerTextView: NSViewRepresentable {
             self.lastFocusToken = parent.focusToken
         }
 
+        func setFocused(_ value: Bool) {
+            let binding = parent.$focused
+            DispatchQueue.main.async { binding.wrappedValue = value }
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let textView else { return }
             parent.text = textView.string
@@ -178,5 +189,22 @@ struct ComposerTextView: NSViewRepresentable {
                 DispatchQueue.main.async { binding.wrappedValue = clamped }
             }
         }
+    }
+}
+
+/// Reports first-responder changes so the composer can draw its focus border.
+final class FocusTextView: NSTextView {
+    var onFocusChange: ((Bool) -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocusChange?(true) }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { onFocusChange?(false) }
+        return ok
     }
 }

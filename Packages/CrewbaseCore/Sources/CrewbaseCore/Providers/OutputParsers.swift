@@ -18,11 +18,49 @@ public struct RateLimitWindow: Sendable, Hashable, Codable {
     public var utilization: Double
     /// Unix seconds.
     public var resetsAt: Int64?
+
+    public init(utilization: Double, resetsAt: Int64?) {
+        self.utilization = utilization
+        self.resetsAt = resetsAt
+    }
+
+    /// Usage that counts now: a window whose reset time has passed is back to 0.
+    public func effectiveUtilization(now: Date = Date()) -> Double {
+        if let resetsAt, Double(resetsAt) <= now.timeIntervalSince1970 { return 0 }
+        return min(max(utilization, 0), 1)
+    }
 }
 
 public struct RateLimitSnapshot: Sendable, Hashable, Codable {
+    public static let fiveHour = "five_hour"
+    public static let sevenDay = "seven_day"
+
     public var windows: [String: RateLimitWindow]
+    /// Unix milliseconds.
     public var recordedAt: Int64
+
+    public init(windows: [String: RateLimitWindow], recordedAt: Int64 = nowMillis()) {
+        self.windows = windows
+        self.recordedAt = recordedAt
+    }
+
+    public var fiveHourWindow: RateLimitWindow? { windows[Self.fiveHour] }
+    public var sevenDayWindow: RateLimitWindow? { windows[Self.sevenDay] }
+
+    /// The highest current usage across windows; the binding limit for pooling.
+    public func peakUtilization(now: Date = Date()) -> Double {
+        windows.values.map { $0.effectiveUtilization(now: now) }.max() ?? 0
+    }
+
+    /// The soonest future reset among windows, in Unix seconds.
+    public func nextReset(now: Date = Date()) -> Int64? {
+        windows.values.compactMap(\.resetsAt).filter { Double($0) > now.timeIntervalSince1970 }.min()
+    }
+
+    /// Merges a newer event into this one: windows not in the new event keep their last value.
+    public func merging(_ newer: RateLimitSnapshot) -> RateLimitSnapshot {
+        RateLimitSnapshot(windows: windows.merging(newer.windows) { _, new in new }, recordedAt: newer.recordedAt)
+    }
 }
 
 /// Everything accumulated from one CLI run's stdout.
@@ -153,7 +191,9 @@ public struct ClaudeStreamParser: OutputParser {
                 parsed[key] = RateLimitWindow(utilization: u.doubleValue,
                                               resetsAt: (w["resetsAt"] as? NSNumber)?.int64Value)
             }
-            state.rateLimit = RateLimitSnapshot(windows: parsed, recordedAt: nowMillis())
+            guard !parsed.isEmpty else { break }
+            let snapshot = RateLimitSnapshot(windows: parsed, recordedAt: nowMillis())
+            state.rateLimit = state.rateLimit?.merging(snapshot) ?? snapshot
         case "result":
             state.costUsd = (ev["total_cost_usd"] as? NSNumber)?.doubleValue ?? 0
             let u = ev["usage"] as? JSONObject ?? [:]
