@@ -54,7 +54,8 @@ struct SettingsView: View {
                 case .spaces: SpacesSettingsView()
                 case .dock: DockSettingsView()
                 case .vault: VaultSettingsView()
-                default: SettingsPlaceholder(section: model.settingsSection)
+                case .agentDefaults: AgentDefaultsSettingsView()
+                case .memory: MemorySettingsView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -129,19 +130,3 @@ private struct SpaceSidebarRow: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
-
-private struct SettingsPlaceholder: View {
-    let section: SettingsSection
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: section.symbol)
-                .font(.system(size: 30, weight: .light))
-                .foregroundStyle(Theme.faint)
-            Text(section.title).font(.title3.weight(.semibold))
-            Text("These settings arrive in a later phase.")
-                .foregroundStyle(Theme.muted)
-        }
-    }
-}
-

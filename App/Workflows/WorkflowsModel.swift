@@ -39,12 +39,43 @@ extension AppModel {
 
     // MARK: Webhook listener
 
+    static let webhookPortKey = "webhookPort"
+
+    /// The port the listener uses: Settings › General › Webhooks (saved as the `webhookPort`
+    /// default; a `-webhookPort 4318` launch argument overrides it for one launch). Always 127.0.0.1.
+    var webhookPort: UInt16 {
+        let value = UserDefaults.standard.integer(forKey: Self.webhookPortKey)
+        return (1024...65535).contains(value) ? UInt16(value) : WebhookServer.defaultPort
+    }
+
+    /// Saves a new port and restarts the listener on it. Returns an error message for a bad port.
+    @discardableResult
+    func setWebhookPort(_ port: Int) -> String? {
+        guard (1024...65535).contains(port) else {
+            return String(localized: "Use a port from 1024 to 65535.")
+        }
+        if port == Int(WebhookServer.defaultPort) {
+            UserDefaults.standard.removeObject(forKey: Self.webhookPortKey)
+        } else {
+            UserDefaults.standard.set(port, forKey: Self.webhookPortKey)
+        }
+        restartWebhookServer()
+        return nil
+    }
+
+    func restartWebhookServer() {
+        stopWebhookServer()
+        startWebhookServer()
+    }
+
+    /// `http://127.0.0.1:<port>/hooks/workflows/`: the base every workflow's webhook URL starts with.
+    var webhookBaseURL: String {
+        WebhookServer.url(workflowId: "", port: webhookServer?.port ?? webhookPort)
+    }
+
     func startWebhookServer() {
         guard webhookServer == nil else { return }
-        // `-webhookPort 4318` (or the `webhookPort` default) moves the listener, e.g. when another app
-        // already holds 4317. It still binds 127.0.0.1 only.
-        let override = UserDefaults.standard.integer(forKey: "webhookPort")
-        let port = (1024...65535).contains(override) ? UInt16(override) : WebhookServer.defaultPort
+        let port = webhookPort
         let server = WebhookServer(port: port, onState: { [weak self] state in
             Task { @MainActor in
                 self?.webhookState = state
@@ -84,7 +115,7 @@ extension AppModel {
     }
 
     func webhookURL(for workflowId: String) -> String {
-        WebhookServer.url(workflowId: workflowId, port: webhookServer?.port ?? WebhookServer.defaultPort)
+        WebhookServer.url(workflowId: workflowId, port: webhookServer?.port ?? webhookPort)
     }
 
     // MARK: Scheduler (runs inside the routine scheduler's 20-second tick)

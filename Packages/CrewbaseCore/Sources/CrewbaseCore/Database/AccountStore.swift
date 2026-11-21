@@ -6,6 +6,8 @@ public enum SettingKey {
     public static let useMyClaudeSetup = "useMyClaudeSetup"
     public static let defaultProvider = "defaultProvider"
     public static let timezone = "timezone"
+    /// Threads that may run at the same time (0 = no limit). Settings › Agent Defaults.
+    public static let maxConcurrentRuns = "maxConcurrentRuns"
     public static func pooling(_ provider: ProviderID) -> String { "pool.\(provider.rawValue)" }
     public static func defaultModel(_ provider: ProviderID) -> String { "defaultModel.\(provider.rawValue)" }
     public static func hiddenModels(_ provider: ProviderID) -> String { "hiddenModels.\(provider.rawValue)" }

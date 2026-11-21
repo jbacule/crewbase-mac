@@ -81,6 +81,9 @@ struct GeneralSettingsView: View {
             if let loginError {
                 Text(loginError).font(.system(size: 12)).foregroundStyle(Theme.error)
             }
+
+            CBSectionLabel(String(localized: "Webhooks")).padding(.top, 4)
+            WebhookSettingsCard()
         }
         .onAppear {
             name = model.workspaceName
@@ -112,6 +115,114 @@ struct GeneralSettingsView: View {
             }
             .buttonStyle(.cb(.secondary, .small))
             .disabled(url == nil)
+        }
+    }
+}
+
+/// Settings › General › Webhooks: the listener's port, whether it's listening, and the base URL.
+struct WebhookSettingsCard: View {
+    @Environment(AppModel.self) private var model
+    @State private var port = ""
+    @State private var portError: String?
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            card
+            if let portError {
+                Text(portError).font(.system(size: 12)).foregroundStyle(Theme.error)
+            }
+        }
+        .onAppear { port = String(model.webhookPort) }
+    }
+
+    private var card: some View {
+        CBCard {
+            CBSettingsRow(title: String(localized: "Port"),
+                          subtitle: String(localized: "Workflows with a webhook trigger listen here, on 127.0.0.1 only. Default \(String(WebhookServer.defaultPort)).")) {
+                HStack(spacing: 8) {
+                    CBTextField(placeholder: String(WebhookServer.defaultPort), text: $port, monospaced: true, onSubmit: apply)
+                        .frame(width: 90)
+                        .accessibilityLabel(String(localized: "Webhook Port"))
+                    Button(String(localized: "Apply"), action: apply)
+                        .buttonStyle(.cb(.secondary, .small))
+                        .disabled(Int(port) == Int(model.webhookPort) && portError == nil && isListening)
+                }
+            }
+            CBDivider()
+            CBSettingsRow(title: String(localized: "Status"), subtitle: statusDetail) {
+                HStack(spacing: 7) {
+                    CBStatusDot(status: statusDot, size: 8)
+                    Text(statusTitle).font(.system(size: 13, weight: .medium))
+                }
+                .accessibilityElement(children: .combine)
+            }
+            CBDivider()
+            CBSettingsRow(title: String(localized: "Base URL"),
+                          subtitle: String(localized: "Add a workflow's id to post to it.")) {
+                HStack(spacing: 6) {
+                    Text(model.webhookBaseURL)
+                        .font(.system(size: 12, design: .monospaced))
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .fixedSize()
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(model.webhookBaseURL, forType: .string)
+                        copied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copied = false
+                        }
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    }
+                    .buttonStyle(CBIconButtonStyle(size: 28))
+                    .accessibilityLabel(copied ? String(localized: "Copied") : String(localized: "Copy Base URL"))
+                    .help(String(localized: "Copy Base URL"))
+                }
+            }
+        }
+    }
+
+    private var isListening: Bool {
+        if case .ready = model.webhookState { return true }
+        return false
+    }
+
+    private func apply() {
+        let value = Int(port.trimmingCharacters(in: .whitespaces)) ?? -1
+        portError = model.setWebhookPort(value)
+        if portError == nil { port = String(value) }
+    }
+
+    private var statusDot: CBStatusDot.Status {
+        switch model.webhookState {
+        case .ready: .done
+        case .starting: .working
+        case .addressInUse, .failed: .error
+        case .stopped: .idle
+        }
+    }
+
+    private var statusTitle: String {
+        switch model.webhookState {
+        case .ready: String(localized: "Listening")
+        case .starting: String(localized: "Starting")
+        case .addressInUse: String(localized: "Address in Use")
+        case .failed: String(localized: "Not Listening")
+        case .stopped: String(localized: "Stopped")
+        }
+    }
+
+    private var statusDetail: String {
+        switch model.webhookState {
+        case .ready(let port): String(localized: "Accepting requests on 127.0.0.1:\(String(port)).")
+        case .starting: String(localized: "Opening the port.")
+        case .addressInUse(let port):
+            String(localized: "Another app already uses port \(String(port)). Pick a free port above, for example \(String(Int(port) + 1)).")
+        case .failed(let message): message
+        case .stopped: String(localized: "The listener isn't running.")
         }
     }
 }

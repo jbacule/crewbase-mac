@@ -317,6 +317,17 @@ public struct WorkflowGraph: Codable, Sendable, Hashable {
         return edge
     }
 
+    /// Nodes `source` (and `handle`) can connect to right now, in graph order: for the inspector's
+    /// "Connect To…" menu, the keyboard alternative to dragging a connector.
+    public func connectableTargets(from source: String, handle: String? = nil) -> [WorkflowNode] {
+        nodes.filter { (try? validateConnection(source: source, handle: handle, target: $0.id)) != nil }
+    }
+
+    /// Moves a node by a canvas offset (keyboard nudging), rounded to whole points.
+    public mutating func move(_ id: String, dx: Double, dy: Double) {
+        update(id) { $0.position = WorkflowPoint(x: ($0.position.x + dx).rounded(), y: ($0.position.y + dy).rounded()) }
+    }
+
     /// Removes a node and every edge touching it.
     public mutating func removeNode(_ id: String) {
         nodes.removeAll { $0.id == id }

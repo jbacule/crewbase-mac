@@ -138,6 +138,8 @@ final class AppModel {
     @ObservationIgnored var hotKey: GlobalHotKey?
     /// Opens (or brings back) the main window; set by the first scene that appears.
     @ObservationIgnored var openMainWindowAction: (() -> Void)?
+    /// Opens the About window (set with `openMainWindowAction`).
+    @ObservationIgnored var openAboutAction: (() -> Void)?
     @ObservationIgnored var taskByThread: [String: String] = [:]
 
     // Tasks and Schedule (Phase 5)
@@ -232,7 +234,9 @@ final class AppModel {
             let db = try AppDatabase.openStandard()
             database = db
             let toolServer = Bundle.main.executablePath.map { ToolServerLaunch(executable: $0) }
-            let queue = RunQueue(database: db, detector: detector, secrets: secrets, toolServer: toolServer)
+            let maxRuns = (try? db.setting(SettingKey.maxConcurrentRuns, as: Int.self)).flatMap { $0 } ?? 0
+            let queue = RunQueue(database: db, detector: detector, secrets: secrets, maxConcurrent: maxRuns,
+                                 toolServer: toolServer)
             self.queue = queue
             log.info("Database open at \(db.paths.databaseURL.path, privacy: .public)")
             observeAgents(db)

@@ -120,6 +120,8 @@ public final class WebhookServer: @unchecked Sendable {
 
     public enum State: Sendable, Equatable {
         case stopped, starting, ready(port: UInt16), failed(String)
+        /// Another app already listens on the port (Settings › General › Webhooks can move it).
+        case addressInUse(port: UInt16)
     }
 
     public let port: UInt16
@@ -168,8 +170,14 @@ public final class WebhookServer: @unchecked Sendable {
                 guard let self else { return }
                 switch state {
                 case .ready: self.set(.ready(port: self.port))
-                case .failed(let error):
-                    self.set(.failed(error.localizedDescription))
+                case .failed(let error), .waiting(let error):
+                    // A taken port shows up as `.waiting` (or `.failed`) with EADDRINUSE; stop rather
+                    // than wait for the other app to let go.
+                    if case .posix(let code) = error, code == .EADDRINUSE {
+                        self.set(.addressInUse(port: self.port))
+                    } else {
+                        self.set(.failed(error.localizedDescription))
+                    }
                     listener.cancel()
                     self.lock.withLock { if self.listener === listener { self.listener = nil } }
                 case .cancelled:
