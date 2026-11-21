@@ -537,7 +537,7 @@ private struct ModelsSection: View {
                                     Text(option.id).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.faint)
                                 }
                             }
-                            .toggleStyle(.cbCheckbox)
+                            .toggleStyle(.cb)
                             .disabled(option.id == settings.defaultModel(provider))
                         }
                         Text("Agents already using a hidden model keep it.")
