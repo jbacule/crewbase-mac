@@ -43,6 +43,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.mac
         PRODUCT_NAME: Crewbase
         ENABLE_HARDENED_RUNTIME: YES
+        # Xcode skips the runtime flag for ad-hoc signing; pass it explicitly.
+        OTHER_CODE_SIGN_FLAGS: "--options=runtime"
+        # The separate debug dylib (used by previews) fails library validation under ad-hoc signing.
+        ENABLE_DEBUG_DYLIB: NO
         ENABLE_APP_SANDBOX: NO
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
