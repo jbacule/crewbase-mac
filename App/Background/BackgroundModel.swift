@@ -15,7 +15,10 @@ extension AppModel {
         workspaceName = (try? db.setting(Self.workspaceNameKey, as: String.self)) ?? ""
         Task { [weak self] in
             do {
-                for try await tasks in db.observeTasks() { self?.tasks = tasks }
+                for try await tasks in db.observeTasks() {
+                    self?.tasks = tasks
+                    self?.updateDockTileBadge()
+                }
             } catch {
                 log.error("Task observation failed: \(error.localizedDescription, privacy: .public)")
             }
@@ -27,13 +30,61 @@ extension AppModel {
                 log.error("Reply observation failed: \(error.localizedDescription, privacy: .public)")
             }
         }
+        installNotifier()
         let dock = DockController(model: self)
         self.dock = dock
         dock.install()
-        hotKey = GlobalHotKey(keyCode: GlobalHotKey.spaceKeyCode, modifiers: [.command, .option]) { [weak self] in
+        registerHotKey(dockSettings.hotKey)
+        startScheduler(db)
+    }
+
+    // MARK: Dock hotkey
+
+    /// Registers `spec` as the dock's global shortcut, replacing the current one. Returns false (and keeps
+    /// the old shortcut) when the system refuses it.
+    @discardableResult
+    func registerHotKey(_ spec: HotKeySpec) -> Bool {
+        let previous = hotKey
+        previous?.unregister()
+        let next = GlobalHotKey(keyCode: spec.keyCode, modifiers: spec.modifierFlags) { [weak self] in
             self?.dock?.toggle()
         }
-        log.info("Global hotkey \(DockSettings.defaultHotKey, privacy: .public) registered=\(self.hotKey?.isRegistered == true)")
+        let conflict = SystemShortcuts.conflict(for: spec)
+        log.info("Global hotkey \(spec.display, privacy: .public) registered=\(next.isRegistered) status=\(next.status) conflict=\(conflict ?? "-", privacy: .public)")
+        if next.isRegistered {
+            hotKey = next
+            hotKeyState = HotKeyState(registered: true, failure: nil, conflict: conflict)
+            return true
+        }
+        next.unregister()
+        // Put the old shortcut back, if there was one.
+        if let previous, let old = previous.spec {
+            hotKey = GlobalHotKey(keyCode: old.keyCode, modifiers: old.modifierFlags) { [weak self] in self?.dock?.toggle() }
+        } else {
+            hotKey = nil
+        }
+        hotKeyState = HotKeyState(registered: hotKey?.isRegistered == true,
+                                  failure: String(localized: "\(spec.display) couldn't be registered. Another app may be using it."),
+                                  conflict: conflict)
+        return false
+    }
+
+    /// Records a new dock shortcut from Settings › Dock: saved only when it registers.
+    @discardableResult
+    func setDockHotKey(_ spec: HotKeySpec) -> Bool {
+        guard spec.isValid else { return false }
+        guard registerHotKey(spec) else { return false }
+        updateDockSettings { $0.hotKey = spec }
+        return true
+    }
+
+    /// Lets the shortcut recorder see the current combination instead of the dock toggling.
+    func suspendHotKey(_ suspended: Bool) {
+        if suspended {
+            hotKey?.unregister()
+        } else if hotKey?.isRegistered != true {
+            registerHotKey(dockSettings.hotKey)
+        }
     }
 
     // MARK: Dock data

@@ -142,6 +142,8 @@ struct RootView: View {
                 } else {
                     switch model.area {
                     case .agents: AgentsView()
+                    case .tasks: TasksView()
+                    case .schedule: ScheduleView()
                     case .usage: UsagePlaceholderView()
                     case .library: LibraryView()
                     default: ComingSoonView(area: model.area)

@@ -29,14 +29,12 @@ struct DockSettingsView: View {
                 }
                 CBDivider()
                 CBSettingsRow(title: String(localized: "Toggle Dock"),
-                              subtitle: String(localized: "Opens or closes the quick chat from any app. Changing it arrives later.")) {
-                    CBChip {
-                        Text(DockSettings.defaultHotKey).font(.system(size: 12, weight: .medium, design: .rounded))
-                            .foregroundStyle(Theme.text)
-                    }
-                    .frame(height: 26)
-                    .accessibilityLabel("Option Command Space")
+                              subtitle: String(localized: "Opens or closes the quick chat from any app. Click the field and press a new shortcut.")) {
+                    CBShortcutRecorder(shortcut: model.dockSettings.hotKey,
+                                       record: { model.setDockHotKey($0) },
+                                       onRecordingChange: { model.suspendHotKey($0) })
                 }
+                HotKeyHint()
             }
 
             HStack(alignment: .firstTextBaseline) {
@@ -47,6 +45,47 @@ struct DockSettingsView: View {
             }
             .padding(.top, 4)
             PinnedAgentsList()
+        }
+    }
+}
+
+/// Explains a shortcut that didn't register, or one macOS also uses.
+private struct HotKeyHint: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let state = model.hotKeyState
+        let spec = model.dockSettings.hotKey
+        if state.failure != nil || state.conflict != nil || !state.registered {
+            VStack(alignment: .leading, spacing: 8) {
+                if let failure = state.failure {
+                    Label(failure, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Theme.error)
+                } else if !state.registered {
+                    Label(String(localized: "\(spec.display) isn't registered. Record another shortcut."),
+                          systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Theme.error)
+                }
+                if let conflict = state.conflict {
+                    Text("macOS also uses \(spec.display) for “\(conflict)”, and it may win. Turn that off in System Settings › Keyboard › Keyboard Shortcuts, or record another shortcut here.")
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 8) {
+                    if state.conflict != nil {
+                        Button("Open Keyboard Shortcuts") { SystemShortcuts.openSettings() }
+                            .buttonStyle(.cb(.secondary, .small))
+                    }
+                    if spec != .default {
+                        Button("Use \(HotKeySpec.default.display)") { model.setDockHotKey(.default) }
+                            .buttonStyle(.cb(.ghost, .small))
+                    }
+                }
+            }
+            .font(.system(size: 12.5))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

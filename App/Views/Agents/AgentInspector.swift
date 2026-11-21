@@ -69,7 +69,6 @@ private struct InspectorMain: View {
     @Environment(AppModel.self) private var model
     let agent: Agent
     @State private var memoryCount = 0
-    @State private var routineCount = 0
     @State private var skillIds: Set<String> = []
 
     var body: some View {
@@ -117,8 +116,9 @@ private struct InspectorMain: View {
                     model.openLibrary(agentId: agent.id)
                 }
                 CBDivider()
-                InspectorRow(title: String(localized: "Routines"), value: String(localized: "\(routineCount) active")) {
-                    model.area = .schedule
+                InspectorRow(title: String(localized: "Routines"),
+                             value: String(localized: "\(model.routineCount(agentId: agent.id)) active")) {
+                    model.openSchedule(agentId: agent.id)
                 }
             }
 
@@ -173,7 +173,6 @@ private struct InspectorMain: View {
         .task(id: agent.id) { await observe() }
         .task(id: agent.id) { await observeSkills() }
         .onAppear {
-            routineCount = (try? model.database?.activeRoutineCount(agentId: agent.id)) ?? 0
             model.refreshLibrary()
         }
     }

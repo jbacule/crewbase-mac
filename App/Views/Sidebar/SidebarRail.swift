@@ -11,7 +11,8 @@ struct SidebarRail: View {
             Spacer().frame(height: 40)
             BrandMark(size: 28).padding(.bottom, 10)
             ForEach(Area.top) { area in
-                RailButton(area: area, selected: model.area == area) { model.area = area }
+                RailButton(area: area, selected: model.area == area,
+                           badge: area == .tasks ? model.tasksBadgeCount : 0) { model.area = area }
             }
             Spacer()
             UsageRingsStack()
@@ -36,6 +37,8 @@ struct SidebarRail: View {
 private struct RailButton: View {
     let area: Area
     let selected: Bool
+    /// The Needs You count on Tasks; hidden at zero.
+    var badge = 0
     let action: () -> Void
     @State private var hovering = false
 
@@ -49,12 +52,24 @@ private struct RailButton: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(selected ? Theme.accent.opacity(0.14) : (hovering ? Theme.cardRaised : .clear))
                 )
+                .overlay(alignment: .topTrailing) {
+                    if badge > 0 {
+                        Text(badge > 99 ? "99+" : "\(badge)")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Theme.accentInk)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 16, minHeight: 16)
+                            .background(Capsule().fill(Theme.accent))
+                            .overlay(Capsule().strokeBorder(Theme.rail, lineWidth: 2).padding(-2))
+                            .offset(x: 3, y: -2)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help(area.title)
-        .accessibilityLabel(area.title)
+        .accessibilityLabel(badge > 0 ? "\(area.title), \(badge) need you" : area.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

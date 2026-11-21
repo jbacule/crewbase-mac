@@ -78,7 +78,12 @@ final class AppModel {
     // Client spaces (PRD 7.13)
     var spaces: [Space] = []
     var spaceFilter: SpaceFilter = SpaceFilter.restore() {
-        didSet { spaceFilter.persist() }
+        didSet {
+            spaceFilter.persist()
+            // Tasks and Schedule follow the agents list's choice until picked there.
+            tasksSpaceOverride = nil
+            scheduleSpaceOverride = nil
+        }
     }
     var collapsedSections: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "collapsedSpaceSections") ?? []) {
         didSet { UserDefaults.standard.set(Array(collapsedSections), forKey: "collapsedSpaceSections") }
@@ -128,6 +133,24 @@ final class AppModel {
     /// Opens (or brings back) the main window; set by the first scene that appears.
     @ObservationIgnored var openMainWindowAction: (() -> Void)?
     @ObservationIgnored var taskByThread: [String: String] = [:]
+
+    // Tasks and Schedule (Phase 5)
+    var routines: [RoutineInfo] = []
+    /// The routine that runs next, for the menu bar.
+    var upcomingRoutine: UpcomingRoutine?
+    /// Routines with a run in progress.
+    var runningRoutineIds: Set<String> = []
+    var tasksSpaceOverride: SpaceFilter?
+    var scheduleSpaceOverride: SpaceFilter?
+    /// Schedule shows only this agent's routines (from the agent inspector's Routines row).
+    var scheduleAgentId: String?
+    /// Any day in the month the Schedule calendar shows.
+    var scheduleMonth = Date()
+    var hotKeyState = HotKeyState()
+    @ObservationIgnored var notifier: Notifier?
+    @ObservationIgnored var schedulerTask: Task<Void, Never>?
+    /// Routine run threads: their replies show as notes, not as unseen replies.
+    @ObservationIgnored var routineThreads: Set<String> = []
 
     private var searchTask: Task<Void, Never>?
     private var started = false
@@ -236,7 +259,8 @@ final class AppModel {
             live[messageId, default: LiveReply()].steps.append(step)
         case let .finished(threadId, agentId, messageId, status, error):
             busyThreads[threadId] = nil
-            if status == .done, taskByThread[threadId] == nil, !isShowing(threadId: threadId, agentId: agentId) {
+            if status == .done, taskByThread[threadId] == nil, !routineThreads.contains(threadId),
+               !isShowing(threadId: threadId, agentId: agentId) {
                 unseenReplies[agentId] = nowMillis()
             }
             let deltas = deltaCounts.removeValue(forKey: messageId) ?? 0
@@ -263,6 +287,10 @@ final class AppModel {
 
     func openThread(_ threadId: String?, agentId: String) {
         markSeen(agentId)
+        // Opening a finished task's chat marks it done (PRD 7.5).
+        if let threadId, let task = tasks.first(where: { $0.threadId == threadId }), task.status.opened != task.status {
+            try? database?.markTaskOpened(id: task.id)
+        }
         area = .agents
         selectedAgentId = agentId
         selectedThreadByAgent[agentId] = threadId
@@ -378,6 +406,7 @@ final class AppModel {
                 }
                 try? db.updateTask(id: task.id, status: status, summary: summary)
                 self?.taskByThread[threadId] = nil
+                self?.taskEnded(task, status: status, summary: summary)
                 log.info("Task \(task.id, privacy: .public) ended status=\(status.rawValue, privacy: .public)")
             }
             return task
