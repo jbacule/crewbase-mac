@@ -19,6 +19,7 @@ The mark is two rounded tiles: a teal front tile with two ink eyes, and a deeper
 | [`brand/logo-horizontal.svg`](brand/logo-horizontal.svg) | Mark + "Crewbase" wordmark in light text (`#E8EAED`), for dark backgrounds: the app, the About window in dark mode. The wordmark is live text in SF Pro / Inter 700 at −0.03em tracking; outline it before using it outside the Mac. |
 | [`brand/logo-horizontal-dark-text.svg`](brand/logo-horizontal-dark-text.svg) | Same lockup with dark text (`#1F2328`), for light backgrounds: README, website, documents, light-mode About window. |
 | [`brand/app-icon-1024.svg`](brand/app-icon-1024.svg) | macOS app icon source on the 1024 grid (824 body, 100 margin). Phase 9 renders it into the `AppIcon` asset set (16–1024 at 1x and 2x). |
+| [`brand/app-icon-fullbleed-1024.svg`](brand/app-icon-fullbleed-1024.svg) | The same icon as full-bleed square art (tile color to the edges, no corners or margin) for the Icon Composer icon `App/Resources/AppIcon.icon`, which macOS 26 and later mask and render with the glass edge. |
 | [`brand/menubar-template.svg`](brand/menubar-template.svg) | One-color template image for the `MenuBarExtra` (18 pt; macOS tints it). Phase 4 may use it before Phase 9. |
 
 Wordmark: "Crewbase", weight 700, tracking −0.03em, Text color on dark (`#E8EAED`), `#1F2328` on light.

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Crewbase app icon, full bleed">
+  <!-- Full-bleed square artwork for App/Resources/AppIcon.icon (macOS 26 and later mask it to the
+       icon shape and add the glass edge). Same tile color and mark placement as app-icon-1024.svg,
+       scaled from the 824 body to the full 1024 grid. app-icon-1024.svg stays the source for the
+       AppIcon asset set. -->
+  <defs>
+    <mask id="back">
+      <rect width="64" height="64" fill="#fff"/>
+      <rect x="3" y="17" width="46" height="44" rx="15" fill="#000"/>
+    </mask>
+  </defs>
+  <rect width="1024" height="1024" fill="#14171A"/>
+  <g transform="translate(164 164) scale(10.874)">
+    <g mask="url(#back)">
+      <rect x="24" y="6" width="34" height="34" rx="11" fill="#14B8A6"/>
+      <circle cx="42" cy="13" r="2.4" fill="#052E2A"/>
+      <circle cx="50" cy="13" r="2.4" fill="#052E2A"/>
+    </g>
+    <rect x="6" y="20" width="40" height="38" rx="12" fill="#2DD4BF"/>
+    <ellipse cx="20" cy="39" rx="3.2" ry="4.2" fill="#052E2A"/>
+    <ellipse cx="32" cy="39" rx="3.2" ry="4.2" fill="#052E2A"/>
+  </g>
+</svg>
