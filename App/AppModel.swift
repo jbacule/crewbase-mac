@@ -50,8 +50,26 @@ let log = Logger(subsystem: "app.crewbase.mac", category: "app")
 final class AppModel {
     private(set) var database: AppDatabase?
     private(set) var queue: RunQueue?
-    let detector = ProviderDetector()
+    let detector: ProviderDetector
+    let secrets: any SecretStore
+    let signInChecker: SignInChecker
     var launchError: String?
+
+    // Providers and accounts (Settings › Providers, usage rings)
+    var accounts: [Account] = []
+    var signIn: [String: SignInStatus] = [:] // accountId -> status
+    var checkingSignIn = false
+    var providerSettings = ProviderSettings()
+    var apiKeySaved: [ProviderID: Bool] = [:]
+    var testResults: [ProviderID: ConnectionTestState] = [:]
+    var settingsSection: SettingsSection = .providers
+    var settingsProvider: ProviderID = .claude
+    var settingsOpenToken = 0
+    /// Usage area filter set by clicking a usage ring.
+    var usageAccountId: String?
+    #if DEBUG
+    var debugPopoverAccountId: String?
+    #endif
 
     var area: Area = .agents
     var agents: [AgentSummary] = []
@@ -74,6 +92,13 @@ final class AppModel {
 
     private var searchTask: Task<Void, Never>?
     private var started = false
+
+    init() {
+        let detector = ProviderDetector()
+        self.detector = detector
+        self.secrets = KeychainStore()
+        self.signInChecker = SignInChecker(detector: detector)
+    }
 
     var selectedAgent: Agent? {
         agents.first { $0.id == selectedAgentId }?.agent
@@ -101,12 +126,17 @@ final class AppModel {
         do {
             let db = try AppDatabase.openStandard()
             database = db
-            let queue = RunQueue(database: db, detector: detector)
+            let queue = RunQueue(database: db, detector: detector, secrets: secrets)
             self.queue = queue
             log.info("Database open at \(db.paths.databaseURL.path, privacy: .public)")
             observeAgents(db)
+            observeAccounts(db)
             listen(queue)
-            Task { await refreshProviders() }
+            loadAPIKeyState()
+            Task {
+                await refreshProviders()
+                await refreshSignIns()
+            }
             #if DEBUG
             DebugAutomation.run(self)
             #endif
@@ -201,7 +231,9 @@ final class AppModel {
     func createAgent() {
         guard let db = database else { return }
         do {
-            let agent = try db.createAgent(name: String(localized: "New Agent"))
+            let provider = providerSettings.defaultProvider
+            let agent = try db.createAgent(name: String(localized: "New Agent"), provider: provider,
+                                           model: providerSettings.defaultModel(provider))
             selectedAgentId = agent.id
             selectedThreadByAgent[agent.id] = nil
             area = .agents

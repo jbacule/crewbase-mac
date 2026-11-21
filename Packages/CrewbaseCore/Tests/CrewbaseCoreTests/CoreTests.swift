@@ -46,6 +46,7 @@ final class CommandBuilderTests: XCTestCase {
             agent: a, prompt: "next", systemPrompt: "SYS", resumeId: nil, workspace: "/tmp/ws",
             history: [(.user, "hello"), (.assistant, "hi")]))
         XCTAssertEqual(args.first, "-p")
+        XCTAssertTrue(args.contains("--skip-trust"))
         XCTAssertTrue(args[1].contains("User: hello\n\nYou: hi"))
         XCTAssertTrue(args[1].hasSuffix("## New message\nnext"))
     }

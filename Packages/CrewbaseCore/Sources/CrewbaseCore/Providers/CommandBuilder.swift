@@ -70,7 +70,8 @@ public enum CommandBuilder {
                 + (history.isEmpty ? "" : "## Conversation so far\n\(history)\n\n")
                 + "## New message\n\(input.prompt)"
             if agent.provider == .gemini {
-                var args = ["-p", text]
+                // The workspace is Crewbase's own agent folder; headless runs fail in untrusted folders.
+                var args = ["-p", text, "--skip-trust"]
                 if agent.model != "default" { args += ["-m", agent.model] }
                 if agent.permission == .full { args.append("--yolo") }
                 return args

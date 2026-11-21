@@ -140,7 +140,8 @@ struct ModelChip: View {
                 ForEach(ProviderID.allCases) { id in
                     let installed = providers[id]?.installed ?? false
                     Button {
-                        model.setModel(agentId: agent.id, provider: id, model: id.info.defaultModel, effort: agent.effort)
+                        model.setModel(agentId: agent.id, provider: id, model: model.providerSettings.defaultModel(id),
+                                       effort: agent.effort)
                     } label: {
                         if id == agent.provider {
                             Label(id.info.name, systemImage: "checkmark")
@@ -152,7 +153,7 @@ struct ModelChip: View {
                 }
             }
             Section("Model") {
-                ForEach(info.models) { option in
+                ForEach(model.providerSettings.visibleModels(agent.provider, keeping: agent.model)) { option in
                     Button {
                         model.setModel(agentId: agent.id, provider: agent.provider, model: option.id, effort: agent.effort)
                     } label: {
@@ -179,12 +180,40 @@ struct ModelChip: View {
                     }
                 }
             }
+            if agent.provider.supportsAccounts {
+                Section("Account") {
+                    let fallback = model.defaultAccount(for: agent.provider)
+                    Button {
+                        model.setAgentAccount(agentId: agent.id, accountId: nil)
+                    } label: {
+                        let title = String(localized: "Default (\(fallback?.displayName ?? Account.systemLabel))")
+                        if agent.accountId == nil { Label(title, systemImage: "checkmark") } else { Text(title) }
+                    }
+                    ForEach(model.accounts(for: agent.provider)) { account in
+                        Button {
+                            model.setAgentAccount(agentId: agent.id, accountId: account.id)
+                        } label: {
+                            if agent.accountId == account.id {
+                                Label(account.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(account.displayName)
+                            }
+                        }
+                    }
+                    Button("Manage Accounts…") { model.openSettings(.providers, provider: agent.provider) }
+                }
+            }
         } label: {
             HStack(spacing: 6) {
                 Circle().fill(Theme.accent).frame(width: 6, height: 6)
                 Text(info.modelName(agent.model))
                 if let effort = agent.effort {
                     Text(effort.capitalized).foregroundStyle(Theme.faint)
+                }
+                if agent.accountId != nil, let account = model.account(for: agent) {
+                    Text("·").foregroundStyle(Theme.faint)
+                    Text(account.displayName).foregroundStyle(Theme.muted).lineLimit(1)
+                        .frame(maxWidth: 140)
                 }
             }
             .font(.system(size: 12, weight: .medium))
@@ -193,8 +222,8 @@ struct ModelChip: View {
             .background(RoundedRectangle(cornerRadius: Theme.buttonRadius).fill(Theme.card))
             .overlay(RoundedRectangle(cornerRadius: Theme.buttonRadius).strokeBorder(Theme.line))
         }
-        .help("\(info.name) · \(info.modelName(agent.model))")
-        .accessibilityLabel("Model: \(info.name), \(info.modelName(agent.model))")
+        .help("\(info.name) · \(info.modelName(agent.model)) · \(model.account(for: agent)?.displayName ?? "")")
+        .accessibilityLabel("Model: \(info.name), \(info.modelName(agent.model)), account \(model.account(for: agent)?.displayName ?? "")")
     }
 }
 

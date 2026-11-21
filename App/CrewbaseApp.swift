@@ -32,17 +32,25 @@ struct CrewbaseApp: App {
                 .keyboardShortcut("f")
             }
             CommandGroup(after: .sidebar) {
-                ForEach(Array(Area.allCases.enumerated()), id: \.element) { index, area in
+                // Settings has its own window and ⌘, shortcut.
+                ForEach(Array(Area.allCases.filter { $0 != .settings }.enumerated()), id: \.element) { index, area in
                     Button(area.title) { model.area = area }
                         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
                 }
             }
+        }
+
+        Settings {
+            SettingsView()
+                .environment(model)
+                .onAppear { model.start() }
         }
     }
 }
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         HStack(spacing: 0) {
@@ -56,6 +64,7 @@ struct RootView: View {
                 } else {
                     switch model.area {
                     case .agents: AgentsView()
+                    case .usage: UsagePlaceholderView()
                     default: ComingSoonView(area: model.area)
                     }
                 }
@@ -66,6 +75,31 @@ struct RootView: View {
         .background(Theme.ground)
         .ignoresSafeArea()
         .foregroundStyle(Theme.text)
+        .onChange(of: model.settingsOpenToken) { openSettings() }
+    }
+}
+
+/// The Usage area arrives in Phase 6; a ring click lands here filtered to its account.
+struct UsagePlaceholderView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let account = model.accounts.first { $0.id == model.usageAccountId }
+        VStack(spacing: 10) {
+            Image(systemName: Area.usage.symbol)
+                .font(.system(size: 34, weight: .light))
+                .foregroundStyle(Theme.faint)
+            Text(Area.usage.title).font(.title2.weight(.semibold))
+            if let account {
+                Text("Filtered to \(account.provider.info.name) · \(account.displayName)")
+                    .foregroundStyle(Theme.muted)
+                Button("Show All Accounts") { model.usageAccountId = nil }
+                    .buttonStyle(.link)
+            }
+            Text("Usage charts and breakdowns arrive in a later phase.")
+                .foregroundStyle(Theme.faint)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

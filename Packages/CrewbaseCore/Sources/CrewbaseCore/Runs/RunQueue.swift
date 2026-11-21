@@ -269,7 +269,7 @@ public actor RunQueue {
             finalStatus = .stopped
         } else {
             if exitCode != 0, state.error == nil {
-                let lines = stderrTail.trimmingCharacters(in: .whitespacesAndNewlines)
+                let lines = PlainTextParser.stripANSI(stderrTail).trimmingCharacters(in: .whitespacesAndNewlines)
                     .split(separator: "\n").suffix(4).joined(separator: "\n")
                 state.error = lines.isEmpty ? "Exited with code \(exitCode)" : lines
             }

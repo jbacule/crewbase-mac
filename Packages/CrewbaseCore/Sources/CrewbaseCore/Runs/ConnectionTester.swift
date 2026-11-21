@@ -94,7 +94,7 @@ public struct ConnectionTester: Sendable {
         let reply = state.text.trimmingCharacters(in: .whitespacesAndNewlines)
         var error = state.error
         if error == nil, exitCode != 0 {
-            let lines = stderrTail.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lines = PlainTextParser.stripANSI(stderrTail).trimmingCharacters(in: .whitespacesAndNewlines)
                 .split(separator: "\n").suffix(4).joined(separator: "\n")
             error = lines.isEmpty ? "Exited with code \(exitCode)" : lines
         }
