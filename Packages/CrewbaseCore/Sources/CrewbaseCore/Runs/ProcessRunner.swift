@@ -53,6 +53,14 @@ public enum ProcessRunner {
     /// Launches a process with stdin closed and stdout/stderr piped.
     static func launch(_ executable: String, _ arguments: [String], env: [String: String]?,
                        cwd: URL?) throws -> (RunningProcess, FileHandle, FileHandle) {
+        let (process, out, err, _) = try launch(executable, arguments, env: env, cwd: cwd, openStdin: false)
+        return (process, out, err)
+    }
+
+    /// Launches a process with stdout/stderr piped. With `openStdin`, the returned handle writes to the
+    /// process's stdin (used to paste sign-in codes); otherwise stdin is /dev/null, which Codex needs.
+    static func launch(_ executable: String, _ arguments: [String], env: [String: String]?, cwd: URL?,
+                       openStdin: Bool) throws -> (RunningProcess, FileHandle, FileHandle, FileHandle?) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -62,11 +70,18 @@ public enum ProcessRunner {
         let err = Pipe()
         process.standardOutput = out
         process.standardError = err
-        process.standardInput = FileHandle.nullDevice
+        var input: Pipe?
+        if openStdin {
+            let pipe = Pipe()
+            process.standardInput = pipe
+            input = pipe
+        } else {
+            process.standardInput = FileHandle.nullDevice
+        }
         let handle = RunningProcess(process: process)
         process.terminationHandler = { [handle] p in handle.didExit(p.terminationStatus) }
         try process.run()
-        return (handle, out.fileHandleForReading, err.fileHandleForReading)
+        return (handle, out.fileHandleForReading, err.fileHandleForReading, input?.fileHandleForWriting)
     }
 
     /// Runs a short command and collects its output. The process is terminated after `timeout` seconds.
@@ -132,6 +147,13 @@ final class LineBuffer: @unchecked Sendable {
             data.removeSubrange(data.startIndex...index)
         }
         return lines
+    }
+
+    /// The unfinished line, left in the buffer.
+    func pending() -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return data.isEmpty ? nil : String(decoding: data, as: UTF8.self)
     }
 
     func finish() -> String? {

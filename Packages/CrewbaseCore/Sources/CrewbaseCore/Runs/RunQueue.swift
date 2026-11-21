@@ -59,15 +59,18 @@ public actor RunQueue {
 
     private let database: AppDatabase
     private let detector: ProviderDetector
+    private let secrets: any SecretStore
     private var queue: [Job] = []
     private var active: [String: Active] = [:]
     private var subscribers: [UUID: AsyncStream<RunEvent>.Continuation] = [:]
     /// 0 means no limit.
     private var maxConcurrent: Int
 
-    public init(database: AppDatabase, detector: ProviderDetector, maxConcurrent: Int = 0) {
+    public init(database: AppDatabase, detector: ProviderDetector, secrets: any SecretStore = KeychainStore(),
+                maxConcurrent: Int = 0) {
         self.database = database
         self.detector = detector
+        self.secrets = secrets
         self.maxConcurrent = maxConcurrent
     }
 
@@ -175,7 +178,10 @@ public actor RunQueue {
         guard let thread = try database.thread(id: job.threadId) else { throw RunQueueError.threadNotFound }
         let provider = agent.provider
         let status = await detector.status(provider)
-        let env = await detector.runEnvironment()
+        let account = try database.resolveAccount(for: agent)
+        let env = RunEnvironment.assemble(base: await detector.runEnvironment(), provider: provider,
+                                          account: account, apiKey: secrets.apiKey(for: provider),
+                                          agentId: agent.id)
         let workspace = agent.workspaceDir
         try? FileManager.default.createDirectory(atPath: workspace, withIntermediateDirectories: true)
 
@@ -191,7 +197,7 @@ public actor RunQueue {
         let memories = (try? database.memories(agentId: agent.id).map(\.text)) ?? []
         let timeZone = (try? database.setting("timezone", as: String.self)).flatMap(TimeZone.init(identifier:)) ?? .current
         let system = SystemPromptBuilder.build(agent: agent, workspace: workspace, memories: memories, timeZone: timeZone)
-        let useMySetup = try? database.setting("useMyClaudeSetup", as: Bool.self)
+        let settings = (try? database.providerSettings()) ?? ProviderSettings()
 
         var history: [(role: MessageRole, content: String)] = []
         if provider.info.mode == .plainText {
@@ -201,9 +207,9 @@ public actor RunQueue {
 
         let args = CommandBuilder.arguments(for: RunCommandInput(
             agent: agent, prompt: job.prompt, systemPrompt: system, resumeId: resumeId, workspace: workspace,
-            history: history, useMyClaudeSetup: useMySetup ?? false))
+            history: history, useMyClaudeSetup: settings.useMyClaudeSetup))
 
-        let run = RunRecord(agentId: agent.id, threadId: thread.id, accountId: agent.accountId, source: job.source,
+        let run = RunRecord(agentId: agent.id, threadId: thread.id, accountId: account?.id, source: job.source,
                             provider: provider, model: agent.model)
         let messageId = newID()
         let streamingMeta = MessageMeta(streaming: true, steps: [], runId: run.id, model: agent.model, provider: provider)
@@ -296,13 +302,8 @@ public actor RunQueue {
             record.cacheWrite = finalState.usage.cacheWrite
             try record.update(db)
             try db.execute(sql: "UPDATE thread SET updatedAt = ? WHERE id = ?", arguments: [finished, thread.id])
-            if let rate = finalState.rateLimit {
-                let key = "rateLimit.\(provider.rawValue).\(agent.accountId ?? "default")"
-                let data = try JSONEncoder().encode(rate)
-                try db.execute(sql: """
-                    INSERT INTO setting (key, value) VALUES (?, ?)
-                    ON CONFLICT(key) DO UPDATE SET value = excluded.value
-                    """, arguments: [key, String(decoding: data, as: UTF8.self)])
+            if let rate = finalState.rateLimit, let accountId = account?.id {
+                try AppDatabase.recordRateLimit(db, accountId: accountId, snapshot: rate)
             }
         }
         emit(.finished(threadId: thread.id, agentId: agent.id, messageId: messageId, status: finalStatus,

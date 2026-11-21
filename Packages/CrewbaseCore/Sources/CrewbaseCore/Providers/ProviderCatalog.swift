@@ -25,9 +25,26 @@ public struct ProviderInfo: Sendable, Hashable {
     public var resumable: Bool
     public var nativeSkills: Bool
     public var apiKeyEnv: String?
+    /// Environment variable that points the CLI at an account's config folder; nil when the provider
+    /// has no multi-account support in Crewbase.
+    public var accountEnv: String?
+    /// Shown when the CLI is missing.
+    public var installHint: String
     public var models: [ModelOption]
     public var defaultModel: String
     public var efforts: [String]
+
+    /// The cheap model used by Test Connection.
+    public var testModel: String {
+        switch id {
+        case .claude: "claude-haiku-5-5"
+        case .codex: "gpt-6-luna"
+        default: defaultModel
+        }
+    }
+
+    /// Codex does not report rate-limit usage in `exec --json` or `login status` (checked on 0.167.0).
+    public var reportsRateLimits: Bool { id == .claude }
 
     public func modelName(_ id: String) -> String {
         models.first { $0.id == id }?.name ?? id
@@ -43,6 +60,7 @@ public struct ProviderInfo: Sendable, Hashable {
     static let claude = ProviderInfo(
         id: .claude, name: "Claude", binary: "claude", runtime: "Claude Code CLI",
         mode: .streamJSON, resumable: true, nativeSkills: true, apiKeyEnv: "ANTHROPIC_API_KEY",
+        accountEnv: "CLAUDE_CONFIG_DIR", installHint: "curl -fsSL https://claude.ai/install.sh | bash",
         models: [
             ModelOption(id: "claude-opus-5-5", name: "Claude Opus 5.5"),
             ModelOption(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5"),
@@ -58,6 +76,7 @@ public struct ProviderInfo: Sendable, Hashable {
         .codex: ProviderInfo(
             id: .codex, name: "ChatGPT", binary: "codex", runtime: "Codex CLI",
             mode: .jsonEvents, resumable: true, nativeSkills: false, apiKeyEnv: "OPENAI_API_KEY",
+            accountEnv: "CODEX_HOME", installHint: "npm install -g @openai/codex",
             models: [
                 ModelOption(id: "gpt-6.2-sol", name: "GPT-6.2-Sol"),
                 ModelOption(id: "gpt-6.2-astra", name: "GPT-6.2-Astra"),
@@ -70,12 +89,14 @@ public struct ProviderInfo: Sendable, Hashable {
         .gemini: ProviderInfo(
             id: .gemini, name: "Gemini", binary: "gemini", runtime: "Gemini CLI",
             mode: .plainText, resumable: false, nativeSkills: false, apiKeyEnv: "GEMINI_API_KEY",
+            accountEnv: nil, installHint: "npm install -g @google/gemini-cli",
             models: [ModelOption(id: "default", name: "CLI Default")],
             defaultModel: "default", efforts: []
         ),
         .opencode: ProviderInfo(
             id: .opencode, name: "OpenCode", binary: "opencode", runtime: "OpenCode CLI",
             mode: .plainText, resumable: false, nativeSkills: false, apiKeyEnv: nil,
+            accountEnv: nil, installHint: "npm install -g opencode-ai",
             models: [ModelOption(id: "default", name: "CLI Default")],
             defaultModel: "default", efforts: []
         ),

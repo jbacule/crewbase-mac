@@ -175,7 +175,7 @@ final class RunQueueTests: XCTestCase {
         let db = try makeDatabase()
         let agent = try db.createAgent(name: "Assistant")
         let thread = try db.createThread(agentId: agent.id)
-        let queue = RunQueue(database: db, detector: ProviderDetector(overrides: [.claude: cli]))
+        let queue = RunQueue(database: db, detector: ProviderDetector(overrides: [.claude: cli]), secrets: MemorySecretStore())
         let events = await queue.events()
         let collector = Task { () -> [RunEvent] in
             var all: [RunEvent] = []
@@ -207,7 +207,9 @@ final class RunQueueTests: XCTestCase {
         XCTAssertNotNil(run.finishedAt)
 
         XCTAssertEqual(try db.thread(id: thread.id)?.sessionId, "cac70b6f-6796-4f26-8503-d438f1ab14d8")
-        XCTAssertNotNil(try db.setting("rateLimit.claude.default", as: RateLimitSnapshot.self))
+        let system = try XCTUnwrap(db.accounts(provider: .claude).first)
+        XCTAssertEqual(run.accountId, system.id)
+        XCTAssertEqual(system.rateLimit?.fiveHourWindow?.resetsAt, 1_795_285_200)
 
         let seen = await collector.value
         XCTAssertTrue(seen.contains { if case .started = $0 { true } else { false } })
@@ -219,6 +221,34 @@ final class RunQueueTests: XCTestCase {
         XCTAssertEqual(streamed, "hello")
     }
 
+    func testRunUsesAgentAccountFolderAndAPIKey() async throws {
+        // The fake CLI replies with the environment it was given.
+        let cli = try fakeCLI("claude", body: #"""
+            printf '{"type":"result","result":"dir=%s key=%s agent=%s","usage":{}}\n' "$CLAUDE_CONFIG_DIR" "$ANTHROPIC_API_KEY" "$CREWBASE_AGENT_ID"
+            """#)
+        let db = try makeDatabase()
+        let agent = try db.createAgent(name: "Second")
+        let accountId = newID()
+        let dir = try db.makeAccountFolder(id: accountId)
+        _ = try db.insertAccount(id: accountId, provider: .claude, configDir: dir.path, email: nil)
+        try db.setAgentAccount(agentId: agent.id, accountId: accountId)
+        let thread = try db.createThread(agentId: agent.id)
+        let secrets = MemorySecretStore()
+        try secrets.setAPIKey("sk-test", for: .claude)
+        let queue = RunQueue(database: db, detector: ProviderDetector(overrides: [.claude: cli]), secrets: secrets)
+        let result = try await queue.send(agentId: agent.id, threadId: thread.id, text: "env?")
+        XCTAssertEqual(result.text, "dir=\(dir.path) key=sk-test agent=\(agent.id)")
+        let run = try await db.writer.read { try RunRecord.fetchOne($0) }
+        XCTAssertEqual(run?.accountId, accountId)
+
+        // Back on the default account: no folder override.
+        try db.setAgentAccount(agentId: agent.id, accountId: nil)
+        try secrets.setAPIKey(nil, for: .claude)
+        let second = try await queue.send(agentId: agent.id, threadId: thread.id, text: "again")
+        XCTAssertFalse(second.text.contains(dir.path))
+        XCTAssertTrue(second.text.contains("key= "))
+    }
+
     func testStopTerminatesProcess() async throws {
         let cli = try fakeCLI("claude", body: """
             echo '{"type":"system","subtype":"init","session_id":"s1"}'
@@ -228,7 +258,7 @@ final class RunQueueTests: XCTestCase {
         let db = try makeDatabase()
         let agent = try db.createAgent(name: "Assistant")
         let thread = try db.createThread(agentId: agent.id)
-        let queue = RunQueue(database: db, detector: ProviderDetector(overrides: [.claude: cli]))
+        let queue = RunQueue(database: db, detector: ProviderDetector(overrides: [.claude: cli]), secrets: MemorySecretStore())
         let events = await queue.events()
 
         let run = Task { try await queue.send(agentId: agent.id, threadId: thread.id, text: "go") }
@@ -254,7 +284,7 @@ final class RunQueueTests: XCTestCase {
         let db = try makeDatabase()
         let agent = try db.createAgent(name: "Coder", provider: .codex, model: "gpt-6-luna")
         let thread = try db.createThread(agentId: agent.id)
-        let queue = RunQueue(database: db, detector: ProviderDetector(overrides: [.codex: cli]))
+        let queue = RunQueue(database: db, detector: ProviderDetector(overrides: [.codex: cli]), secrets: MemorySecretStore())
         let result = try await queue.send(agentId: agent.id, threadId: thread.id, text: "hi")
         XCTAssertEqual(result.status, .error)
         XCTAssertEqual(result.error, "line one\nfatal: broken")
@@ -272,7 +302,7 @@ final class RunQueueTests: XCTestCase {
         try await db.writer.write { db in
             try db.execute(sql: "UPDATE agent SET provider = 'codex', model = 'gpt-6-luna' WHERE id = ?", arguments: [agent.id])
         }
-        let queue = RunQueue(database: db, detector: ProviderDetector(overrides: [.codex: cli]))
+        let queue = RunQueue(database: db, detector: ProviderDetector(overrides: [.codex: cli]), secrets: MemorySecretStore())
         let first = try await queue.send(agentId: agent.id, threadId: thread.id, text: "hi")
         XCTAssertEqual(first.text, "--json", "a new codex session, not `exec resume`")
         XCTAssertEqual(try db.thread(id: thread.id)?.sessionId, "codex-thread")
