@@ -97,6 +97,7 @@ extension AppModel {
     private func save(_ app: AppID, credentials: AppCredentials, account: String?, spaceId: String?,
                       db: AppDatabase) throws -> AppConnection {
         try credentials.save(secrets, app: app, spaceId: spaceId)
+        if app == .gmail { KeychainGmailTokenCache().clear(GmailTokenScope.key(spaceId: spaceId)) }
         let connection = try db.saveAppConnection(app: app, spaceId: spaceId, account: account)
         log.info("App connected app=\(app.rawValue, privacy: .public) scope=\(spaceId ?? "global", privacy: .public)")
         return connection
@@ -105,6 +106,7 @@ extension AppModel {
     func disconnectApp(_ connection: AppConnection) {
         do {
             try AppCredentials.remove(secrets, app: connection.app, spaceId: connection.spaceId)
+            if connection.app == .gmail { KeychainGmailTokenCache().clear(GmailTokenScope.key(spaceId: connection.spaceId)) }
             try database?.deleteAppConnection(app: connection.app, spaceId: connection.spaceId)
             log.info("App disconnected app=\(connection.app.rawValue, privacy: .public) scope=\(connection.spaceId ?? "global", privacy: .public)")
         } catch {
@@ -116,6 +118,7 @@ extension AppModel {
     func removeAppSecrets(_ connections: [AppConnection]) {
         for connection in connections {
             try? AppCredentials.remove(secrets, app: connection.app, spaceId: connection.spaceId)
+            if connection.app == .gmail { KeychainGmailTokenCache().clear(GmailTokenScope.key(spaceId: connection.spaceId)) }
         }
     }
 

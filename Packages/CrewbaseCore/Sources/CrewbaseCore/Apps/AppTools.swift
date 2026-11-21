@@ -8,13 +8,16 @@ public struct AppTools: Sendable {
     public let secrets: any SecretStore
     public let agentId: String
     public let transport: any HTTPTransport
+    /// Where refreshed Gmail access tokens go (the only thing the tool server writes to the Keychain).
+    public let gmailTokens: (any GmailTokenCache)?
 
     public init(database: AppDatabase, secrets: any SecretStore, agentId: String,
-                transport: any HTTPTransport = URLSessionTransport()) {
+                transport: any HTTPTransport = URLSessionTransport(), gmailTokens: (any GmailTokenCache)? = nil) {
         self.database = database
         self.secrets = secrets
         self.agentId = agentId
         self.transport = transport
+        self.gmailTokens = gmailTokens
     }
 
     public static func handles(_ name: String) -> Bool { AppCatalog.app(forTool: name) != nil }
@@ -90,15 +93,18 @@ public struct AppTools: Sendable {
                   let credentials = AppCredentials.load(secrets, app: app, spaceId: connection.spaceId) else {
                 return ToolReply("\(app.info.name) is not connected for you. Ask the user to connect it in Marketplace › Apps.", isError: true)
             }
-            let text = try await Self.run(name, ToolArguments(raw), credentials: credentials, transport: transport)
+            let text = try await Self.run(name, ToolArguments(raw), credentials: credentials, transport: transport,
+                                          gmail: (gmailTokens, GmailTokenScope.key(spaceId: connection.spaceId)))
             return ToolReply(text.clipped())
         } catch {
             return ToolReply("Error: \(error.localizedDescription)", isError: true)
         }
     }
 
-    static func run(_ name: String, _ a: ToolArguments, credentials: AppCredentials,
-                    transport: any HTTPTransport) async throws -> String {
+    static func run(_ name: String, _ a: ToolArguments, credentials: AppCredentials, transport: any HTTPTransport,
+                    gmail: (cache: (any GmailTokenCache)?, scope: String) = (nil, GmailTokenScope.key(spaceId: nil)))
+        async throws -> String {
+        let gmailClient = { GmailClient(credentials: credentials, transport: transport, tokenCache: gmail.cache, cacheScope: gmail.scope) }
         switch name {
         case "github_list_repos":
             return try await GitHubClient(credentials: credentials, transport: transport).listRepos(limit: a.int("limit", default: 30, range: 1...100))
@@ -141,12 +147,12 @@ public struct AppTools: Sendable {
             return try await JiraClient(credentials: credentials, transport: transport)
                 .transition(key: a.required("key"), status: a.required("status"))
         case "gmail_search":
-            return try await GmailClient(credentials: credentials, transport: transport)
+            return try await gmailClient()
                 .search(query: a.text("query"), limit: a.int("limit", default: 10, range: 1...25))
         case "gmail_read":
-            return try await GmailClient(credentials: credentials, transport: transport).read(id: a.required("id"))
+            return try await gmailClient().read(id: a.required("id"))
         case "gmail_create_draft":
-            return try await GmailClient(credentials: credentials, transport: transport)
+            return try await gmailClient()
                 .createDraft(to: a.required("to"), subject: a.text("subject"), body: a.text("body"))
         default:
             throw AppError.message("Unknown tool: \(name)")

@@ -50,7 +50,8 @@ public enum ToolServer {
         }
         let database = try AppDatabase.openShared(paths: paths)
         let tools = MemoryTools(database: database, agentId: agentId)
-        let apps = AppTools(database: database, secrets: KeychainStore(), agentId: agentId)
+        let apps = AppTools(database: database, secrets: KeychainStore(), agentId: agentId,
+                            gmailTokens: KeychainGmailTokenCache())
         let server = Server(name: ToolServerLaunch.serverName, version: "0.1.0",
                             capabilities: .init(tools: .init(listChanged: false)))
         await server.withMethodHandler(ListTools.self) { _ in
