@@ -1,0 +1,319 @@
+# Crewbase for Mac: Product Requirements
+
+| | |
+|---|---|
+| Status | Approved for build |
+| Date | 2026-11-21 |
+| Platform | macOS 14 Sonoma and later, Apple silicon and Intel |
+| Language | Swift 6, SwiftUI |
+| Distribution | Developer ID signed and notarized DMG (not sandboxed, not Mac App Store) |
+| Reference | `reference/web/` holds a working Node/React prototype of the same product. Its server code is the source of truth for CLI flags and output parsing. |
+
+## 1. Summary
+
+Crewbase is a native Mac app for running a small crew of AI agents. It does not call model APIs itself. It drives the agent CLIs already installed on the Mac (Claude Code, Codex, Gemini CLI, OpenCode), so people reuse their existing subscriptions and sign-ins. On top of plain chat it adds background tasks, scheduled routines, a workflow canvas, usage tracking, a file library, app connections (Gmail, Slack, Notion, GitHub), skills and a screen-edge dock for quick access.
+
+The feature set is modeled on an existing commercial app the user likes. Crewbase must have its own name, icon, colors and copy. Do not copy that app's name, branding, artwork or text.
+
+## 2. Goals and Non-Goals
+
+**Goals**
+- Chat with several agents, each with its own provider, model, account, instructions, memories and skills.
+- Reuse CLI sign-ins, including several accounts per provider, added through the browser.
+- Let agents work in the background (tasks, routines, workflows) and notify the user when something needs them.
+- Feel like a Mac app: fast, keyboard-friendly, native controls, menu bar presence, Keychain for secrets.
+- Keep every byte of user data on the Mac.
+
+**Non-goals for v1**
+- Multi-user features (members, permissions, audit log), remote desktop, team sync.
+- Image and video generation steps in workflows.
+- Windows or Linux.
+- Mac App Store distribution.
+- Downloading or bundling CLIs (planned for later; v1 uses what is installed).
+
+## 3. Users
+
+One technical person on their own Mac who already uses Claude Code and/or Codex, wants several specialized agents, and wants routine work done on a schedule without keeping a terminal open.
+
+## 4. Design Principles
+
+1. **Native first.** SwiftUI controls, system fonts, SF Symbols, standard shortcuts, light and dark mode.
+2. **Calm by default.** Dark-leaning neutral surfaces, one accent color (teal `#2DD4BF`), no decoration that does not carry meaning.
+3. **Show work, hide noise.** Replies stream live; tool steps collapse under a "N steps" disclosure.
+4. **Never surprise.** Destructive actions confirm. Agents never send email; they save drafts.
+5. **Title Case** for titles, headings and UI labels; sentence case for body text, helper text and errors.
+
+The design artifact (see section 13) is the visual reference for every screen.
+
+## 5. Architecture
+
+```
+crewbase-mac/
+  project.yml                  XcodeGen spec (app target + test target)
+  App/                         SwiftUI app target "Crewbase"
+    CrewbaseApp.swift          @main, scenes: main window, MenuBarExtra, Settings
+    Views/                     One folder per area (Agents, Tasks, Schedule, Workflows, Usage, Library, Marketplace, Settings, Dock)
+    Resources/                 Assets.xcassets (AppIcon, AccentColor), Info.plist, entitlements
+  Packages/CrewbaseCore/       Local Swift package, no UI imports
+    Sources/CrewbaseCore/
+      Database/                GRDB setup, migrations, records
+      Providers/               Detection, accounts, runners, output parsers
+      Runs/                    RunQueue actor, run events
+      Memory/ Skills/ Apps/ Vault/ Scheduler/ Workflows/ Usage/ Library/
+      ToolServer/              MCP stdio server (memory + app tools)
+    Tests/CrewbaseCoreTests/   Unit tests with fixtures
+  reference/web/               Prototype (read-only reference)
+  docs/                        PRD.md, design links
+```
+
+**Dependencies (Swift Package Manager):** GRDB.swift (SQLite), modelcontextprotocol/swift-sdk (MCP tool server), gonzalezreal/swift-markdown-ui (chat Markdown), KeychainAccess or a small in-house Keychain wrapper. Prefer few dependencies; pin exact minor versions.
+
+**Process model**
+- The app is one binary. Launched with `--mcp-server`, it skips the UI and runs the MCP stdio tool server (section 7.4). Agent runs point Claude Code at this binary through `--mcp-config`.
+- All CLI runs go through a single `RunQueue` actor with a configurable concurrency limit (default: no limit). Each run is a `Process` with stdout/stderr pipes, read line by line into an `AsyncStream<RunEvent>`.
+- UI state uses the Observation framework (`@Observable`). Database changes are observed with GRDB `ValueObservation`.
+
+**App Sandbox:** off. The app must run executables in the user's home and Homebrew folders and read CLI config folders. Hardened Runtime on, for notarization.
+
+**Data locations**
+- `~/Library/Application Support/Crewbase/crewbase.sqlite` (file mode 0600)
+- `~/Library/Application Support/Crewbase/accounts/<account-id>/` (one CLI config folder per account)
+- `~/Crewbase/Agents/<agent-slug>/` (each agent's workspace, visible in Finder; `uploads/` inside holds attachments)
+- Keychain service `app.crewbase.mac` for app tokens, provider API keys and vault items.
+
+## 6. Data Model
+
+All ids are UUID strings; times are Unix milliseconds.
+
+| Table | Columns |
+|---|---|
+| `setting` | key, value (JSON) |
+| `account` | id, provider, label, email, configDir, isDefault, createdAt |
+| `agent` | id, name, title, summary, avatar (emoji), color (hex), provider, model, effort, accountId (nullable = default account), instructions, permission (`standard` \| `full`), pinnedToDock, workspaceDir, createdAt, updatedAt |
+| `thread` | id, agentId, title, provider, sessionId (CLI session for resume), source (`chat` \| `task` \| `routine` \| `workflow` \| `test`), createdAt, updatedAt |
+| `message` | id, threadId, role (`user` \| `assistant`), content, meta (JSON: steps, attachments, runId, model, status, error, durationMs), createdAt |
+| `run` | id, agentId, threadId, accountId, source, provider, model, status, error, costUsd, inputTokens, outputTokens, cacheRead, cacheWrite, skills (JSON array of names), startedAt, finishedAt |
+| `task` | id, agentId, threadId, prompt, status (`waiting` \| `working` \| `needs_you` \| `done` \| `failed` \| `stopped`), summary, createdAt, updatedAt |
+| `routine` | id, agentId, name, instruction, freq (`hourly` \| `daily` \| `weekdays` \| `weekly` \| `monthly`), weekday, monthday, time ("HH:mm"), active, silentToken, nextRun, lastRun, createdAt |
+| `routineRun` | id, routineId, threadId, status (`running` \| `done` \| `silent` \| `error`), note, at |
+| `memory` | id, agentId, text, createdAt |
+| `skill` | id, slug (unique), name, summary, body (Markdown), category, source (`marketplace` \| `custom` \| `github`), createdAt |
+| `agentSkill` | agentId, skillId |
+| `appConnection` | id (`gmail` \| `slack` \| `notion` \| `github`), account (display), connectedAt. Secrets live in Keychain. |
+| `vaultItem` | id, name (unique), kind (`api_key` \| `token` \| `note`), createdAt. Value lives in Keychain. |
+| `workflow` | id, name, graph (JSON: nodes, edges), nextRun, createdAt, updatedAt |
+| `workflowRun` | id, workflowId, status (`running` \| `waiting_approval` \| `done` \| `error` \| `rejected`), trigger, log (JSON), waitingNode, state (JSON), startedAt, finishedAt |
+
+Foreign keys cascade on delete. Seed one agent ("Assistant", Claude, `claude-sonnet-5-5`, effort `medium`) on first launch.
+
+## 7. Functional Requirements
+
+### 7.1 Providers
+
+| Provider | Binary | Mode | Capabilities |
+|---|---|---|---|
+| Claude | `claude` | Streaming JSON | Live text, tool steps, resume, MCP tools (memory + apps), native skills, exact cost, rate-limit utilization |
+| ChatGPT | `codex` | JSON events | Final text per message, tool steps, resume, tokens (no cost) |
+| Gemini | `gemini` | Plain text | No resume: send recent history each turn |
+| OpenCode | `opencode` | Plain text | No resume: send recent history each turn |
+
+**Detection**
+- GUI apps get a minimal PATH, so resolve each binary with the login shell: `/bin/zsh -lc 'command -v <bin>'`. Fall back to `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.bun/bin`, and `~/.nvm/versions/node/*/bin`.
+- Version: `<bin> --version` (first line).
+- Sign-in state: `claude auth status` (JSON with `loggedIn`, `authMethod`, email if present) and `codex login status` (text, e.g. "Logged in using ChatGPT"). Run with the account's config folder (below).
+- Cache results for 60 seconds; "Check Again" forces a refresh.
+
+**Models (editable list per provider; user can hide models from the picker)**
+- Claude: `claude-opus-5-5`, `claude-sonnet-5-5` (default), `claude-haiku-5-5`, `claude-fable-5-2`. Efforts: low, medium, high, xhigh, max.
+- ChatGPT: `gpt-6.2-sol` (default), `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6-luna`. Efforts: low, medium, high.
+- Gemini, OpenCode: "CLI default".
+
+**Accounts (multi-account sign-in)**
+- "Add Account" creates `accounts/<id>/` and runs the CLI's sign-in with its config pointed there:
+  - Claude: `CLAUDE_CONFIG_DIR=<dir> claude auth login`
+  - Codex: `CODEX_HOME=<dir> codex login`
+- The CLI opens the browser. If it instead prints a URL and asks for a code, open the URL with `NSWorkspace` and show a field that writes the pasted code to the process's stdin. Verify the exact behavior on the installed CLI versions before building the UI, and support both.
+- When the process exits, run the status command with the same folder; store the email as the account label.
+- The person's existing CLI login (no config folder override) appears as the account "This Mac's Sign-In" and is the default.
+- Each agent may pick an account. Every run sets `CLAUDE_CONFIG_DIR` / `CODEX_HOME` to that account's folder.
+- **Pool accounts (Claude only):** optional toggle. Claude's stream emits `rate_limit_event` with `rate_limit_info.unifiedWindows.<window>.utilization` (0 to 1) and `resetsAt`. Record the latest per account. When the chosen account is at or above 0.9, use the pooled account whose limit resets soonest and is below 0.9.
+- Optional API key per provider (stored in Keychain), passed as `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`.
+
+**"Use My Claude Code Setup"** toggle (default off). Off: pass `--setting-sources project,local --strict-mcp-config`. On: omit both so the person's `~/.claude` settings, skills, plugins, hooks and MCP servers load.
+
+**Test Connection:** run a throwaway agent with the prompt "Reply with exactly: OK" and show the reply or the error.
+
+### 7.2 Runs
+
+Port the logic of `reference/web/server/runner.js`. Key details:
+
+**Claude**
+```
+claude -p <prompt> --output-format stream-json --verbose --include-partial-messages
+  --model <model> --effort <effort> --append-system-prompt <system prompt>
+  --mcp-config <json pointing at this app binary with --mcp-server and env CREWBASE_AGENT_ID>
+  [--setting-sources project,local --strict-mcp-config]
+  [--resume <sessionId>]
+  standard: --permission-mode acceptEdits --allowedTools mcp__crewbase Read Glob Grep WebSearch WebFetch Skill Write Edit
+  full:     --permission-mode bypassPermissions
+cwd = agent workspace
+```
+Parse each stdout line as JSON:
+- `system/init` → sessionId.
+- `stream_event` with `content_block_delta.text_delta` → append text (ignore events with `parent_tool_use_id`). On `message_start` after existing text, insert a blank line.
+- `assistant` messages → each `tool_use` block becomes a step `{name, detail}`; strip the `mcp__crewbase__` prefix; de-duplicate by `tool_use.id` (messages can repeat).
+- `rate_limit_event` → update account utilization.
+- `result` → `total_cost_usd`, `usage` (input = input_tokens + cache_creation_input_tokens; cacheRead = cache_read_input_tokens; cacheWrite = cache_creation_input_tokens; output), `is_error`. If no text arrived, use `result`.
+
+**Codex**
+```
+new:    codex exec --json --skip-git-repo-check -m <model> -c model_reasoning_effort="<effort>" -s workspace-write -C <workspace> <prompt>
+resume: codex exec resume --json --skip-git-repo-check -m <model> <sessionId> <prompt>
+full access: --dangerously-bypass-approvals-and-sandbox instead of -s
+```
+On the first turn, prefix the prompt with the system prompt in `<instructions>…</instructions>`. Events: `thread.started` → sessionId; `item.completed` with `agent_message` → append text; `item.started` `command_execution` → step "Shell"; `file_change`, `web_search`, `mcp_tool_call` → steps; `turn.completed` → usage (input = input_tokens − cached_input_tokens, cacheRead = cached_input_tokens). Ignore `item.completed` items of type `error` that are config warnings.
+
+**Plain-text providers:** prompt = system prompt + last 20 messages + new message. Stream stdout lines as text, stripping ANSI codes. Gemini: `gemini -p <text> [-m model] [--yolo when full]`; OpenCode: `opencode run <text>`.
+
+**System prompt** (all providers): agent name and title, summary, current date and time in the configured timezone, workspace path, the user's instructions, saved memories as bullets, the list of connected apps (Claude only), a line telling Claude to call `save_memory` for lasting facts. For non-Claude providers, append assigned skill bodies under "## Skills".
+
+**Environment for every run:** the person's environment, plus `CREWBASE_AGENT_ID`, the account folder variable, the provider API key if set, and every vault item as `CREWBASE_SECRET_<NAME>` (name uppercased, non-alphanumerics → `_`).
+
+**Lifecycle**
+- Insert the user message, then an assistant message with `meta.streaming = true`. Update it at most every 400 ms while streaming and once at the end.
+- If the agent's provider changed since the thread started, clear `sessionId` (no cross-provider resume).
+- Stop sends SIGTERM; status `stopped`; content "_Stopped._" if empty.
+- Record a `run` row with tokens, cost, model, account, source and the names of assigned skills.
+- Errors: show the last 4 lines of stderr under the reply.
+
+### 7.3 Agents and Chat
+- **Agents list** (left column): avatar, name, last message preview, relative time, "Working…" while a run is active. Search box searches thread titles and message text. "+" creates an agent and opens its settings.
+- **Chat:** header with agent chip (opens settings), thread picker (all threads, newest first, with source tags; "New Chat"), model chip, new chat button, settings button. Messages: user bubbles right, agent replies left with Markdown (headings, lists, code blocks, tables, links). Under each reply: "N steps" disclosure, relative time, duration, model. Typing indicator while waiting. Composer: auto-growing text field, Return sends, Shift-Return new line, attach button and drag-and-drop (files copy into `uploads/` and are listed in the prompt), Send turns into Stop while running.
+- **Agent settings** (inspector panel): avatar emoji and color, name, title, summary; provider (only installed ones), account, model, effort; instructions; Memories (list, add, delete), Skills (assign checkboxes, link to Marketplace), Files (opens Library filtered), Routines (opens Schedule); permissions (Standard / Full Access with warning text); Pin to Dock; Delete Agent (confirm; deletes chats, memories, routines and workspace).
+
+### 7.4 Tool Server (MCP)
+Launched as `Crewbase --mcp-server` with `CREWBASE_AGENT_ID`. Opens the same database read-write and the Keychain read-only.
+- `save_memory(text)`: refuse when the agent has `memoriesPerAgent` memories (default 256).
+- `list_memories()`, `forget_memory(id)`.
+- App tools, registered only when the app is connected:
+  - GitHub: `github_list_repos`, `github_list_issues(repo, state, type)`, `github_create_issue(repo, title, body)`, `github_comment(repo, number, body)`
+  - Slack: `slack_list_channels`, `slack_read_channel(channel, limit)`, `slack_post_message(channel, text)`
+  - Notion: `notion_search(query)`, `notion_read_page(page_id)`, `notion_create_page(parent_page_id, title, content)`
+  - Gmail: `gmail_search(query, limit)`, `gmail_read(id)`, `gmail_create_draft(to, subject, body)`. Never send.
+Port request shapes from `reference/web/server/apps.js`.
+
+### 7.5 Tasks
+- Box at top: agent picker + "What do you want done?" field. Enter creates a task: new thread (source `task`), queued run.
+- Status flow: `waiting` (queued) → `working` → `needs_you` (finished, unread) → `done` (opened). Errors → `failed`; stopped → `stopped`.
+- Groups in order: Needs You, Working, Waiting, Failed or Stopped, Done. Row: status dot, prompt, one-line summary of the reply, time, agent avatar, remove (stops if running).
+- Clicking a row marks it done and opens its chat.
+- Sidebar badge and Dock tile badge show the Needs You count. Post a notification when a task reaches Needs You or Failed.
+
+### 7.6 Schedule (Routines)
+- Month calendar (6 rows × 7 days) with previous, today and next. Shows each routine's upcoming runs and each past run with a check mark, time and its note in a handwritten-style accent font.
+- "Create Routine" sheet: name, agent, frequency (every hour / every day / weekdays / every week + weekday / every month + day 1–28), time, instruction, "Stay Silent When Nothing's New" (agent may reply `[[no-update]]`, run marked silent), Active. Existing routine sheet adds Test Run, Delete and the last 6 runs (click opens the chat).
+- Scheduler checks every 20 seconds. A run whose slot is more than 1 hour in the past (app was closed) is skipped and rescheduled. Set `nextRun` before starting so a slot never runs twice.
+- Note = first 160 characters of the reply, Markdown stripped; "Nothing to report." when silent; "Failed: …" on error.
+- Routines run while the app is running, including with the main window closed (menu bar mode).
+
+### 7.7 Workflows
+- List view: cards with name, last edited, last run status, next scheduled run; New Workflow; delete.
+- Editor: custom SwiftUI canvas with pan, zoom, dot grid, draggable nodes, curved connectors drawn between ports, connect by dragging from an output port to an input port, select and delete, minimap optional.
+- Node types: Trigger (manual, schedule, webhook), Prompt (text with `{{input}}` and `{{trigger}}`), LLM (one tool-less Claude call: `claude -p … --output-format json --tools "" --setting-sources "" --strict-mcp-config --no-session-persistence`), Agent (runs an agent in a new thread, source `workflow`), Condition (contains / does not contain / is empty; Yes and No outputs), Approval (pauses), Output.
+- Toolbar "Add Node" menu grouped Inputs / Steps / Flow. One trigger per workflow. Inspector on the right edits the selected node. Autosave 500 ms after changes.
+- Engine: port `reference/web/server/workflows.js` (queue walk from the trigger, inputs = joined outputs of finished parents, condition branches by output id, approval stores state and resumes, 100-step loop guard).
+- Runs panel: each run with status, trigger and per-step log; "Open Chat" for agent steps; Approve / Reject for waiting runs. Nodes outline in green / amber / red by the latest run's step status.
+- Webhook trigger: a local HTTP listener on `127.0.0.1:4317` (Network framework). `POST /hooks/workflows/<id>` with a JSON body starts the run.
+
+### 7.8 Usage
+- Filters: agent, metric (Cost / Tokens), range (7 / 30 / 90 days), refresh.
+- Header: total cost (Claude cost only), run count, cost or tokens per provider, note that non-Claude runs show tokens only.
+- Daily bar chart (Swift Charts) with hover value.
+- Totals: input, output, cache reads, cache writes, runs.
+- Breakdown table with segmented control: Model, Agent, Day, Skill, Source. Columns: name, runs, cost, share (bar + percent), tokens. Skill breakdown counts a run toward every skill assigned at run time.
+- Exclude `test` runs.
+
+### 7.9 Library
+- Left: All Files, Recent (7 days), Uploads, then each agent with file counts. Search.
+- Grid (thumbnail or file-type label, name, agent, time) and list view (name, agent, folder, size, modified, delete).
+- Preview sheet using Quick Look (`QLPreviewView`), plus Open, Reveal in Finder and Download/Export.
+- Upload button and drag-and-drop into an agent's `uploads/`. Hidden folders (`.claude`) are excluded.
+
+### 7.10 Marketplace
+- **Apps:** Gmail, Slack, Notion, GitHub, grouped Productivity / Documents / Coding. Connect sheet shows setup help, fields, and "Saved only in your Mac's Keychain. Agents get tools for: …".
+  - GitHub: personal access token, verified with `GET /user`.
+  - Slack: bot token `xoxb-…`, verified with `auth.test`.
+  - Notion: integration secret, verified with `GET /v1/users/me`.
+  - Gmail: OAuth "Desktop app" client (client ID + secret). Sign in with `ASWebAuthenticationSession` or a loopback listener on `127.0.0.1` with PKCE; scopes `gmail.readonly`, `gmail.compose`, `userinfo.email`. Store refresh token; refresh access tokens as needed.
+  - Connected apps show the account and Disconnect.
+- **Agents:** catalog of 7 ready-made agents (featured cards and category rows) from `reference/web/server/catalog.js`. "Add" creates the agent with its instructions and skills and opens it.
+- **Skills:** "Your Skills" (installed, with agent counts; open to view, edit or delete) and the catalog of 10 skills by category. "Add" can assign to an agent. "Create Skill" (name, description, Markdown instructions). Search field also accepts a GitHub link to a `SKILL.md` or skill folder and imports it (convert to raw.githubusercontent.com, parse front matter).
+- **Skill delivery:** for Claude agents write assigned skills to `<workspace>/.claude/skills/<slug>/SKILL.md` (front matter with name and description) before each run and remove unassigned ones; other providers get skill bodies in the system prompt.
+
+### 7.11 Settings
+Separate window (`Settings` scene) and also reachable from the sidebar.
+- **General:** workspace name, data folder (Reveal in Finder), launch at login (`SMAppService`), show menu bar icon.
+- **Providers:** default provider; installed providers with version, path, sign-in state and agent count; missing providers with install hints; Check Again. Provider detail: accounts (add, rename, remove, default, pool toggle for Claude), API key (Keychain), runtime version and path, "Use My Claude Code Setup" (Claude), default model, model visibility toggles, Test Connection.
+- **Agent Defaults:** timezone, threads at the same time (no limit, 1, 2, 3, 4, 6, 8).
+- **Memory:** memories per agent (32–512), explanation.
+- **Vault:** items (name, type, env var name), New Item sheet, delete. Values only in Keychain.
+- **Dock:** show dock, edge (left/right), pinned agents order, global hotkey (default ⌥⌘Space).
+
+### 7.12 Screen-Edge Dock
+- A borderless `NSPanel` (`.nonactivatingPanel`, level `.floating`, `collectionBehavior` `.canJoinAllSpaces` and `.fullScreenAuxiliary`, `hidesOnDeactivate = false`) attached to the right (or left) screen edge of the screen with the pointer.
+- Collapsed: a tab with a curved, notch-like outline that blends into the screen edge, showing pinned agent avatars (max 6) and a "+" button. Status dot per avatar: amber while working, accent when a reply waits.
+- Hover enlarges slightly. Drag the tab vertically along the edge; remember the position.
+- Clicking an avatar slides out a quick-chat panel (about 380 × 520 pt) attached to the tab, showing that agent's most recent chat with the same composer as the main window. "+" opens the same panel with an agent picker and a new chat; Command-Return sends as a background task instead.
+- Esc, the hotkey, or clicking elsewhere collapses it. The panel must accept keyboard input without activating the whole app's main window.
+- Optional later: a pill under the camera notch showing running agents.
+
+### 7.13 Menu Bar and Background
+- `MenuBarExtra` with: running agents, Needs You tasks, next routine, New Chat, Open Crewbase, Quit.
+- Closing the main window keeps the app running (routines, tasks, dock). Quit is explicit.
+- Notifications (`UserNotifications`) for task Needs You or Failed, routine errors and workflow approvals; clicking opens the right screen.
+
+## 8. Non-Functional Requirements
+- **Performance:** cold launch under 1 second to an interactive window on Apple silicon; streaming text renders without dropped frames; idle CPU near 0%.
+- **Reliability:** a crashed or killed CLI marks its run as error without affecting others; the database uses WAL mode.
+- **Security and privacy:** no telemetry; secrets in Keychain only; the database is owner-only; the webhook listener binds to 127.0.0.1; "Full Access" agents are clearly labeled.
+- **Accessibility:** all controls have labels; full keyboard navigation; respects Reduce Motion and Increase Contrast; Dynamic Type where SwiftUI supports it on macOS.
+- **Localization-ready:** user-facing strings go through String Catalogs (English only in v1).
+
+## 9. Keyboard Shortcuts
+⌘N new chat, ⇧⌘N new agent, ⌘1–⌘8 switch areas, ⌘F search, ⌘. stop run, ⌘, settings, ⌥⌘Space toggle dock, Return send, ⇧Return new line, Esc close sheet or collapse dock.
+
+## 10. Phases and Acceptance Criteria
+
+Each phase ends with: `xcodegen generate` succeeds, `xcodebuild -scheme Crewbase -destination 'platform=macOS' build` succeeds with no warnings treated as errors, `swift test` in `Packages/CrewbaseCore` passes, the app launches and the phase's acceptance checks pass, and the work is committed on a `phase-N-<name>` branch, pushed, and opened as a pull request against `main`.
+
+| # | Phase | Scope | Acceptance |
+|---|---|---|---|
+| 1 | Foundation | XcodeGen project, CrewbaseCore package, GRDB schema and migrations, seed agent, provider detection, Claude and Codex runners and parsers, RunQueue, main window with sidebar rail, Agents list, streaming chat with steps, stop, thread picker, search | Chat with the seeded Claude agent streams live; switching it to ChatGPT works and resumes; stop works; parser unit tests pass on recorded fixtures |
+| 2 | Providers and Accounts | Detection UI, sign-in status, Add Account via browser for Claude and Codex, per-agent account, pooling, API keys in Keychain, Use My Claude Code Setup, model visibility, Test Connection, Gemini and OpenCode text mode | A second Claude account can be added through the browser and an agent runs on it; Test Connection succeeds for installed providers |
+| 3 | Agent Depth | Agent settings inspector, instructions, MCP tool server with memory tools, memories UI, skills (catalog data, assignment, workspace delivery), attachments, Library | Telling an agent to remember a fact creates a memory via the tool; an assigned skill appears in `.claude/skills`; attached and created files show in Library with Quick Look |
+| 4 | Dock and Background | Screen-edge dock with quick chat, MenuBarExtra, keep running with window closed, launch at login, global hotkey | Dock shows pinned agents; quick chat sends and streams; app keeps running after closing the window |
+| 5 | Tasks and Schedule | Tasks screen and statuses, badges, notifications, routines editor, scheduler, month calendar with notes | A task finishes and shows in Needs You with a notification; a routine's Test Run leaves a note on today's date |
+| 6 | Usage | Usage queries and screen with Swift Charts and breakdowns | Totals match the sum of `run` rows; breakdown tabs switch |
+| 7 | Marketplace | Apps (4) with Keychain and tool server tools, Gmail OAuth, agent catalog, skill catalog, create and import skills | Connecting GitHub with a token lists repos through an agent; adding a catalog agent creates it with skills; importing a skill from a GitHub link works |
+| 8 | Workflows | Canvas editor, node inspector, engine, runs panel, approvals, schedule trigger, webhook listener | Trigger → Prompt → LLM → Condition → Approval → Output runs, pauses for approval, and completes after Approve |
+| 9 | Polish and Ship | App icon, accessibility pass, empty states, keyboard shortcuts, Developer ID signing, notarization script, DMG script, README | `scripts/release.sh` produces a notarized DMG when signing credentials are present (credentials are never committed) |
+
+## 11. Engineering Conventions
+- Swift 6 language mode with strict concurrency; no force-unwraps outside tests.
+- Conventional Commits (`feat(chat): …`, `fix(runner): …`). No AI attribution or co-author lines in commits or pull requests.
+- Never commit secrets, tokens, `.env` files or signing credentials.
+- Keep UI strings in Title Case for labels and sentence case for sentences (section 4).
+- Unit tests live in `Packages/CrewbaseCore/Tests`; recorded CLI output fixtures live in `Tests/CrewbaseCoreTests/Fixtures/`.
+- Do not run real sign-in flows or send messages to external services in automated tests.
+
+## 12. Risks and Open Questions
+| Risk | Mitigation |
+|---|---|
+| CLI flags or output formats change between versions | Parsers ignore unknown events; fixtures per CLI version; show the CLI version in Providers |
+| `claude auth login` behavior (browser vs pasted code) differs by version | Support both paths; verify on the installed version in Phase 2 |
+| Codex sign-in stores credentials in a shared location despite `CODEX_HOME` | Verify in Phase 2; if so, limit Codex to one account and say so in the UI |
+| Non-activating panel keyboard focus is fiddly | Build the dock as an `NSPanel` subclass with `canBecomeKey = true` and test focus early in Phase 4 |
+| Notarization needs a paid Developer ID | Release script skips signing when credentials are absent and still builds an unsigned DMG |
+
+## 13. Design Reference
+The design artifact for this PRD shows the main window (agents and chat), the screen-edge dock, Tasks, Schedule, Workflows, Usage, Marketplace and Settings › Providers. Link: see `docs/DESIGN.md`.
