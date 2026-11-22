@@ -10,6 +10,27 @@ import UserNotifications
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     enum Kind: String {
         case taskNeedsYou, taskFailed, routineFailed, workflowApproval
+        /// A chat reply nobody was looking at (Notify Me, PRD 7.3.4).
+        case reply
+        /// Settings › General › Notifications › Send Test.
+        case test
+    }
+
+    /// Settings › General › Notifications (UserDefaults keys).
+    static let desktopKey = "notifications.desktop"
+    static let previewKey = "notifications.preview"
+    static let taskSoundKey = "notifications.taskSound"
+    /// System sounds offered for Play a Sound When a Task Finishes ("" is None).
+    static let taskSounds = ["", "Glass", "Ping", "Pop", "Purr", "Hero", "Submarine", "Tink"]
+
+    static var desktopOn: Bool { UserDefaults.standard.object(forKey: desktopKey) as? Bool ?? true }
+    static var previewOn: Bool { UserDefaults.standard.object(forKey: previewKey) as? Bool ?? true }
+
+    /// Plays the chosen sound when a task finishes.
+    static func playTaskSound() {
+        let name = UserDefaults.standard.string(forKey: taskSoundKey) ?? ""
+        guard !name.isEmpty else { return }
+        NSSound(named: NSSound.Name(name))?.play()
     }
 
     /// What a click opens, carried in the notification's user info.
@@ -73,11 +94,17 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     func post(title: String, body: String, target: Target) {
         guard let center else { return }
+        guard Self.desktopOn || target.kind == .test else {
+            log.info("Notification \(target.kind.rawValue, privacy: .public) skipped: Desktop Notifications is off")
+            return
+        }
         let id = UUID().uuidString
-        lastRequest = (id, title, body, target)
+        let shown = Self.previewOn || target.kind == .test ? body : String(localized: "Open Crewbase to see it.")
+        lastRequest = (id, title, shown, target)
+        log.info("Notification \(target.kind.rawValue, privacy: .public) requested title=\(title, privacy: .public)")
         let content = UNMutableNotificationContent()
         content.title = title
-        content.body = body
+        content.body = shown
         content.sound = .default
         content.userInfo = target.userInfo
         content.threadIdentifier = target.kind.rawValue
@@ -186,6 +213,8 @@ extension AppModel {
                 area = .workflows
             }
             showMainWindow()
+        } else if target.kind == .test {
+            showMainWindow()
         } else if let agentId = target.agentId, agent(id: agentId) != nil, let threadId = target.threadId {
             openInMainWindow(agentId: agentId, threadId: threadId)
         } else if target.kind == .routineFailed || target.kind == .taskFailed {
@@ -199,7 +228,12 @@ extension AppModel {
 
     /// Posts the Needs You or Failed notification for a task that just ended.
     func taskEnded(_ task: TaskRecord, status: TaskStatus, summary: String) {
-        guard status == .needsYou || status == .failed, let agent = agent(id: task.agentId), !agent.muted else { return }
+        if status == .needsYou { Notifier.playTaskSound() }
+        guard status == .needsYou || status == .failed, let agent = agent(id: task.agentId) else { return }
+        guard NotifyPolicy.shouldNotify(agent.notifyLevel, status == .needsYou ? .taskNeedsYou : .taskFailed) else {
+            log.info("Notification skipped: \(agent.name, privacy: .public) Notify Me is \(agent.notifyLevel.rawValue, privacy: .public)")
+            return
+        }
         let title = status == .needsYou ? String(localized: "\(agent.name) finished a task")
                                         : String(localized: "\(agent.name)'s task failed")
         let body = summary.isEmpty ? task.prompt : summary

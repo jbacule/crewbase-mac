@@ -1,5 +1,8 @@
 import Foundation
 import GRDB
+import OSLog
+
+let runQueueLog = Logger(subsystem: "app.crewbase.mac", category: "runs")
 
 public enum RunEvent: Sendable, Equatable {
     case queued(threadId: String, agentId: String)
@@ -50,6 +53,12 @@ public actor RunQueue {
         var prompt: String
         var source: ThreadSource
         var continuation: CheckedContinuation<RunResult, Error>
+        /// The reply is removed when the run ends (the summary turn before an automatic new chat).
+        var ephemeral = false
+        /// Continue on this backup model (picked on the limit card) until `backupUntil`.
+        var backup: BackupModel?
+        var backupUntil: Int64?
+        var backupKind: RunFailureKind = .usageLimit
     }
 
     private final class Active {
@@ -64,6 +73,10 @@ public actor RunQueue {
     private var queue: [Job] = []
     private var active: [String: Active] = [:]
     private var subscribers: [UUID: AsyncStream<RunEvent>.Continuation] = [:]
+    /// Callers waiting for a thread to go idle (Steer, queued messages).
+    private var idleWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    /// Debug: the next run of these agents fails with a synthetic usage-limit error, without running a CLI.
+    private var forcedLimits: Set<String> = []
     /// 0 means no limit.
     private var maxConcurrent: Int
 
@@ -80,6 +93,11 @@ public actor RunQueue {
     public func setMaxConcurrent(_ n: Int) {
         maxConcurrent = n
         pump()
+    }
+
+    /// Debug and tests: the agent's next run fails with a usage limit (5-hour window, resets in 2h 10m).
+    public func forceUsageLimit(agentId: String) {
+        forcedLimits.insert(agentId)
     }
 
     // MARK: Events
@@ -112,28 +130,93 @@ public actor RunQueue {
         Set(active.keys).union(queue.map(\.threadId))
     }
 
+    /// Returns once nothing runs or waits in the thread.
+    public func waitUntilIdle(threadId: String) async {
+        guard isBusy(threadId: threadId) else { return }
+        await withCheckedContinuation { continuation in
+            idleWaiters[threadId, default: []].append(continuation)
+        }
+    }
+
+    private func wakeIdleWaiters(_ threadId: String) {
+        guard !isBusy(threadId: threadId), let waiters = idleWaiters.removeValue(forKey: threadId) else { return }
+        for waiter in waiters { waiter.resume() }
+    }
+
     /// Adds the user's message to the thread and queues a run. Returns when the run ends.
     /// `attachments` are workspace-relative paths of files already copied into the agent's `uploads/`;
-    /// the prompt lists them for the agent.
+    /// the prompt lists them for the agent. `steer` prefixes the prompt (not the stored message) with
+    /// the Steer line.
     @discardableResult
     public func send(agentId: String, threadId: String, text: String, attachments: [String] = [],
-                     source: ThreadSource = .chat) async throws -> RunResult {
+                     source: ThreadSource = .chat, steer: Bool = false) async throws -> RunResult {
+        if isBusy(threadId: threadId) { throw RunQueueError.alreadyRunning }
+        if source == .chat { try await startNewChatIfLong(agentId: agentId, threadId: threadId) }
         if isBusy(threadId: threadId) { throw RunQueueError.alreadyRunning }
         try database.addUserMessage(threadId: threadId, text: text, attachments: attachments)
-        var prompt = text
+        var prompt = steer ? SteerPrompt.build(text) : text
         if !attachments.isEmpty, let agent = try database.agent(id: agentId) {
             prompt += LibraryScanner.attachmentNote(attachments, workspace: agent.workspaceDir)
         }
         return try await enqueue(agentId: agentId, threadId: threadId, prompt: prompt, source: source)
     }
 
+    /// Steer: stops the thread's current run, then resumes the same session at once with the new message,
+    /// prefixed "(The person added this while you were working:)".
+    @discardableResult
+    public func steer(agentId: String, threadId: String, text: String, attachments: [String] = []) async throws -> RunResult {
+        stop(threadId: threadId)
+        await waitUntilIdle(threadId: threadId)
+        return try await send(agentId: agentId, threadId: threadId, text: text, attachments: attachments, steer: true)
+    }
+
+    /// Agent Starts New Chats: when the main chat's last run carried more than 150,000 input plus cache
+    /// tokens, the agent first saves a summary with `save_memory` (same session, reply removed), then the
+    /// chat starts a fresh session under a divider.
+    private func startNewChatIfLong(agentId: String, threadId: String) async throws {
+        guard let agent = try database.agent(id: agentId), agent.autoNewChat,
+              try database.mainThread(agentId: agentId)?.id == threadId,
+              NewChatPolicy.shouldStartNewChat(enabled: true, lastRun: try database.lastRun(threadId: threadId))
+        else { return }
+        if (try database.thread(id: threadId))?.sessionId != nil {
+            _ = try? await enqueue(agentId: agentId, threadId: threadId, prompt: NewChatPolicy.summaryPrompt,
+                                   source: .chat, ephemeral: true)
+        }
+        try database.startNewChat(threadId: threadId, divider: NewChatPolicy.dividerText)
+    }
+
+    /// The limit card's choice: runs the thread's last request again on `backup`, which stays in use
+    /// until `until` (Unix milliseconds).
+    @discardableResult
+    public func continueOnBackup(agentId: String, threadId: String, backup: BackupModel, until: Int64,
+                                 kind: RunFailureKind = .usageLimit) async throws -> RunResult {
+        if isBusy(threadId: threadId) { throw RunQueueError.alreadyRunning }
+        guard let agent = try database.agent(id: agentId) else { throw RunQueueError.agentNotFound }
+        let last = try database.messages(threadId: threadId).last { $0.role == .user }
+        var prompt = last?.content ?? ""
+        if let files = last?.meta.attachments, !files.isEmpty {
+            prompt += LibraryScanner.attachmentNote(files, workspace: agent.workspaceDir)
+        }
+        let note = BackupPolicy.continuationNote(fromModel: agent.provider.info.shortModelName(agent.model), kind: kind,
+                                                 partial: false)
+        return try await enqueue(agentId: agentId, threadId: threadId, prompt: note + "\n\n" + prompt, source: .chat,
+                                 backup: backup, backupUntil: until, backupKind: kind)
+    }
+
     /// Queues a run for a prompt whose user message is already stored.
     public func enqueue(agentId: String, threadId: String, prompt: String,
                         source: ThreadSource = .chat) async throws -> RunResult {
+        try await enqueue(agentId: agentId, threadId: threadId, prompt: prompt, source: source, ephemeral: false)
+    }
+
+    private func enqueue(agentId: String, threadId: String, prompt: String, source: ThreadSource, ephemeral: Bool = false,
+                         backup: BackupModel? = nil, backupUntil: Int64? = nil,
+                         backupKind: RunFailureKind = .usageLimit) async throws -> RunResult {
         if isBusy(threadId: threadId) { throw RunQueueError.alreadyRunning }
         return try await withCheckedThrowingContinuation { continuation in
             queue.append(Job(agentId: agentId, threadId: threadId, prompt: prompt, source: source,
-                             continuation: continuation))
+                             continuation: continuation, ephemeral: ephemeral, backup: backup,
+                             backupUntil: backupUntil, backupKind: backupKind))
             emit(.queued(threadId: threadId, agentId: agentId))
             pump()
         }
@@ -146,6 +229,7 @@ public actor RunQueue {
             let job = queue.remove(at: index)
             emit(.finished(threadId: threadId, agentId: job.agentId, messageId: "", status: .stopped, error: nil))
             job.continuation.resume(throwing: RunQueueError.stopped)
+            wakeIdleWaiters(threadId)
             return true
         }
         guard let entry = active[threadId] else { return false }
@@ -174,9 +258,22 @@ public actor RunQueue {
     private func finishJob(_ threadId: String) {
         active[threadId] = nil
         pump()
+        wakeIdleWaiters(threadId)
     }
 
     // MARK: Execution (port of runner.js `execute`)
+
+    /// What one CLI attempt produced.
+    private struct Attempt {
+        var state: RunState
+        var exitCode: Int32
+        var stderr: String
+        var resumeUsed: String?
+        var account: Account?
+        var skills: [Skill]
+        var toolServerAvailable: Bool
+        var forced = false
+    }
 
     private func execute(_ job: Job, entry: Active) async throws -> RunResult {
         guard let agent = try database.agent(id: job.agentId) else {
@@ -185,34 +282,194 @@ public actor RunQueue {
             throw RunQueueError.agentNotFound
         }
         guard let thread = try database.thread(id: job.threadId) else { throw RunQueueError.threadNotFound }
+
+        // Backup models (PRD 7.3.4): a backup picked on the limit card, or one still in use.
+        var backupState: ActiveBackup?
+        if let chosen = job.backup {
+            let state = ActiveBackup(backup: chosen, until: job.backupUntil ?? nowMillis() + BackupPolicy.pauseAfterProviderError,
+                                     kind: job.backupKind)
+            try? database.setActiveBackup(state, agentId: agent.id)
+            backupState = state
+        } else {
+            backupState = try? database.activeBackup(agentId: agent.id)
+        }
+        var runAgent = backupState.map { agent.running(on: $0.backup) } ?? agent
+        var switchedTo = job.backup.map { $0.provider.info.shortModelName($0.model) }
+
+        // The agent's own sessions: no cross-provider resume. A backup keeps its own session per thread.
+        let ownResume = thread.provider == agent.provider ? thread.sessionId : nil
+        if backupState == nil, thread.provider != agent.provider {
+            try await database.writer.write { db in
+                try db.execute(sql: "UPDATE thread SET provider = ?, sessionId = NULL WHERE id = ?",
+                               arguments: [agent.provider.rawValue, thread.id])
+            }
+        }
+        let resumeId = backupState.map { $0.sessions[thread.id] } ?? ownResume
+
+        let firstAccount = try database.resolveAccount(for: runAgent)
+        let spaceName = try agent.spaceId.flatMap { try database.space(id: $0)?.name }
+        let run = RunRecord(agentId: agent.id, spaceId: agent.spaceId, threadId: thread.id, accountId: firstAccount?.id,
+                            source: job.source, provider: runAgent.provider, model: runAgent.model,
+                            skills: ((try? database.assignedSkills(agentId: agent.id)) ?? []).map(\.name),
+                            agentName: agent.name, spaceName: spaceName)
+        let messageId = newID()
+        let streamingMeta = MessageMeta(streaming: true, steps: [], runId: run.id, model: runAgent.model,
+                                        provider: runAgent.provider, switchedTo: switchedTo)
+        try await database.writer.write { db in
+            try run.insert(db)
+            try ChatMessage(id: messageId, threadId: thread.id, role: .assistant, content: "", meta: streamingMeta).insert(db)
+            try db.execute(sql: "UPDATE thread SET updatedAt = ? WHERE id = ?", arguments: [nowMillis(), thread.id])
+        }
+        emit(.started(threadId: thread.id, agentId: agent.id, messageId: messageId, runId: run.id))
+
+        var attempt = await runAttempt(agent: runAgent, account: firstAccount, thread: thread, prompt: job.prompt,
+                                       resume: resumeId, messageId: messageId, meta: streamingMeta, entry: entry,
+                                       allowForcedLimit: backupState == nil)
+        var errorText = Self.failure(attempt)
+        var limitNotice: LimitNotice?
+
+        // A usage limit or provider error on the agent's own model: ask, or continue on a backup.
+        if !entry.stopped, backupState == nil, let error = errorText {
+            let combined = error + "\n" + attempt.stderr
+            let kind = attempt.forced ? .usageLimit : RunFailure.classify(combined)
+            let accounts = (try? database.accounts()) ?? []
+            var installed = Set<ProviderID>()
+            for provider in Set(agent.backupModels.map(\.provider)) where await detector.status(provider).installed {
+                installed.insert(provider)
+            }
+            let failing = attempt.account.flatMap { a in accounts.first { $0.id == a.id } }
+            let full = RunFailure.fullWindow(attempt.state.rateLimit ?? failing?.rateLimit)
+            let resetsAt = RunFailure.resetTime(in: combined) ?? full?.resetsAt
+            let context = BackupContext(agent: agent, kind: kind, producedText: !Self.trimmed(attempt.state.text).isEmpty,
+                                        source: job.source, accounts: accounts, installed: installed,
+                                        failingAccountId: attempt.account?.id, resetsAt: resetsAt)
+            switch BackupPolicy.decide(context) {
+            case .none:
+                break
+            case .ask(let options):
+                limitNotice = LimitNotice(provider: agent.provider, model: agent.model,
+                                          window: RunFailure.window(in: combined) ?? full?.key, resetsAt: resetsAt,
+                                          options: options.map { agent.backupModels[$0] })
+            case .switchTo(let index, let until):
+                let backup = agent.backupModels[index]
+                let state = ActiveBackup(backup: backup, until: until, kind: kind)
+                try? database.setActiveBackup(state, agentId: agent.id)
+                backupState = state
+                runAgent = agent.running(on: backup)
+                switchedTo = backup.provider.info.shortModelName(backup.model)
+                let partial = !Self.trimmed(attempt.state.text).isEmpty
+                let note = BackupPolicy.continuationNote(fromModel: agent.provider.info.shortModelName(agent.model),
+                                                         kind: kind, partial: partial)
+                var meta = streamingMeta
+                meta.model = runAgent.model
+                meta.provider = runAgent.provider
+                meta.switchedTo = switchedTo
+                let account = try? database.resolveAccount(for: runAgent)
+                log("Run \(run.id) switched to backup \(backup.provider.rawValue):\(backup.model) until \(until) after \(kind.rawValue)")
+                attempt = await runAttempt(agent: runAgent, account: account, thread: thread,
+                                           prompt: note + "\n\n" + job.prompt, resume: nil, messageId: messageId,
+                                           meta: meta, entry: entry, allowForcedLimit: false, carry: attempt.state)
+                errorText = Self.failure(attempt)
+            }
+        }
+
+        // A stopped run isn't an error: SIGTERM's exit code says nothing about the reply.
+        if entry.stopped { errorText = attempt.state.error }
+        let finalStatus: RunStatus = entry.stopped ? .stopped : (errorText == nil ? .done : .error)
+        let state = attempt.state
+        let trimmed = Self.trimmed(state.text)
+        let finalText = trimmed.isEmpty && finalStatus == .stopped ? "_Stopped._" : trimmed
+        let finished = nowMillis()
+        let detail = Self.errorDetail(error: errorText, stderr: attempt.stderr)
+        let finalMeta = MessageMeta(steps: state.steps, runId: run.id, model: runAgent.model, provider: runAgent.provider,
+                                    status: finalStatus,
+                                    error: errorText.map { RunErrorSummary.summarize(provider: runAgent.provider, error: $0) },
+                                    errorDetail: finalStatus == .error ? detail : nil,
+                                    durationMs: finished - run.startedAt, limit: limitNotice, switchedTo: switchedTo)
+        let finalResume = attempt.resumeUsed
+        let onBackup = backupState
+        let usedAccount = attempt.account
+        let finalAgent = runAgent
+        let toolServerUsed = attempt.toolServerAvailable
+        let ephemeral = job.ephemeral
+        let finalError = errorText
+        try await database.writer.write { db in
+            if let backup = onBackup {
+                // The backup's session belongs to the backup; the agent's own session stays for its return.
+                if let sid = state.sessionId, finalAgent.provider.info.resumable {
+                    var saved = backup
+                    saved.sessions[thread.id] = sid
+                    let data = try JSONEncoder().encode(saved)
+                    try db.execute(sql: """
+                        INSERT INTO setting (key, value) VALUES (?, ?)
+                        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                        """, arguments: [SettingKey.activeBackup(agent.id), String(decoding: data, as: UTF8.self)])
+                }
+            } else if let sid = state.sessionId, sid != finalResume, finalAgent.provider.info.resumable {
+                try db.execute(sql: "UPDATE thread SET sessionId = ? WHERE id = ?", arguments: [sid, thread.id])
+            } else if finalResume == nil, resumeId != nil {
+                try db.execute(sql: "UPDATE thread SET sessionId = NULL WHERE id = ?", arguments: [thread.id])
+            }
+            if ephemeral {
+                _ = try ChatMessage.deleteOne(db, key: messageId)
+            } else if var message = try ChatMessage.fetchOne(db, key: messageId) {
+                message.content = finalText
+                message.meta = finalMeta
+                try message.update(db)
+            }
+            var record = run
+            record.provider = finalAgent.provider
+            record.model = finalAgent.model
+            record.accountId = usedAccount?.id ?? record.accountId
+            record.status = finalStatus
+            record.error = finalError
+            record.finishedAt = finished
+            record.costUsd = state.costUsd
+            record.inputTokens = state.usage.input
+            record.outputTokens = state.usage.output
+            record.cacheRead = state.usage.cacheRead
+            record.cacheWrite = state.usage.cacheWrite
+            try record.update(db)
+            try db.execute(sql: "UPDATE thread SET updatedAt = ? WHERE id = ?", arguments: [finished, thread.id])
+            if let rate = state.rateLimit, let accountId = usedAccount?.id {
+                try AppDatabase.recordRateLimit(db, accountId: accountId, snapshot: rate)
+            }
+            // The tool server writes memories from its own process; tell observers to look again.
+            if toolServerUsed { try db.notifyChanges(in: Table("memory")) }
+        }
+        emit(.finished(threadId: thread.id, agentId: agent.id, messageId: messageId, status: finalStatus,
+                       error: errorText))
+        return RunResult(text: finalText, status: finalStatus, runId: run.id, error: errorText)
+    }
+
+    /// One CLI run of `agent` (the agent itself, or the agent on a backup model) into `messageId`.
+    /// `carry` keeps the text and steps of an earlier attempt that a backup continues.
+    private func runAttempt(agent: Agent, account: Account?, thread: ChatThread, prompt: String, resume: String?,
+                            messageId: String, meta: MessageMeta, entry: Active, allowForcedLimit: Bool,
+                            carry: RunState? = nil) async -> Attempt {
         let provider = agent.provider
         let status = await detector.status(provider)
-        let account = try database.resolveAccount(for: agent)
         var env = RunEnvironment.assemble(base: await detector.runEnvironment(), provider: provider,
                                           account: account, apiKey: secrets.apiKey(for: provider),
                                           agentId: agent.id, vault: database.vaultValues(secrets: secrets))
         let workspace = agent.workspaceDir
         try? FileManager.default.createDirectory(atPath: workspace, withIntermediateDirectories: true)
+        // Shared (`~/Crewbase/Shared`) is created on demand; added folders that no longer exist are skipped.
+        let shared = database.paths.sharedDir
+        try? FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        let fm = FileManager.default
+        let addedDirs = FolderAccess.addedDirectories(shared: shared.path, extra: agent.extraFolders, workspace: workspace)
+            .filter { fm.fileExists(atPath: $0) }
+        let excludedDirs = agent.excludedFolders.map(FolderAccess.normalized)
 
-        // No cross-provider resume.
-        let resumeId = thread.provider == provider ? thread.sessionId : nil
-        if thread.provider != provider {
-            try await database.writer.write { db in
-                try db.execute(sql: "UPDATE thread SET provider = ?, sessionId = NULL WHERE id = ?",
-                               arguments: [provider.rawValue, thread.id])
-            }
-        }
-
-        var state0Error: String?
+        var startError: String?
         let toolServerAvailable = provider == .claude && toolServer != nil
         let assembled = database.assemblePrompt(for: agent, toolServerAvailable: toolServerAvailable)
-        let system = assembled.system
-        let skills = assembled.skills
         if provider.info.nativeSkills {
             do {
-                try SkillSync.sync(workspace: URL(fileURLWithPath: workspace, isDirectory: true), skills: skills)
+                try SkillSync.sync(workspace: URL(fileURLWithPath: workspace, isDirectory: true), skills: assembled.skills)
             } catch {
-                state0Error = "Couldn't write skills to the workspace: \(error.localizedDescription)"
+                startError = "Couldn't write skills to the workspace: \(error.localizedDescription)"
             }
         }
         let settings = (try? database.providerSettings()) ?? ProviderSettings()
@@ -223,119 +480,84 @@ public actor RunQueue {
 
         var history: [(role: MessageRole, content: String)] = []
         if provider.info.mode == .plainText {
-            let all = (try? database.messages(threadId: thread.id)) ?? []
-            history = all.dropLast().suffix(20).map { ($0.role, $0.content) }
+            var all = (try? database.messages(threadId: thread.id)) ?? []
+            // A New Chat divider starts the history over.
+            if let divider = all.lastIndex(where: { $0.role == .system }) { all = Array(all[(divider + 1)...]) }
+            history = all.filter { $0.role != .system && $0.id != messageId }.dropLast().suffix(20).map { ($0.role, $0.content) }
         }
 
+        if !addedDirs.isEmpty || !excludedDirs.isEmpty {
+            log("Run folders for agent \(agent.id): add-dir=\(addedDirs.joined(separator: ",")) excluded=\(excludedDirs.joined(separator: ","))")
+        }
         func arguments(resume: String?) -> [String] {
             CommandBuilder.arguments(for: RunCommandInput(
-                agent: agent, prompt: job.prompt, systemPrompt: system, resumeId: resume, workspace: workspace,
-                history: history, useMyClaudeSetup: settings.useMyClaudeSetup, mcpConfig: mcpConfig))
+                agent: agent, prompt: prompt, systemPrompt: assembled.system, resumeId: resume, workspace: workspace,
+                history: history, useMyClaudeSetup: settings.useMyClaudeSetup, mcpConfig: mcpConfig,
+                addedDirs: addedDirs, excludedDirs: excludedDirs))
         }
 
-        let spaceName = try agent.spaceId.flatMap { try database.space(id: $0)?.name }
-        let run = RunRecord(agentId: agent.id, spaceId: agent.spaceId, threadId: thread.id, accountId: account?.id,
-                            source: job.source, provider: provider, model: agent.model, skills: skills.map(\.name),
-                            agentName: agent.name, spaceName: spaceName)
-        let messageId = newID()
-        let streamingMeta = MessageMeta(streaming: true, steps: [], runId: run.id, model: agent.model, provider: provider)
-        try await database.writer.write { db in
-            try run.insert(db)
-            try ChatMessage(id: messageId, threadId: thread.id, role: .assistant, content: "", meta: streamingMeta).insert(db)
-            try db.execute(sql: "UPDATE thread SET updatedAt = ? WHERE id = ?", arguments: [nowMillis(), thread.id])
+        var result = Attempt(state: carry ?? RunState(sessionId: resume), exitCode: 0, stderr: "", resumeUsed: resume,
+                             account: account, skills: assembled.skills, toolServerAvailable: toolServerAvailable)
+        if carry != nil { result.state.sessionId = resume }
+        if allowForcedLimit, forcedLimits.remove(agent.id) != nil {
+            // Debug: a synthetic limit in Claude's own wording ("…limit reached|<reset epoch>").
+            let reset = Int64(Date().timeIntervalSince1970) + 2 * 3600 + 10 * 60
+            result.state.error = "5-hour limit reached|\(reset)"
+            result.exitCode = 1
+            result.forced = true
+            log("Run forced a usage limit for agent \(agent.id)")
+            return result
         }
-        emit(.started(threadId: thread.id, agentId: agent.id, messageId: messageId, runId: run.id))
-
-        var resumeUsed = resumeId
-        var state = RunState(sessionId: resumeId)
-        var exitCode: Int32 = 0
-        var stderrTail = ""
-
         if !status.installed || status.path == nil {
-            state.error = "\(provider.info.name) (\(provider.info.binary)) is not installed on this Mac."
-        } else if let message = state0Error {
-            state.error = message
+            result.state.error = "\(provider.info.name) (\(provider.info.binary)) is not installed on this Mac."
+        } else if let startError {
+            result.state.error = startError
         } else if !entry.stopped, let path = status.path {
-            let flusher = Flusher(database: database, messageId: messageId, meta: streamingMeta)
-            (state, exitCode, stderrTail) = await runProcess(path: path, args: arguments(resume: resumeUsed), env: env,
-                                                            workspace: workspace, provider: provider,
-                                                            resumeId: resumeUsed, threadId: thread.id,
-                                                            messageId: messageId, entry: entry, flusher: flusher)
+            let flusher = Flusher(database: database, messageId: messageId, meta: meta)
+            (result.state, result.exitCode, result.stderr) = await runProcess(
+                path: path, args: arguments(resume: resume), env: env, workspace: workspace, provider: provider,
+                initial: result.state, threadId: thread.id, messageId: messageId, entry: entry, flusher: flusher)
             // A saved Claude session can disappear (e.g. its folder moved); start the chat fresh instead.
-            if resumeUsed != nil, !entry.stopped, state.text.isEmpty,
-               (stderrTail + (state.error ?? "")).localizedCaseInsensitiveContains("no conversation found") {
-                resumeUsed = nil
-                (state, exitCode, stderrTail) = await runProcess(path: path, args: arguments(resume: nil), env: env,
-                                                                workspace: workspace, provider: provider,
-                                                                resumeId: nil, threadId: thread.id,
-                                                                messageId: messageId, entry: entry, flusher: flusher)
+            if resume != nil, !entry.stopped, Self.trimmed(result.state.text) == Self.trimmed(carry?.text ?? ""),
+               (result.stderr + (result.state.error ?? "")).localizedCaseInsensitiveContains("no conversation found") {
+                result.resumeUsed = nil
+                var fresh = carry ?? RunState()
+                fresh.sessionId = nil
+                (result.state, result.exitCode, result.stderr) = await runProcess(
+                    path: path, args: arguments(resume: nil), env: env, workspace: workspace, provider: provider,
+                    initial: fresh, threadId: thread.id, messageId: messageId, entry: entry, flusher: flusher)
             }
             await flusher.cancel()
         }
+        return result
+    }
 
-        let finalStatus: RunStatus
-        if entry.stopped {
-            finalStatus = .stopped
-        } else {
-            if exitCode != 0, state.error == nil {
-                let lines = PlainTextParser.stripANSI(stderrTail).trimmingCharacters(in: .whitespacesAndNewlines)
-                    .split(separator: "\n").suffix(4).joined(separator: "\n")
-                state.error = lines.isEmpty ? "Exited with code \(exitCode)" : lines
-            }
-            finalStatus = state.error == nil ? .done : .error
-        }
+    /// The attempt's error, including a non-zero exit with no error of its own (the last stderr lines).
+    private static func failure(_ attempt: Attempt) -> String? {
+        if let error = attempt.state.error { return error }
+        guard attempt.exitCode != 0 else { return nil }
+        let lines = PlainTextParser.stripANSI(attempt.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "\n").suffix(4).joined(separator: "\n")
+        return lines.isEmpty ? "Exited with code \(attempt.exitCode)" : lines
+    }
 
-        let trimmed = state.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let finalText = trimmed.isEmpty && finalStatus == .stopped ? "_Stopped._" : trimmed
-        let finished = nowMillis()
-        let detail = Self.errorDetail(error: state.error, stderr: stderrTail)
-        let finalMeta = MessageMeta(steps: state.steps, runId: run.id, model: agent.model, provider: provider,
-                                    status: finalStatus,
-                                    error: state.error.map { RunErrorSummary.summarize(provider: provider, error: $0) },
-                                    errorDetail: finalStatus == .error ? detail : nil,
-                                    durationMs: finished - run.startedAt)
-        let finalState = state
-        let finalResume = resumeUsed
-        try await database.writer.write { db in
-            if let sid = finalState.sessionId, sid != finalResume, provider.info.resumable {
-                try db.execute(sql: "UPDATE thread SET sessionId = ? WHERE id = ?", arguments: [sid, thread.id])
-            } else if finalResume == nil, resumeId != nil {
-                try db.execute(sql: "UPDATE thread SET sessionId = NULL WHERE id = ?", arguments: [thread.id])
-            }
-            if var message = try ChatMessage.fetchOne(db, key: messageId) {
-                message.content = finalText
-                message.meta = finalMeta
-                try message.update(db)
-            }
-            var record = run
-            record.status = finalStatus
-            record.error = finalState.error
-            record.finishedAt = finished
-            record.costUsd = finalState.costUsd
-            record.inputTokens = finalState.usage.input
-            record.outputTokens = finalState.usage.output
-            record.cacheRead = finalState.usage.cacheRead
-            record.cacheWrite = finalState.usage.cacheWrite
-            try record.update(db)
-            try db.execute(sql: "UPDATE thread SET updatedAt = ? WHERE id = ?", arguments: [finished, thread.id])
-            if let rate = finalState.rateLimit, let accountId = account?.id {
-                try AppDatabase.recordRateLimit(db, accountId: accountId, snapshot: rate)
-            }
-            // The tool server writes memories from its own process; tell observers to look again.
-            if toolServerAvailable { try db.notifyChanges(in: Table("memory")) }
-        }
-        emit(.finished(threadId: thread.id, agentId: agent.id, messageId: messageId, status: finalStatus,
-                       error: state.error))
-        return RunResult(text: finalText, status: finalStatus, runId: run.id, error: state.error)
+    private static func trimmed(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private nonisolated func log(_ message: String) {
+        runQueueLog.info("\(message, privacy: .public)")
     }
 }
 
 extension RunQueue {
-    /// Runs one CLI process to the end, streaming its output as run events.
+    /// Runs one CLI process to the end, streaming its output as run events. `initial` holds what an
+    /// earlier attempt already wrote (a backup continuing the same reply).
     private func runProcess(path: String, args: [String], env: [String: String], workspace: String,
-                            provider: ProviderID, resumeId: String?, threadId: String, messageId: String,
+                            provider: ProviderID, initial: RunState, threadId: String, messageId: String,
                             entry: Active, flusher: Flusher) async -> (RunState, Int32, String) {
-        var state = RunState(sessionId: resumeId)
+        var state = initial
+        state.error = nil
         do {
             let (process, stdout, stderr) = try ProcessRunner.launch(path, args, env: env,
                                                                      cwd: URL(fileURLWithPath: workspace))

@@ -95,7 +95,8 @@ extension AppModel {
                 try? db.finishRoutineRun(id: run.id, outcome: outcome)
                 self?.runningRoutineIds.remove(id)
                 log.info("Routine \(routine.name, privacy: .public) ended status=\(outcome.status.rawValue, privacy: .public) note=\(outcome.note.prefix(80), privacy: .public)")
-                if outcome.status == .error, self?.agent(id: routine.agentId)?.muted != true {
+                if outcome.status == .error,
+                   let level = self?.agent(id: routine.agentId)?.notifyLevel, NotifyPolicy.shouldNotify(level, .routineFailed) {
                     self?.notifier?.post(title: String(localized: "Routine “\(routine.name)” failed"), body: outcome.note,
                                          target: .init(kind: .routineFailed, agentId: routine.agentId,
                                                        threadId: thread.id, routineId: id))

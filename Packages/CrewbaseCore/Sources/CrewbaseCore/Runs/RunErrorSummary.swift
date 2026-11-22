@@ -18,8 +18,7 @@ public enum RunErrorSummary {
             || lower.contains("invalid api key") || lower.contains("authentication_error") || lower.contains("unauthorized") {
             return "\(name) isn't signed in. Check the account in Settings › Providers."
         }
-        if lower.contains("rate limit") || lower.contains("usage limit") || lower.contains("quota")
-            || lower.contains("resource_exhausted") || lower.contains("status 429") || lower.contains("(429)") {
+        if RunFailure.classify(text) == .usageLimit {
             return "\(name) hit a usage limit. Try again later or switch accounts."
         }
         if lower.contains("enotfound") || lower.contains("network") || lower.contains("econnrefused")

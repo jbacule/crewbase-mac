@@ -12,10 +12,16 @@ public struct RunCommandInput: Sendable {
     public var useMyClaudeSetup: Bool
     /// `--mcp-config` JSON for Crewbase's tool server (Claude only).
     public var mcpConfig: String?
+    /// Folders besides the workspace the agent may use (Shared and added folders), as `--add-dir`.
+    public var addedDirs: [String]
+    /// Folders the agent must not touch; Claude also gets `--disallowedTools` rules for them.
+    public var excludedDirs: [String]
 
     public init(agent: Agent, prompt: String, systemPrompt: String, resumeId: String?, workspace: String,
                 history: [(role: MessageRole, content: String)] = [], useMyClaudeSetup: Bool = false,
-                mcpConfig: String? = nil) {
+                mcpConfig: String? = nil, addedDirs: [String] = [], excludedDirs: [String] = []) {
+        self.addedDirs = addedDirs
+        self.excludedDirs = excludedDirs
         self.agent = agent
         self.prompt = prompt
         self.systemPrompt = systemPrompt
@@ -47,6 +53,9 @@ public enum CommandBuilder {
             } else {
                 args += ["--permission-mode", "acceptEdits", "--allowedTools"] + standardClaudeTools
             }
+            for dir in input.addedDirs { args += ["--add-dir", dir] }
+            let deny = input.excludedDirs.flatMap(FolderAccess.claudeDenyRules(for:))
+            if !deny.isEmpty { args += ["--disallowedTools"] + deny }
             if let resume = input.resumeId { args += ["--resume", resume] }
             return args
 
@@ -63,7 +72,14 @@ public enum CommandBuilder {
             } else if first {
                 args += ["-s", "workspace-write"]
             }
-            if first { args += ["-C", input.workspace] }
+            if first {
+                args += ["-C", input.workspace]
+                for dir in input.addedDirs { args += ["--add-dir", dir] }
+            } else if agent.permission != .full, !input.addedDirs.isEmpty {
+                // `exec resume` has no --add-dir; the same writable roots go through the config override.
+                let roots = input.addedDirs.map { "\"\($0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\"" }
+                args += ["-c", "sandbox_workspace_write.writable_roots=[\(roots.joined(separator: ","))]"]
+            }
             if let resume = input.resumeId { args.append(resume) }
             args.append(text)
             return args
@@ -107,7 +123,7 @@ public enum SystemPromptBuilder {
                              timeZone: TimeZone = .current, now: Date = Date(),
                              space: SpacePromptContext? = nil,
                              connectedApps: [String] = [], toolServerAvailable: Bool = false,
-                             skills: [(name: String, body: String)] = []) -> String {
+                             skills: [(name: String, body: String)] = [], sharedFolder: String? = nil) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US")
         formatter.timeZone = timeZone
@@ -118,6 +134,7 @@ public enum SystemPromptBuilder {
         if !agent.summary.isEmpty { parts.append("About you: \(agent.summary)") }
         parts.append("It is \(formatter.string(from: now)) (\(timeZone.identifier)).")
         parts.append("Your workspace folder is \(workspace). Save files you create there; the user sees them in the Library.")
+        parts.append(contentsOf: folderLines(agent: agent, workspace: workspace, sharedFolder: sharedFolder))
         if let space {
             let brief = space.brief.trimmingCharacters(in: .whitespacesAndNewlines)
             parts.append("\n## Client: \(space.name)\n"
@@ -142,10 +159,31 @@ public enum SystemPromptBuilder {
                              + "\nRead freely. Create, comment, post, move or draft only when the user asked. Gmail drafts are never sent.")
             }
         }
+        if agent.showPlanFirst {
+            parts.append("\n## Plans\nBefore a task with several steps (more than a quick answer or one small change), post a short numbered plan and wait for the user's go-ahead before you start.")
+        }
         if !agent.provider.info.nativeSkills, !skills.isEmpty {
             parts.append("\n## Skills\nUse the matching skill when a request fits it.\n"
                          + skills.map { "### \($0.name)\n\($0.body)" }.joined(separator: "\n\n"))
         }
         return parts.joined(separator: "\n")
+    }
+
+    /// Shared and added folders the agent may use, and excluded folders it must not touch (PRD 7.3.4).
+    static func folderLines(agent: Agent, workspace: String, sharedFolder: String?) -> [String] {
+        var lines: [String] = []
+        let added = FolderAccess.addedDirectories(shared: nil, extra: agent.extraFolders, workspace: workspace)
+        if let sharedFolder {
+            lines.append("Every agent can read and write the shared folder \(FolderAccess.normalized(sharedFolder)); put files there that other agents should see.")
+        }
+        if !added.isEmpty {
+            lines.append("You may also use these folders: " + added.joined(separator: ", ") + ".")
+        }
+        let excluded = agent.excludedFolders.map(FolderAccess.normalized)
+        if !excluded.isEmpty {
+            lines.append("Off-limits: never read, list, search or change anything in these folders, even if asked: "
+                         + excluded.joined(separator: ", ") + ". Say that the folder is excluded in your settings.")
+        }
+        return lines
     }
 }

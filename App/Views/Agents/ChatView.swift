@@ -21,10 +21,7 @@ struct ChatView: View {
                 MessagesList(agent: agent, messages: messages,
                              newAfter: model.newDividerAfter[agent.id])
                     .id(threadId ?? "draft-\(agent.id)")
-                Composer(agent: agent, text: $draft, config: ComposerConfig(
-                    threadId: threadId, focusToken: model.composerFocusToken, error: model.sendError,
-                    send: { model.send($0, agentId: agent.id) }, stop: { model.stop(agentId: agent.id) },
-                    placeholder: placeholder(agent)))
+                Composer(agent: agent, text: $draft, config: composerConfig(agent, threadId: threadId))
             }
             .background(Theme.ground)
             .overlay {
@@ -51,6 +48,22 @@ struct ChatView: View {
             ContentUnavailableView("No Agent Selected", systemImage: "person.crop.circle.badge.questionmark",
                                    description: Text("Pick an agent on the left, or create one with +."))
         }
+    }
+
+    private func composerConfig(_ agent: Agent, threadId: String?) -> ComposerConfig {
+        var config = ComposerConfig(
+            threadId: threadId, focusToken: model.composerFocusToken, error: model.sendError,
+            send: { model.send($0, agentId: agent.id) }, stop: { model.stop(agentId: agent.id) },
+            placeholder: placeholder(agent))
+        config.sendsWhileBusy = true
+        config.busyHelper = agent.whileWorking.resolved(appDefault: model.whileWorkingDefault) == .steer
+            ? String(localized: "Return stops this reply and sends your message now.")
+            : String(localized: "Return queues your message until this reply is done.")
+        if let threadId {
+            config.queued = model.queuedMessages[threadId] ?? []
+            config.removeQueued = { model.removeQueued(threadId: threadId, at: $0) }
+        }
+        return config
     }
 
     private func placeholder(_ agent: Agent) -> String? {
@@ -351,52 +364,65 @@ struct ModelChip: View {
             .frame(height: 30)
             .contentShape(Rectangle())
         } menu: {
-            CBMenu(width: 270) {
-                CBMenuGroupLabel(String(localized: "Provider"))
-                ForEach(ProviderID.allCases) { id in
-                    let installed = providers[id]?.installed ?? false
-                    CBMenuRow(title: id.info.name, subtitle: installed ? nil : String(localized: "Not installed"),
-                              checked: id == agent.provider) {
-                        model.setModel(agentId: agent.id, provider: id, model: model.providerSettings.defaultModel(id),
-                                       effort: agent.effort)
-                    }
-                    .disabled(!installed && id != agent.provider)
+            ModelMenuContent(agent: agent, providers: providers)
+        }
+        .help("\(info.name) · \(info.modelName(agent.model)) · \(account?.displayName ?? "")")
+    }
+}
+
+/// Provider, model, effort and account for an agent; shared by the chat header's chip and the inspector's
+/// Model row.
+struct ModelMenuContent: View {
+    @Environment(AppModel.self) private var model
+    let agent: Agent
+    let providers: [ProviderID: ProviderStatus]
+
+    var body: some View {
+        let info = agent.provider.info
+        CBMenu(width: 270) {
+            CBMenuGroupLabel(String(localized: "Provider"))
+            ForEach(ProviderID.allCases) { id in
+                let installed = providers[id]?.installed ?? false
+                CBMenuRow(title: id.info.name, subtitle: installed ? nil : String(localized: "Not installed"),
+                          checked: id == agent.provider) {
+                    model.setModel(agentId: agent.id, provider: id, model: model.providerSettings.defaultModel(id),
+                                   effort: agent.effort)
                 }
+                .disabled(!installed && id != agent.provider)
+            }
+            CBMenuSeparator()
+            CBMenuGroupLabel(String(localized: "Model"))
+            ForEach(model.providerSettings.visibleModels(agent.provider, keeping: agent.model)) { option in
+                CBMenuRow(title: option.name, checked: option.id == agent.model) {
+                    model.setModel(agentId: agent.id, provider: agent.provider, model: option.id, effort: agent.effort)
+                }
+            }
+            if !info.efforts.isEmpty {
                 CBMenuSeparator()
-                CBMenuGroupLabel(String(localized: "Model"))
-                ForEach(model.providerSettings.visibleModels(agent.provider, keeping: agent.model)) { option in
-                    CBMenuRow(title: option.name, checked: option.id == agent.model) {
-                        model.setModel(agentId: agent.id, provider: agent.provider, model: option.id, effort: agent.effort)
-                    }
-                }
-                if !info.efforts.isEmpty {
-                    CBMenuSeparator()
-                    CBMenuGroupLabel(String(localized: "Effort"))
-                    ForEach(info.efforts, id: \.self) { effort in
-                        CBMenuRow(title: effort.capitalized, checked: effort == agent.effort) {
-                            model.setModel(agentId: agent.id, provider: agent.provider, model: agent.model, effort: effort)
-                        }
-                    }
-                }
-                if agent.provider.supportsAccounts {
-                    CBMenuSeparator()
-                    CBMenuGroupLabel(String(localized: "Account"))
-                    let fallback = model.fallbackAccount(for: agent)
-                    CBMenuRow(title: String(localized: "Default"), subtitle: fallback?.displayName,
-                              checked: agent.accountId == nil) {
-                        model.setAgentAccount(agentId: agent.id, accountId: nil)
-                    }
-                    ForEach(model.accounts(for: agent.provider)) { option in
-                        CBMenuRow(title: option.displayName, checked: agent.accountId == option.id) {
-                            model.setAgentAccount(agentId: agent.id, accountId: option.id)
-                        }
-                    }
-                    CBMenuRow(title: String(localized: "Manage Accounts…"), symbol: "person.2") {
-                        model.openSettings(.providers, provider: agent.provider)
+                CBMenuGroupLabel(String(localized: "Effort"))
+                ForEach(info.efforts, id: \.self) { effort in
+                    CBMenuRow(title: effort.capitalized, checked: effort == agent.effort) {
+                        model.setModel(agentId: agent.id, provider: agent.provider, model: agent.model, effort: effort)
                     }
                 }
             }
+            if agent.provider.supportsAccounts {
+                CBMenuSeparator()
+                CBMenuGroupLabel(String(localized: "Account"))
+                let fallback = model.fallbackAccount(for: agent)
+                CBMenuRow(title: String(localized: "Default"), subtitle: fallback?.displayName,
+                          checked: agent.accountId == nil) {
+                    model.setAgentAccount(agentId: agent.id, accountId: nil)
+                }
+                ForEach(model.accounts(for: agent.provider)) { option in
+                    CBMenuRow(title: option.displayName, checked: agent.accountId == option.id) {
+                        model.setAgentAccount(agentId: agent.id, accountId: option.id)
+                    }
+                }
+                CBMenuRow(title: String(localized: "Manage Accounts…"), symbol: "person.2") {
+                    model.openSettings(.providers, provider: agent.provider)
+                }
+            }
         }
-        .help("\(info.name) · \(info.modelName(agent.model)) · \(account?.displayName ?? "")")
     }
 }

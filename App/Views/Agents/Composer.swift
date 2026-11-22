@@ -26,6 +26,12 @@ struct ComposerConfig {
     var onTab: (() -> Bool)?
     /// Up and Down arrows in the field; returns true when handled (moves through @ suggestions).
     var onArrow: ((_ up: Bool) -> Bool)?
+    /// Return still sends while the thread runs (Queue or Steer, PRD 7.3.4); `busyHelper` says which.
+    var sendsWhileBusy = false
+    var busyHelper: String?
+    /// Messages waiting in Queue mode, and how to drop one.
+    var queued: [String] = []
+    var removeQueued: ((Int) -> Void)?
 }
 
 struct Composer: View {
@@ -60,6 +66,30 @@ struct Composer: View {
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.error)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !config.queued.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(config.queued.enumerated()), id: \.offset) { index, text in
+                        HStack(spacing: 7) {
+                            Image(systemName: "clock").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
+                            Text("Queued").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.muted)
+                            Text(text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 12)).foregroundStyle(Theme.text)
+                                .lineLimit(1).truncationMode(.tail)
+                            Spacer(minLength: 4)
+                            if let remove = config.removeQueued {
+                                Button { remove(index) } label: {
+                                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                                }
+                                .buttonStyle(CBIconButtonStyle(size: 20))
+                                .help("Remove from Queue")
+                                .accessibilityLabel("Remove Queued Message")
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.cardRaised))
+                    }
+                }
             }
             let files = allowsAttachments ? attachmentKey.flatMap { model.pendingAttachments[$0] } ?? [] : []
             if !files.isEmpty {
@@ -138,7 +168,13 @@ struct Composer: View {
             .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
             .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                 .strokeBorder(focused ? Theme.accent : Theme.lineStrong))
-            if let helper = config.helper {
+            if busy, config.sendsWhileBusy, let helper = config.busyHelper {
+                Text(helper)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.faint)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+            } else if let helper = config.helper {
                 Text(helper)
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.faint)
@@ -154,7 +190,7 @@ struct Composer: View {
     }
 
     private func submit() {
-        guard !busy else { return }
+        guard !busy || config.sendsWhileBusy else { return }
         let value = text
         let hasFiles = allowsAttachments && !(attachmentKey.flatMap { model.pendingAttachments[$0] } ?? []).isEmpty
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasFiles else { return }

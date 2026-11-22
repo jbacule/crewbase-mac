@@ -48,6 +48,24 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
     public var markedUnread: Bool
     /// Position in its space section when the list is sorted Manual; nil sorts after ordered rows.
     public var listOrder: Int?
+    // Agent Settings (PRD 7.3.4, Phase 11)
+    /// Fill of the person's bubbles in this agent's own chats; nil uses the default bubble.
+    public var chatColor: String?
+    /// Models to continue on when the agent's own model hits a usage limit, in order.
+    public var backupModels: [BackupModel]
+    /// On: a limit before any text asks which backup to use. Off: switch to the first available one.
+    public var askBeforeSwitching: Bool
+    /// What a message sent during a run does.
+    public var whileWorking: WhileWorking
+    /// Folders the agent may use besides its workspace and Shared (absolute paths).
+    public var extraFolders: [String]
+    /// Folders the agent must not read or change (absolute paths).
+    public var excludedFolders: [String]
+    /// Agent Starts New Chats: a long main chat is summarized into memories and restarted.
+    public var autoNewChat: Bool
+    /// Show the Plan before Long Tasks.
+    public var showPlanFirst: Bool
+    public var notifyLevel: NotifyLevel
 
     public init(
         id: String = newID(), spaceId: String? = nil, name: String, title: String = "", summary: String = "",
@@ -56,8 +74,20 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
         instructions: String = "", permission: Permission = .standard, pinnedToDock: Bool = false,
         workspaceDir: String, createdAt: Int64 = nowMillis(), updatedAt: Int64 = nowMillis(),
         pinned: Bool = false, muted: Bool = false, hidden: Bool = false, markedUnread: Bool = false,
-        listOrder: Int? = nil
+        listOrder: Int? = nil, chatColor: String? = nil, backupModels: [BackupModel] = [],
+        askBeforeSwitching: Bool = true, whileWorking: WhileWorking = .default, extraFolders: [String] = [],
+        excludedFolders: [String] = [], autoNewChat: Bool = false, showPlanFirst: Bool = false,
+        notifyLevel: NotifyLevel = .all
     ) {
+        self.chatColor = chatColor
+        self.backupModels = backupModels
+        self.askBeforeSwitching = askBeforeSwitching
+        self.whileWorking = whileWorking
+        self.extraFolders = extraFolders
+        self.excludedFolders = excludedFolders
+        self.autoNewChat = autoNewChat
+        self.showPlanFirst = showPlanFirst
+        self.notifyLevel = notifyLevel
         self.pinned = pinned
         self.muted = muted
         self.hidden = hidden
@@ -141,11 +171,17 @@ public struct MessageMeta: Codable, Sendable, Hashable {
     /// The CLI's stderr tail behind `error`, shown under "Show Details".
     public var errorDetail: String?
     public var durationMs: Int64?
+    /// A usage limit stopped the run before it wrote anything: the chat asks which backup to use.
+    public var limit: LimitNotice?
+    /// The backup model the reply continued on ("Switched to <model>").
+    public var switchedTo: String?
 
     public init(streaming: Bool? = nil, steps: [Step]? = nil, attachments: [String]? = nil,
                 runId: String? = nil, model: String? = nil, provider: ProviderID? = nil,
                 status: RunStatus? = nil, error: String? = nil, errorDetail: String? = nil,
-                durationMs: Int64? = nil) {
+                durationMs: Int64? = nil, limit: LimitNotice? = nil, switchedTo: String? = nil) {
+        self.limit = limit
+        self.switchedTo = switchedTo
         self.streaming = streaming
         self.steps = steps
         self.attachments = attachments
@@ -161,6 +197,8 @@ public struct MessageMeta: Codable, Sendable, Hashable {
 
 public enum MessageRole: String, Codable, Sendable {
     case user, assistant
+    /// A divider line in the chat (New Chat, a fresh session); not sent to the agent.
+    case system
 }
 
 public struct ChatMessage: Codable, Sendable, Hashable, Identifiable, FetchableRecord, PersistableRecord {

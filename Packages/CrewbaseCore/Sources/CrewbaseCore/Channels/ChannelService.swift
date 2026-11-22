@@ -121,8 +121,10 @@ public struct ChannelService: Sendable {
                                       status: turn.status, error: turn.meta.error, errorDetail: turn.meta.errorDetail,
                                       durationMs: turn.meta.durationMs, steps: turn.meta.steps,
                                       agentName: agent?.name, agentAvatar: agent?.avatar, agentColor: agent?.color)
+        // A reply never starts with the agent's own name (PRD 7.3.5).
+        let text = agent.map { ChannelReplyText.stripNamePrefix(turn.text, name: $0.name) } ?? turn.text
         return try database.addChannelMessage(ChannelMessage(channelId: channelId, role: .agent, agentId: turn.agentId,
-                                                             content: turn.text, meta: meta))
+                                                             content: text, meta: meta))
     }
 
     /// Stops every run in the channel.

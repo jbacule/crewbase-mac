@@ -31,6 +31,10 @@ struct SettingsPage<Content: View>: View {
 struct GeneralSettingsView: View {
     @Environment(AppModel.self) private var model
     @AppStorage(MenuBarIcon.defaultsKey) private var showMenuBarIcon = true
+    @AppStorage(Notifier.desktopKey) private var desktopNotifications = true
+    @AppStorage(Notifier.previewKey) private var messagePreview = true
+    @AppStorage(Notifier.taskSoundKey) private var taskSound = ""
+    @State private var testSent = false
     @State private var name = ""
     @State private var loginOn = LoginItem.isOn
     @State private var loginNeedsApproval = LoginItem.needsApproval
@@ -80,6 +84,48 @@ struct GeneralSettingsView: View {
             }
             if let loginError {
                 Text(loginError).font(.system(size: 12)).foregroundStyle(Theme.error)
+            }
+
+            CBSectionLabel(String(localized: "Notifications")).padding(.top, 4)
+            CBCard {
+                CBSettingsRow(title: String(localized: "Desktop Notifications"),
+                              subtitle: String(localized: "Replies, finished tasks and approvals, as each agent's Notify Me allows.")) {
+                    Toggle(String(localized: "Desktop Notifications"), isOn: $desktopNotifications)
+                        .toggleStyle(.cb)
+                        .labelsHidden()
+                }
+                CBDivider()
+                CBSettingsRow(title: String(localized: "Show Message Preview"),
+                              subtitle: String(localized: "Show the start of the reply in the notification.")) {
+                    Toggle(String(localized: "Show Message Preview"), isOn: $messagePreview)
+                        .toggleStyle(.cb)
+                        .labelsHidden()
+                        .disabled(!desktopNotifications)
+                }
+                CBDivider()
+                CBSettingsRow(title: String(localized: "Send Test"),
+                              subtitle: String(localized: "Posts a test notification. macOS asks for permission the first time.")) {
+                    Button(testSent ? String(localized: "Sent") : String(localized: "Send Test")) {
+                        model.notifier?.post(title: "Crewbase", body: String(localized: "Notifications are working."),
+                                             target: .init(kind: .test))
+                        testSent = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            testSent = false
+                        }
+                    }
+                    .buttonStyle(.cb(.secondary, .small))
+                }
+                CBDivider()
+                CBSettingsRow(title: String(localized: "Play a Sound When a Task Finishes")) {
+                    CBSelect(label: String(localized: "Play a Sound When a Task Finishes"),
+                             selection: Binding(get: { taskSound }, set: { value in
+                                 taskSound = value
+                                 if !value.isEmpty { NSSound(named: NSSound.Name(value))?.play() }
+                             }),
+                             options: Notifier.taskSounds.map { ($0, $0.isEmpty ? String(localized: "None") : $0) },
+                             width: 140)
+                }
             }
 
             CBSectionLabel(String(localized: "Webhooks")).padding(.top, 4)

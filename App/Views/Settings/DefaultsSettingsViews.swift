@@ -30,6 +30,14 @@ struct AgentDefaultsSettingsView: View {
                              options: [0, 1, 2, 3, 4, 6, 8].map { ($0, $0 == 0 ? String(localized: "No Limit") : "\($0)") },
                              width: 140)
                 }
+                CBDivider()
+                CBSettingsRow(title: String(localized: "While Working"),
+                              subtitle: String(localized: "A message sent while an agent works waits for the reply (Queue), or stops it and continues with the new message (Steer).")) {
+                    CBSegmented(selection: Binding(get: { model.whileWorkingDefault }, set: { model.setWhileWorkingDefault($0) }),
+                                options: [(WhileWorking.queue, String(localized: "Queue")),
+                                          (WhileWorking.steer, String(localized: "Steer"))])
+                        .fixedSize()
+                }
             }
         }
         .onAppear {

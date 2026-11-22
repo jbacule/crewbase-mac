@@ -233,12 +233,16 @@ struct CBMenuRow: View {
                 if let symbol {
                     Image(systemName: symbol).frame(width: 16).foregroundStyle(destructive ? Theme.error : Theme.muted)
                 }
+                // Rows never wrap: long titles shrink a little, then truncate (PRD 7.3.5).
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.system(size: 13)).foregroundStyle(destructive ? Theme.error : Theme.text)
+                        .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.85)
                     if let subtitle {
                         Text(subtitle).font(.system(size: 11)).foregroundStyle(Theme.faint)
+                            .lineLimit(1).truncationMode(.tail)
                     }
                 }
+                .layoutPriority(1)
                 Spacer(minLength: 10)
                 if checked {
                     Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accentText)

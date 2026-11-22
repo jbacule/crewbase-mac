@@ -250,6 +250,16 @@ The inspector is grouped like OpenBot's. Rows with "›" push a sub-page inside 
 
 Settings › General gains a **Notifications** section: Desktop Notifications, Show Message Preview, **Send Test**, Play a Sound When a Task Finishes (None, or a few system sounds).
 
+**As built in Phase 11 (deviations and details):**
+- Claude deny rules use the absolute-path form `Read(//<path>/**)` (likewise `Edit`, `Write`): in Claude Code's permission syntax a single leading `/` is relative to the settings file, so `//` is needed for a path from the filesystem root.
+- `codex exec resume` has no `--add-dir`; resumed Codex turns pass the same folders as `-c sandbox_workspace_write.writable_roots=[…]` (skipped with Full Access). New Codex sessions use `--add-dir`.
+- The board puts **Notify Me** inside the Rules card, so Rules holds Permissions, Folders, Advanced and Notify Me. The **Space** picker moved from the main page into Advanced.
+- A backup continues in the same reply (one message and one `run` row, recorded with the backup's model), and keeps its own CLI session per thread, so the agent's own session is untouched and resumes when it returns. The agent returns at the limit's reset time; when a limit has no known reset it returns after 10 minutes, like a provider error. Provider errors (overloaded, 5xx) also switch, without asking.
+- The limit card is offered only in an agent's own chats; tasks, routines, channels and workflows always switch.
+- Queue now really waits: a message sent during a run shows as "Queued" above the composer (removable) and is sent when the run ends. The composer's Return sends while a run is going; the helper line says whether it queues or steers.
+- New Chat and Delete History act on the agent's main chat. The new-chat divider is a `message` row with role `system`.
+- The "In the Chat" card on the board is the chat's limit card, not part of the Backup Models page.
+
 ### 7.3.5 Polish from Phase 10
 - Menu and popover rows never wrap: long values shrink or truncate ("Unread in a Group", "Reveal Workspace in Finder").
 - Channel replies never start with the agent's own name; strip a leading "<Name>:" before saving.
