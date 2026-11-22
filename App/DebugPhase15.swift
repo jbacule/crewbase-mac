@@ -194,6 +194,14 @@ extension DebugAutomation {
             try? await Task.sleep(for: .seconds(4))
             model.send(arg, agentId: agentId, threadId: threadId) { log.error("debug: p15 send error \($0, privacy: .public)") }
             log.info("debug: p15 queued=\(model.queuedMessages[threadId]?.count ?? 0) busy=\(model.isThreadBusy(threadId))")
+        case "perms":
+            model.refreshComputerPermissions()
+            log.info("debug: p15 perms screen=\(model.computerPermissions.screenRecording) accessibility=\(model.computerPermissions.accessibility) bundle=\(Bundle.main.bundlePath, privacy: .public)")
+        case "computerUse":
+            guard let agent = p15Agent(arg, model) else { return }
+            model.setComputerUse(true, agentId: agent.id)
+            try? await Task.sleep(for: .milliseconds(500))
+            log.info("debug: p15 computerUse \(model.agent(id: agent.id)?.computerUse == true)")
         case "thread":
             // thread:<id prefix>: makes that chat the current one.
             if let agentId = state.agentId ?? p15Agent("Sandbox Builder", model)?.id,
@@ -285,6 +293,11 @@ extension DebugAutomation {
                 guard state.answer != "none" else { continue }
                 answered.insert(request.id)
                 model.commandApproval?.answer(request.id, allow: state.answer != "deny", always: state.answer == "always")
+            }
+            for prompt in model.computerAllowPrompts.values where !answered.contains(prompt.runKey) {
+                answered.insert(prompt.runKey)
+                log.info("debug: p15 computer allow prompt tool=\(prompt.tool, privacy: .public) answer=\(state.answer, privacy: .public)")
+                model.computerUse?.answer(runKey: prompt.runKey, allow: state.answer != "deny")
             }
             if !model.busyThreads.isEmpty { idleSince = Date() }
             if Date().timeIntervalSince(idleSince) > 15 { break }
