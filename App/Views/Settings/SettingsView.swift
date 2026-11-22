@@ -1,7 +1,7 @@
 import CrewbaseCore
 import SwiftUI
 
-/// The Settings window (⌘, or the rail's gear).
+/// Settings (⌘, or the rail's gear): a panel over the main window with its own header and close button.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
@@ -61,12 +61,10 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.ground)
         }
-        .frame(width: 920, height: 640)
         .foregroundStyle(Theme.text)
         .cbSheet(isPresented: model.settingsSheet != nil) {
             if let sheet = model.settingsSheet { SettingsSheetView(sheet: sheet) }
         }
-        .navigationTitle(model.settingsSection.title)
     }
 }
 

@@ -74,8 +74,8 @@ extension DebugAutomation {
         }
         if defaults.string(forKey: "debugScrollSettings") != nil {
             try? await Task.sleep(for: .milliseconds(800))
-            for window in NSApp.windows where window.isVisible && window.identifier?.rawValue.contains("Settings") == true
-                || window.title == model.settingsSection.title {
+            // Settings is a panel in the main window; this scrolls every scroll view there, chat included.
+            for window in NSApp.windows where window.isVisible && model.settingsOpen && window === model.mainWindow {
                 for scroll in scrollViews(in: window.contentView) {
                     guard let doc = scroll.documentView else { continue }
                     let y = max(0, doc.bounds.height - scroll.contentView.bounds.height)

@@ -64,8 +64,9 @@ final class AppModel {
     var testResults: [ProviderID: ConnectionTestState] = [:]
     var settingsSection: SettingsSection = .providers
     var settingsProvider: ProviderID = .claude
-    var settingsOpenToken = 0
-    /// The dialog shown inside the Settings window.
+    /// Settings shows as a panel over the main window, like a large dialog.
+    var settingsOpen = false
+    /// The dialog shown inside Settings.
     var settingsSheet: SettingsSheet?
     /// Usage area filter set by clicking a usage ring.
     var usageAccountId: String?

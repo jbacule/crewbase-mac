@@ -255,7 +255,7 @@ Port request shapes from `reference/web/server/apps.js`.
 - **Skill delivery:** for Claude agents write assigned skills to `<workspace>/.claude/skills/<slug>/SKILL.md` (front matter with name and description) before each run and remove unassigned ones; other providers get skill bodies in the system prompt.
 
 ### 7.11 Settings
-Separate window (`Settings` scene) and also reachable from the sidebar.
+A panel over the main window (a "Settings" header with a close button, the window dimmed behind it), opened with ⌘, or the rail's gear. Esc, the close button or a click outside closes it; a dialog inside Settings closes first.
 - **General:** workspace name, data folder (Reveal in Finder), launch at login (`SMAppService`), show menu bar icon.
 - **Providers:** default provider; installed providers with version, path, sign-in state and agent count; missing providers with install hints; Check Again. Provider detail: accounts (add, rename, remove, default, pool toggle for Claude), API key (Keychain), runtime version and path, "Use My Claude Code Setup" (Claude), default model, model visibility toggles, Test Connection.
 - **Agent Defaults:** timezone, threads at the same time (no limit, 1, 2, 3, 4, 6, 8).

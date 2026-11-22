@@ -3,7 +3,6 @@ import SwiftUI
 /// The 60 pt icon rail on the left edge of the main window.
 struct SidebarRail: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(spacing: 6) {
@@ -21,7 +20,7 @@ struct SidebarRail: View {
             ForEach(Area.bottom) { area in
                 RailButton(area: area, selected: model.area == area) {
                     if area == .settings {
-                        openSettings()
+                        model.showSettings()
                     } else {
                         model.area = area
                     }
