@@ -92,9 +92,13 @@ All ids are UUID strings; times are Unix milliseconds.
 | `account` | id, provider, label, email, configDir, isDefault, createdAt |
 | `space` | id, name, slug, color (hex), icon (SF Symbol name), brief (Markdown), defaultAccountByProvider (JSON: provider → accountId), globalFallbackOff (JSON array of app ids), sortOrder, archived, createdAt, updatedAt |
 | `agent` | id, spaceId (nullable = Personal), name, title, summary, avatar (emoji), color (hex), provider, model, effort, accountId (nullable = default account), instructions, permission (`standard` \| `full`), pinnedToDock, workspaceDir, createdAt, updatedAt |
-| `thread` | id, agentId, title, provider, sessionId (CLI session for resume), source (`chat` \| `task` \| `routine` \| `workflow` \| `test`), createdAt, updatedAt |
+| `thread` | id, agentId, title, provider, sessionId (CLI session for resume), source (`chat` \| `task` \| `routine` \| `workflow` \| `test` \| `channel`), channelId (nullable: set on an agent's thread inside a channel), createdAt, updatedAt |
 | `message` | id, threadId, role (`user` \| `assistant`), content, meta (JSON: steps, attachments, runId, model, status, error, durationMs), createdAt |
 | `run` | id, agentId, spaceId, threadId, accountId, source, provider, model, status, error, costUsd, inputTokens, outputTokens, cacheRead, cacheWrite, skills (JSON array of names), agentName and spaceName (as they were at run time), startedAt, finishedAt. agentId, threadId, spaceId and accountId are plain values without foreign keys, so runs outlive what they point at. |
+| `channel` | id, spaceId (nullable = Personal), name, createdAt, updatedAt, lastReadAt |
+| `channelMember` | channelId, agentId, addedAt. 2 to 8 members. |
+| `channelMessage` | id, channelId, role (`user` \| `agent` \| `system`), agentId (agent replies), content, meta (JSON: runId, model, status, error, durationMs, assigned agent ids for `system` rows), createdAt |
+| `openTab` | agentId, threadId, position. The thread tabs open in an agent's chat header. |
 | `task` | id, agentId, threadId, prompt, status (`waiting` \| `working` \| `needs_you` \| `done` \| `failed` \| `stopped`), summary, createdAt, updatedAt |
 | `routine` | id, agentId, name, instruction, freq (`hourly` \| `daily` \| `weekdays` \| `weekly` \| `monthly`), weekday, monthday, time ("HH:mm"), active, silentToken, nextRun, lastRun, createdAt |
 | `routineRun` | id, routineId, threadId, status (`running` \| `done` \| `silent` \| `error`), note, at |
@@ -106,7 +110,7 @@ All ids are UUID strings; times are Unix milliseconds.
 | `workflow` | id, name, graph (JSON: nodes, edges), nextRun, createdAt, updatedAt |
 | `workflowRun` | id, workflowId, status (`running` \| `waiting_approval` \| `done` \| `error` \| `rejected`), trigger, log (JSON), waitingNode, state (JSON), startedAt, finishedAt |
 
-Foreign keys cascade on delete, except for `run`: runs are kept when their agent, thread, space or account is deleted, so usage history (per client too) survives, and Usage labels them by the stored names, e.g. "Writer (Deleted)". Seed one agent ("Assistant", Claude, `claude-sonnet-5-5`, effort `medium`) on first launch.
+Deleting an agent removes it from its channels (a channel left with one member keeps its history and shows "Add a member to keep going"). Foreign keys cascade on delete, except for `run`: runs are kept when their agent, thread, space or account is deleted, so usage history (per client too) survives, and Usage labels them by the stored names, e.g. "Writer (Deleted)". Seed one agent ("Assistant", Claude, `claude-sonnet-5-5`, effort `medium`) on first launch.
 
 ## 7. Functional Requirements
 
@@ -193,10 +197,31 @@ On the first turn, prefix the prompt with the system prompt in `<instructions>�
 - **Chat:** header with agent chip (opens settings), thread picker (all threads, newest first, with source tags; "New Chat"), model chip, new chat button, settings button. Messages: user bubbles right, agent replies left with Markdown (headings, lists, code blocks, tables, links). Under each reply: "N steps" disclosure, relative time, duration, model. Typing indicator while waiting. Composer: auto-growing text field, Return sends, Shift-Return new line, attach button and drag-and-drop (files copy into `uploads/` and are listed in the prompt), Send turns into Stop while running.
 - **Agent settings** (inspector panel): avatar emoji and color, name, title, summary; provider (only installed ones), account, model, effort; instructions; Memories (list, add, delete), Skills (assign checkboxes, link to Marketplace), Files (opens Library filtered), Routines (opens Schedule); permissions (Standard / Full Access with warning text); Pin to Dock; Delete Agent (confirm; deletes chats, memories, routines and workspace).
 
+### 7.3.1 Chat List: Filter, Sort and New Menu
+- **Filter button** (funnel icon) between the search field and "+": a popover with radio rows and counts. Kind: **All Chats**, **Agents**, **Channels**. State: **Unread** (a reply arrived since the chat was last opened), **Working** (a run is active). One row is selected at a time. A divider, then **Sort Chats ›** with **Recent Activity** (default), **Name** and **Date Created**. The funnel shows the accent color when anything other than All Chats or Recent Activity is chosen. Both choices persist.
+- **"+" becomes a menu**: **New Agent** (as before) and **New Channel** (opens the New Channel sheet). No folders: client spaces group chats.
+- Channels sit in the list next to agents, inside their space's section, with two overlapping member avatars and a "#" badge, the last message preview and its time.
+
+### 7.3.2 Thread Tabs
+- The chat header shows the agent's **open threads as tabs**: the agent chip first, then one tab per open thread (title, branch icon for side threads, a close ✕ on hover). Closing a tab only hides it; the thread stays in the thread picker.
+- **"+" after the tabs** opens a new side thread (source `chat`) as a tab. The **▾** keeps the full thread picker (all threads, newest first, with source tags); choosing one opens it as a tab.
+- Open tabs and their order persist per agent (`openTab`). ⌘T new thread tab, ⌘W close tab, ⌃Tab / ⌃⇧Tab next and previous tab.
+- The composer placeholder says "Message <Agent> in this thread" on a side thread.
+
+### 7.3.3 Channels
+A channel is one shared chat with several agents, for asking a group (a client's crew) at once.
+- **New Channel sheet:** name, space (defaults to the space shown in the list), members (2 to 8 agents, searchable checklist with avatars). Edit the same fields later from the channel header's member avatars; Delete Channel (confirm) removes its messages and its agents' channel threads.
+- **Chat:** header shows "#name", the member avatars and a ▾ for channel settings. Messages: the person's bubbles right; each agent reply left with that agent's avatar and name in its color; a centered system line **"Assigned to A and B · 09:32"** before the replies. The composer suggests members after "@".
+- **Routing:** members named with "@Name" answer. Without mentions, a router picks who answers: one tool-less Claude call (`claude-haiku-5-5`, same flags as the workflow LLM node) given each member's name, title and summary plus the message, returning JSON names. If the router fails, times out (15 s) or returns no one, every member answers. A greeting or a question to "everyone" or "you guys" goes to every member.
+- **Replies:** each assigned member runs as itself (its provider, model, account, instructions, memories, skills, apps, workspace) in its own thread for that channel (source `channel`, `channelId` set, resumed across turns). Its prompt adds a channel preamble: the channel name, the members, "Reply only for yourself, briefly; don't speak for other members", and the channel messages it hasn't seen yet as "Name: text" lines (at most the last 30). Members run in parallel within the agents-at-once limit; each reply appears when it finishes, with a "Working…" row per member until then. Stop stops every run in the channel.
+- Channel threads don't show in the agent's own thread tabs or picker. Runs are recorded with source `channel` (Usage › Source shows "Channel").
+- Tasks, routines, workflows and the dock stay agent-only in this phase.
+
 ### 7.4 Tool Server (MCP)
 Launched as `Crewbase --mcp-server` with `CREWBASE_AGENT_ID`. Opens the same database read-write and the Keychain read-only.
 - `save_memory(text)`: refuse when the agent has `memoriesPerAgent` memories (default 256).
 - `list_memories()`, `forget_memory(id)`.
+- Thread tools (the running agent's own threads only, channel threads included): `list_threads(limit)` (id, title, source, updated), `search_threads(query, limit)` (matching messages with thread ids), `read_thread(thread_id, limit)` (latest messages as "role: text"). Read-only.
 - App tools, registered only when the app is connected:
   - GitHub: `github_list_repos`, `github_list_issues(repo, state, type)`, `github_create_issue(repo, title, body)`, `github_comment(repo, number, body)`
   - Slack: `slack_list_channels`, `slack_read_channel(channel, limit)`, `slack_post_message(channel, text)`
@@ -340,6 +365,7 @@ Each phase ends with: every new or changed screen uses the shared components fro
 | 7 | Marketplace | Apps (5: Gmail, Slack, Jira, Notion, GitHub) with Keychain and tool server tools, Gmail OAuth, per-space and Global connections with fallback (7.13), agent catalog, skill catalog, create and import skills | Connecting GitHub with a token lists repos through an agent; connecting Jira lets an agent run a JQL search; a Jira connected to space A is not available to agents in space B; adding a catalog agent creates it with skills; importing a skill from a GitHub link works |
 | 8 | Workflows | Canvas editor, node inspector, engine, runs panel, approvals, schedule trigger, webhook listener | Trigger → Prompt → LLM → Condition → Approval → Output runs, pauses for approval, and completes after Approve |
 | 9 | Polish and Ship | App icon, accessibility pass, empty states, keyboard shortcuts, Developer ID signing, notarization script, DMG script, README | `scripts/release.sh` produces a notarized DMG when signing credentials are present (credentials are never committed) |
+| 10 | Channels and Thread Tabs | Chat list filter and sort, "+" menu, thread tabs, thread tools in the tool server, channels with routing and parallel replies (7.3.1 to 7.3.3) | Filter and sort change the list and persist; tabs open, close and persist; an agent answers "what did we talk about in my other thread?" with `search_threads`; a channel with a Claude and a ChatGPT agent routes "@Name" to one and a greeting to both, each replying as itself; deleting a member keeps the channel history |
 
 ## 11. Engineering Conventions
 - Swift 6 language mode with strict concurrency; no force-unwraps outside tests.
