@@ -1,0 +1,86 @@
+# Crewbase
+
+Crewbase is a native macOS SwiftUI app (macOS 14+) for running a small crew of AI coding agents through the CLIs on the Mac (Claude Code, Codex; Gemini and OpenCode in text-only mode), organized in spaces, channels and threads. Crewbase Mobile is its iPhone and iPad companion (iOS 18+, bundle `app.crewbase.ios`). It reaches the Mac over the LAN (Bonjour `_crewbase._tcp`) or through an end-to-end encrypted Cloudflare relay (`relay/`, deployed at `crewbase-relay.jbacule.workers.dev`).
+
+Product spec: `docs/PRD.md` (mobile is section 7.20, coding agents 7.18). Design and color tokens: `docs/DESIGN.md`. User-facing docs: `README.md`.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `App/` | Mac app target `Crewbase` (bundle `app.crewbase.mac`). `AppModel.swift` plus feature models, `Views/`, `DesignSystem/` (`Theme`, controls), `Coding/`, `Workflows/`, `Rich/`, `ThisComputer/`, `Background/` |
+| `App/Mobile/` | Mac side of mobile: `MobileBridge` (relay, pairing, sessions, snapshots), `MobileLANServer`, `MobileMapping`, `MobileState` |
+| `App/Debug*.swift` | `#if DEBUG` launch-argument automation used for smoke tests (see Debug Harness) |
+| `Mobile/` | iOS app target `CrewbaseMobile`: `CrewbaseMobileApp.swift`, `Store/MobileStore.swift`, `Views/` (own `Theme.swift`) |
+| `Packages/CrewbaseCore` | Mac-only core: database (GRDB), providers, runs, scheduler, workflows, apps, tool server. XCTest suite |
+| `Packages/CrewbaseMobileKit` | Shared by both apps: `Frames.swift` (`MFrame`, `MCommand`), `Models.swift`, `Pairing.swift`, `Secure.swift`, sockets. Swift Testing |
+| `relay/` | Cloudflare Worker (plain JS, `src/index.js`) plus a Durable Object per room; `wrangler.toml` |
+| `scripts/` | `release.sh` (DMG), `make-icons.sh` (app icon from `docs/brand/`) |
+| `Config/` | `Signing.xcconfig` (Mac, ad-hoc by default), `MobileSigning.xcconfig`, `Signing.local.xcconfig.example`. `Signing.local.xcconfig` is untracked |
+| `project.yml` | XcodeGen spec. `Crewbase.xcodeproj` is generated and gitignored: never edit it, edit `project.yml` and regenerate |
+| `reference/` | Reference material, not built |
+
+## Commands
+
+Run from the repo root unless a `cd` is shown.
+
+```sh
+# Generate the Xcode project (after cloning, adding files, or editing project.yml)
+xcodegen generate -q
+
+# Mac app, Debug → build/Build/Products/Debug/Crewbase.app
+xcodebuild -project Crewbase.xcodeproj -scheme Crewbase -configuration Debug -derivedDataPath build build -quiet
+
+# iOS app for the Simulator → build-ios/Build/Products/Debug-iphonesimulator/Crewbase.app
+# (the signing overrides are needed for the Simulator Keychain)
+xcodebuild -project Crewbase.xcodeproj -scheme CrewbaseMobile -configuration Debug -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath build-ios \
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build -quiet
+
+# Tests
+(cd Packages/CrewbaseCore && swift test)        # ~360 XCTest tests; read the "Executed N tests" line, the Swift Testing summary after it says 0
+(cd Packages/CrewbaseMobileKit && swift test)
+git checkout -- Packages/CrewbaseCore/Package.resolved   # swift test rewrites it
+
+# Relay integration tests (needs the local relay running: cd relay && npm run dev)
+(cd Packages/CrewbaseMobileKit && CREWBASE_RELAY_URL=http://localhost:8787 swift test --filter Relay)
+
+# Local relay on http://localhost:8787
+(cd relay && npm install && npm run dev)
+
+# Release DMG into dist/ (see the release-mac skill for installing it)
+SKIP_NOTARIZE=1 scripts/release.sh
+```
+
+`relay/package.json` has a `test` script pointing at `test/relay.test.mjs`, which doesn't exist yet; don't rely on `npm test`.
+
+Skills in `.claude/skills/` cover the longer routines: `worktree-and-build`, `release-mac`, `relay-deploy`, `mobile-e2e`.
+
+## Conventions
+
+- **Swift 6, strict concurrency complete** (`project.yml`, both packages use tools 6.0). Models and views are `@MainActor`; values crossing actors are `Sendable`. Fix concurrency errors with isolation or real `Sendable` types; reach for `@unchecked Sendable` or `nonisolated(unsafe)` only when the type is locked internally, as the existing uses are.
+- **Observation**: models use `@Observable`, not `ObservableObject`.
+- **UI strings**: literals in `Text("…")`/`Button("…")` are localized keys; strings built in code use `String(localized: "…")`. Labels, buttons, tabs, menu items, column headers and dialog titles are Title Case ("Save Changes", "Run without Placing Orders"); helper text, placeholders and errors stay sentence case.
+- **Colors and metrics** come from `Theme` (`App/DesignSystem/Theme.swift` on the Mac, `Mobile/Views/Theme.swift` on iOS): `Theme.text`, `Theme.muted`, `Theme.faint`, `Theme.accent`, `Theme.card`, `Theme.line`, `Theme.cardRadius`… No raw hex or system colors in views. Tokens are defined in `docs/DESIGN.md`.
+- **Mobile protocol stays additive.** `FrameCoding.decode` failures are dropped silently (`try?`) on both sides, so an older phone ignores any frame it can't decode. New frames are new `MFrame` cases; new model fields are optional (`var x: T?`) so old payloads still decode. Never rename or remove cases or fields, never make an optional field required, and think twice before adding a case to an enum nested in an existing payload (an old phone then drops the whole frame). Bump `mobileProtocolVersion` only for a real break.
+- **Secrets** go to the Keychain (service `app.crewbase.mac`), never to the database or files. Debug-only code sits in `#if DEBUG`.
+- **Commits**: Conventional Commits (`feat(mobile): …`, `fix(coding): …`), no AI attribution or `Co-Authored-By` lines. PRs are squash-merged into `main`.
+
+## Debug Harness
+
+Debug builds read launch arguments (UserDefaults argument domain) to drive the app without clicking. The full list is in the doc comments of `App/DebugAutomation.swift` and `App/DebugPhase*.swift`. Useful ones:
+
+- `-debugP15Steps "step ;; step ;; …"` (`App/DebugPhase15.swift`): coding runs, e.g. `agent:Dev|<repo path>|<copy file>`, `answer:allow`, `coding:Dev|worktree|<task>`, `send:<text>`, `plan`, `snap:/tmp/x.png`, `wait:<ms>`, `log`.
+- `-debugMobileRelay <url>`, `-debugMobileOfferFile <path>` (writes the `crewbase://pair?d=…` link), `-debugMobileAutoAllow YES`, `-debugMobileShowSettings YES`, `-debugMobileRemoveAfter <s>` (`App/Mobile/MobileBridge.swift`).
+
+Launch with `open build/Build/Products/Debug/Crewbase.app --args -debugX value …`; logs go to the unified log (`log stream --predicate 'subsystem == "app.crewbase.mac"'`; harness lines start with `debug:`).
+
+## Gotchas
+
+- The debug build uses the same data as the installed app: `~/Library/Application Support/Crewbase/crewbase.sqlite`, `~/Crewbase/` workspaces and the `app.crewbase.mac` Keychain items. Harness cleanup arguments (`-debugDeleteAgents`, `-debugDeleteSpaces`, `-debugMobileRemoveAfter`, …) delete real data: ask before using them. Quit the installed app before launching a debug build.
+- Ad-hoc signed builds get a new signature each time, so macOS asks for Keychain access again after every rebuild. `Config/Signing.local.xcconfig` (copied from the `.example`) fixes that; it is gitignored, and each new worktree needs a copy before `xcodegen generate`.
+- `Config/MobileSigning.xcconfig` includes `Signing.local.xcconfig` too, so Simulator builds need the explicit `CODE_SIGN_*` overrides above.
+- After adding or removing Swift files, run `xcodegen generate -q` again or the build won't see them.
+- Live AI tests use only Claude and ChatGPT/Codex. Never run a real CLI login or logout (`claude`, `codex login`, `wrangler login`); the user does that, and types any password themselves.
+- Never read or edit `.env` files or `relay/.dev.vars`. Relay secrets (`APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`) are set by the user with `npx wrangler secret put`.
+- Deleting user data (agents, spaces, chats, paired devices, `/Applications/Crewbase.app`) needs the user's confirmation.
