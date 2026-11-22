@@ -143,6 +143,20 @@ extension DebugAutomation {
             // What the dock dots and the island show.
             let tasks = model.needsYouTasks.map { "\($0.agentId.prefix(6))/\($0.threadId?.prefix(6) ?? "-")" }
             log.info("debug: p14 state [\(arg, privacy: .public)] needsYouTasks=\(tasks.joined(separator: ","), privacy: .public) unseen=\(model.unseenReplies.count) island=\(model.islandItems.map { "\($0.kind)" }.joined(separator: ","), privacy: .public) expanded=\(dock.isExpanded) hidden=\(dock.isHidden) strip=\(String(describing: dock.strip), privacy: .public) asks=\(model.agentAsks) dockThread=\(dock.threadId?.prefix(6) ?? "-", privacy: .public) busy=\(model.busyThreads.count)")
+        case "views":
+            // Every view and child window in the quick chat panel whose class isn't SwiftUI's own.
+            func walk(_ v: NSView, _ depth: Int) {
+                let name = String(describing: type(of: v))
+                if !name.hasPrefix("_") || name.contains("Insertion") || name.contains("Indicator") {
+                    log.info("debug: p14 view \(String(repeating: " ", count: depth), privacy: .public)\(name, privacy: .public) \(NSStringFromRect(v.convert(v.bounds, to: nil)), privacy: .public) hidden=\(v.isHidden)")
+                }
+                for sub in v.subviews { walk(sub, depth + 1) }
+            }
+            if let panel = dock.debugChatPanel, let root = panel.contentView?.superview ?? panel.contentView { walk(root, 0) }
+            for child in dock.debugChatPanel?.childWindows ?? [] {
+                log.info("debug: p14 child window \(String(describing: type(of: child)), privacy: .public) \(NSStringFromRect(child.frame), privacy: .public)")
+                if let root = child.contentView { walk(root, 1) }
+            }
         case "taskLog":
             // After ⌘Return: the pending files, then the newest task's thread once its run ends.
             let pending = dock.agentId.flatMap { model.pendingAttachments[$0] }?.count ?? 0

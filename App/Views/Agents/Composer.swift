@@ -206,12 +206,12 @@ struct Composer: View {
                 } else {
                     let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty
                     Button(action: submit) {
+                        // Empty, it's a plain gray circle: a faded teal one read as broken.
                         Image(systemName: "arrow.up")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.accentInk)
+                            .foregroundStyle(empty ? Theme.faint : Theme.accentInk)
                             .frame(width: 34, height: 34)
-                            .background(Circle().fill(Theme.accent))
-                            .opacity(empty ? 0.45 : 1)
+                            .background(Circle().fill(empty ? Color.white.opacity(0.08) : Theme.accent))
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
@@ -345,6 +345,8 @@ struct ComposerTextView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let textView = FocusTextView()
         textView.updateDragTypeRegistration()
+        // Writing Tools' inline button draws beside the caret, over the paperclip or + button.
+        if #available(macOS 15.0, *) { textView.writingToolsBehavior = .none }
         textView.onFocusChange = { [weak coordinator = context.coordinator] in coordinator?.setFocused($0) }
         textView.onCommandReturn = { [weak coordinator = context.coordinator] in
             coordinator?.parent.onCommandSubmit?() ?? false
