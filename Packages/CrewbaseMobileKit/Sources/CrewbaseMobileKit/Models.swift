@@ -134,6 +134,29 @@ public struct MStep: Codable, Sendable, Hashable {
     }
 }
 
+/// One item of the plan checklist an agent keeps with its todo tool.
+public struct MPlanItem: Codable, Sendable, Hashable {
+    public enum Status: String, Codable, Sendable {
+        case pending, inProgress, completed
+    }
+    public var text: String
+    /// "Running the tests": what the item reads like while it is in progress.
+    public var activeForm: String?
+    public var status: Status
+
+    public init(text: String, activeForm: String? = nil, status: Status = .pending) {
+        self.text = text
+        self.activeForm = activeForm
+        self.status = status
+    }
+
+    /// Its active form while in progress (when the run is working), else its text.
+    public func label(working: Bool) -> String {
+        if working, status == .inProgress, let activeForm, !activeForm.isEmpty { return activeForm }
+        return text
+    }
+}
+
 public struct MFile: Codable, Sendable, Hashable, Identifiable {
     /// The Mac's path; the phone asks for it with `fetchFile`.
     public var path: String
@@ -172,19 +195,22 @@ public struct MMessage: Codable, Sendable, Hashable, Identifiable {
     public var agentId: String?
     public var text: String
     public var steps: [MStep]
+    /// The latest plan checklist of the run; nil when it kept none (and from older Macs).
+    public var plan: [MPlanItem]?
     public var files: [MFile]
     public var reactions: [MReaction]
     public var streaming: Bool
     public var error: String?
     public var createdAt: Int64
 
-    public init(id: String, role: MRole, agentId: String? = nil, text: String, steps: [MStep] = [], files: [MFile] = [],
+    public init(id: String, role: MRole, agentId: String? = nil, text: String, steps: [MStep] = [], plan: [MPlanItem]? = nil, files: [MFile] = [],
                 reactions: [MReaction] = [], streaming: Bool = false, error: String? = nil, createdAt: Int64) {
         self.id = id
         self.role = role
         self.agentId = agentId
         self.text = text
         self.steps = steps
+        self.plan = plan
         self.files = files
         self.reactions = reactions
         self.streaming = streaming

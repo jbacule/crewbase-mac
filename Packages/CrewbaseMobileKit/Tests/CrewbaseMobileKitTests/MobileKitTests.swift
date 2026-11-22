@@ -99,3 +99,28 @@ import Testing
         #expect(RelayEnvelope.decode(RelayEnvelope(t: .msg, device: "d", b: "abc").encoded()) == RelayEnvelope(t: .msg, device: "d", b: "abc"))
     }
 }
+
+@Suite struct PlanFrameTests {
+    @Test func runPlanRoundTrips() throws {
+        let items = [MPlanItem(text: "Write tests", status: .completed),
+                     MPlanItem(text: "Fix the bug", activeForm: "Fixing the bug", status: .inProgress),
+                     MPlanItem(text: "Ship it")]
+        let frame = MFrame.runPlan(chat: .thread(agentId: "a", threadId: "t"), messageId: "m", items: items)
+        let back = try FrameCoding.decode(FrameCoding.encode(frame))
+        guard case let .runPlan(ref, messageId, decoded) = back else { Issue.record("Wrong frame"); return }
+        #expect(ref == .thread(agentId: "a", threadId: "t"))
+        #expect(messageId == "m")
+        #expect(decoded == items)
+        #expect(decoded[1].label(working: true) == "Fixing the bug")
+        #expect(decoded[1].label(working: false) == "Fix the bug")
+    }
+
+    @Test func messageWithoutPlanStillDecodes() throws {
+        // A message from an older Mac (or the phone's saved cache) has no `plan` key.
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(MMessage(id: "m", role: .agent, text: "Hi", createdAt: 1))) as! [String: Any]
+        json["plan"] = nil
+        let message = try JSONDecoder().decode(MMessage.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(message.plan == nil)
+        #expect(message.text == "Hi")
+    }
+}
