@@ -344,6 +344,7 @@ struct ComposerTextView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let textView = FocusTextView()
+        textView.updateDragTypeRegistration()
         textView.onFocusChange = { [weak coordinator = context.coordinator] in coordinator?.setFocused($0) }
         textView.onCommandReturn = { [weak coordinator = context.coordinator] in
             coordinator?.parent.onCommandSubmit?() ?? false
@@ -456,6 +457,12 @@ final class FocusTextView: NSTextView {
     override func paste(_ sender: Any?) {
         if onPaste?(NSPasteboard.general) == true { return }
         super.paste(sender)
+    }
+
+    /// Files dropped on the text go to the chat's drop target, which attaches them, instead of being
+    /// inserted as paths.
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        super.acceptableDragTypes.filter { $0 != .fileURL && $0 != NSPasteboard.PasteboardType("NSFilenamesPboardType") }
     }
 
     private func isCommandReturn(_ event: NSEvent) -> Bool {

@@ -154,6 +154,7 @@ final class DockController {
     /// its strip.
     @ObservationIgnored private var fullTabSize: CGSize?
     /// A modal (the Attach Files panel) opened from the quick chat: clicks in it don't collapse the dock.
+    @ObservationIgnored private var outsidePress = false
     @ObservationIgnored private var holdOpen = false
     /// The displays' frames at the last screen change, to skip notifications that change nothing.
     @ObservationIgnored private var screenSignature: [String] = []
@@ -667,28 +668,50 @@ final class DockController {
     }
 
     /// Clicks outside the dock collapse it: in other apps (global monitor) and in Crewbase's own windows.
+    /// A left click collapses it on mouse-up, so a press that turns into a drag (a file from Finder on its
+    /// way to the composer) leaves it open.
     private func installMonitors() {
         guard monitors.isEmpty else { return }
-        let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+        let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp,
+                                                                   .rightMouseDown]) { [weak self] event in
+            let type = event.type
             Task { @MainActor in
                 guard let self, !self.holdOpen else { return }
-                self.collapse()
+                self.outsideMouse(type)
             }
         }
-        let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+        let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp,
+                                                                 .rightMouseDown]) { [weak self] event in
             guard let self, !self.holdOpen else { return event }
             let window = event.window
             let inDock = window === self.tabPanel || window === self.chatPanel || window === self.cardPanel
                 || (window != nil && window?.parent === self.chatPanel)
-            if !inDock { self.collapse() }
+            if !inDock || event.type != .leftMouseDown { self.outsideMouse(event.type, inDock: inDock) }
             return event
         }
         monitors = [global, local].compactMap { $0 }
     }
 
+    /// Mouse events outside the dock: right-click collapses now; a left click collapses on mouse-up
+    /// unless it became a drag.
+    private func outsideMouse(_ type: NSEvent.EventType, inDock: Bool = false) {
+        switch type {
+        case .leftMouseDown:
+            outsidePress = true
+        case .leftMouseDragged:
+            outsidePress = false
+        case .leftMouseUp:
+            if outsidePress, !inDock { collapse() }
+            outsidePress = false
+        default:
+            if !inDock { collapse() }
+        }
+    }
+
     private func removeMonitors() {
         for monitor in monitors { NSEvent.removeMonitor(monitor) }
         monitors = []
+        outsidePress = false
     }
 
     // MARK: Dragging the tab
