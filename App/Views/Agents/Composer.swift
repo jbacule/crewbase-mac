@@ -106,6 +106,9 @@ struct Composer: View {
             }
             let files = allowsAttachments ? attachmentKey.flatMap { model.pendingAttachments[$0] } ?? [] : []
             let images = files.filter { AttachmentKind.of($0.path) == .image }
+            // Chips sit beside the text only when there's room: in the narrow dock (compact) they'd squeeze
+            // the text view to nothing, so they take their own row there, as they do past two files.
+            let chipsInline = !config.compact && files.count <= 2
             VStack(alignment: .leading, spacing: 6) {
             if !images.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -119,7 +122,7 @@ struct Composer: View {
                     .padding(.bottom, 2)
                 }
             }
-            if files.count > 2 {
+            if !files.isEmpty, !chipsInline {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(files, id: \.self) { url in chip(url) }
@@ -159,7 +162,7 @@ struct Composer: View {
                         .accessibilityLabel("Attach Files")
                     }
                 }
-                if !files.isEmpty, files.count <= 2 {
+                if !files.isEmpty, chipsInline {
                     HStack(spacing: 5) {
                         ForEach(files, id: \.self) { url in chip(url) }
                     }
@@ -185,6 +188,8 @@ struct Composer: View {
                 }
                 .padding(.vertical, 6)
                 .padding(.leading, allowsAttachments ? 0 : 6)
+                .frame(minWidth: 80)
+                .layoutPriority(1)
 
                 if busy {
                     Button(action: config.stop) {
