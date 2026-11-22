@@ -80,11 +80,18 @@ struct CrewbaseApp: App {
                     .keyboardShortcut("n")
                 Button("New Agent") { _ = model.createAgent() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("New Thread Tab") { model.newChat() }
+                    .keyboardShortcut("t")
+                Button("New Channel…") { model.mainSheet = .newChannel(spaceId: model.spaceFilter.spaceId) }
+            }
+            CommandGroup(replacing: .saveItem) {
+                Button("Close Tab") { model.closeCurrentTab() }
+                    .keyboardShortcut("w")
             }
             CommandMenu("Chat") {
                 Button("Stop Run") { model.stop() }
                     .keyboardShortcut(".")
-                    .disabled(!model.isThreadBusy(model.selectedThreadId))
+                    .disabled(!(model.selectedChannelId.map(model.isChannelBusy) ?? model.isThreadBusy(model.selectedThreadId)))
                 Button("Search Chats") {
                     model.area = .agents
                     model.searchFocusToken += 1
@@ -95,6 +102,11 @@ struct CrewbaseApp: App {
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
                 Button("Previous Agent") { model.selectAdjacentAgent(forward: false) }
                     .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                Divider()
+                Button("Next Tab") { model.cycleTab(forward: true) }
+                    .keyboardShortcut(.tab, modifiers: [.control])
+                Button("Previous Tab") { model.cycleTab(forward: false) }
+                    .keyboardShortcut(.tab, modifiers: [.control, .shift])
             }
             CommandGroup(after: .sidebar) {
                 // Settings has its own ⌘, shortcut.
@@ -104,6 +116,16 @@ struct CrewbaseApp: App {
                 }
             }
         }
+
+        // Open in New Window: one agent's or channel's chat on its own (PRD 7.3.1).
+        WindowGroup(for: ChatWindowTarget.self) { $target in
+            ChatWindowRoot(target: target)
+                .environment(model)
+                .frame(minWidth: 520, minHeight: 420)
+                .centersWindowButtons()
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 760, height: 700)
 
         Window("About Crewbase", id: "about") {
             AboutView()
@@ -141,6 +163,7 @@ private struct CaptureOpenWindow: ViewModifier {
             let open = openWindow
             model.openMainWindowAction = { open(id: "main") }
             model.openAboutAction = { open(id: "about") }
+            model.openChatWindowAction = { open(value: $0) }
         }
     }
 }
@@ -161,7 +184,7 @@ private struct AboutCommand: View {
 
 /// The strip across the top of the main window (design: 38 px, rail fill, bottom border): the window
 /// buttons on the left and the area's name in the middle. Empty space here drags the window.
-private struct TitleStrip: View {
+struct TitleStrip: View {
     let title: String
 
     var body: some View {

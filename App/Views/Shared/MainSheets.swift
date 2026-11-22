@@ -34,6 +34,37 @@ struct MainSheetView: View {
             DeleteWorkflowSheet(workflowId: id)
         case .keyboardShortcuts:
             KeyboardShortcutsSheet { model.mainSheet = nil }
+        case .newChannel(let spaceId):
+            NewChannelSheet(spaceId: spaceId)
+        case .deleteChannel(let id):
+            let name = model.channel(id: id)?.channel.name ?? String(localized: "this channel")
+            CBSheetPanel(title: String(localized: "Delete Channel"), width: 440, close: { model.mainSheet = nil }) {
+                Text("Delete \(name)?").font(.system(size: 14, weight: .medium))
+                Text("This deletes the channel's messages, its memories and its members' channel threads. The agents stay.")
+                    .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } footer: {
+                Button("Cancel") { model.mainSheet = nil }.buttonStyle(.cbGhost)
+                Button("Delete Channel") {
+                    model.deleteChannel(id)
+                    model.mainSheet = nil
+                }
+                .buttonStyle(.cbDanger)
+            }
+        case .deleteChannelHistory(let id):
+            CBSheetPanel(title: String(localized: "Delete History"), width: 440, close: { model.mainSheet = nil }) {
+                Text("Delete this channel's messages?").font(.system(size: 14, weight: .medium))
+                Text("The messages go, and the members forget them. The channel setup stays.")
+                    .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } footer: {
+                Button("Cancel") { model.mainSheet = nil }.buttonStyle(.cbGhost)
+                Button("Delete") {
+                    try? model.database?.deleteChannelHistory(channelId: id)
+                    model.mainSheet = nil
+                }
+                .buttonStyle(.cbDanger)
+            }
         case .deleteFile(let file):
             CBSheetPanel(title: String(localized: "Move to Trash"), width: 420, close: { model.mainSheet = nil }) {
                 Text("Move “\(file.name)” to the Trash?").font(.system(size: 14, weight: .medium))

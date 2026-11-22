@@ -127,6 +127,10 @@ extension AppModel {
 
     func markSeen(_ agentId: String) {
         if unseenReplies[agentId] != nil { unseenReplies[agentId] = nil }
+        // Opening the chat clears Mark Unread.
+        if agent(id: agentId)?.markedUnread == true {
+            try? database?.setChatFlag(.markedUnread, false, id: agentId, kind: .agent)
+        }
     }
 
     /// True when the person is looking at this thread: in the open dock panel, or in the main window

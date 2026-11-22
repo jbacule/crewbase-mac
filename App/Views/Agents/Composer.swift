@@ -18,17 +18,40 @@ struct ComposerConfig {
     /// ⌘Return; nil when the composer has no background send.
     var sendInBackground: ((String) -> Void)?
     var stop: () -> Void
+    /// Replaces "Message <Name>".
+    var placeholder: String?
+    /// Overrides the thread's busy state (channels: any member running).
+    var busy: Bool?
+    /// Tab or Return in the field; returns true when handled (accepts the highlighted @ suggestion).
+    var onTab: (() -> Bool)?
+    /// Up and Down arrows in the field; returns true when handled (moves through @ suggestions).
+    var onArrow: ((_ up: Bool) -> Bool)?
 }
 
 struct Composer: View {
     @Environment(AppModel.self) private var model
-    let agent: Agent
+    /// Who the composer writes to, for the placeholder and accessibility label.
+    let name: String
+    /// Whose pending attachments show (an agent id); nil hides attachments.
+    let attachmentKey: String?
     @Binding var text: String
     let config: ComposerConfig
     @State private var height: CGFloat = 22
     @State private var focused = false
 
-    private var busy: Bool { model.isThreadBusy(config.threadId) }
+    init(agent: Agent, text: Binding<String>, config: ComposerConfig) {
+        self.init(name: agent.name, attachmentKey: agent.id, text: text, config: config)
+    }
+
+    init(name: String, attachmentKey: String?, text: Binding<String>, config: ComposerConfig) {
+        self.name = name
+        self.attachmentKey = attachmentKey
+        self._text = text
+        self.config = config
+    }
+
+    private var allowsAttachments: Bool { config.allowsAttachments && attachmentKey != nil }
+    private var busy: Bool { config.busy ?? model.isThreadBusy(config.threadId) }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -38,19 +61,21 @@ struct Composer: View {
                     .foregroundStyle(Theme.error)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            let files = config.allowsAttachments ? model.pendingAttachments[agent.id] ?? [] : []
+            let files = allowsAttachments ? attachmentKey.flatMap { model.pendingAttachments[$0] } ?? [] : []
             if !files.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(files, id: \.self) { url in
-                            AttachmentChip(name: url.lastPathComponent) { model.removeAttachment(url, agentId: agent.id) }
+                            AttachmentChip(name: url.lastPathComponent) {
+                                if let key = attachmentKey { model.removeAttachment(url, agentId: key) }
+                            }
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(alignment: .bottom, spacing: 6) {
-                if config.allowsAttachments {
+                if allowsAttachments {
                     Button(action: model.chooseAttachments) {
                         Image(systemName: "paperclip").font(.system(size: 15))
                     }
@@ -60,7 +85,7 @@ struct Composer: View {
                 }
                 ZStack(alignment: .topLeading) {
                     if text.isEmpty {
-                        Text("Message \(agent.name)")
+                        Text(config.placeholder ?? String(localized: "Message \(name)"))
                             .font(.system(size: 14))
                             .foregroundStyle(Theme.faint)
                             .lineLimit(1)
@@ -68,14 +93,15 @@ struct Composer: View {
                             .allowsHitTesting(false)
                     }
                     ComposerTextView(text: $text, height: $height, focused: $focused, focusToken: config.focusToken,
-                                     onCommandSubmit: config.sendInBackground == nil ? nil : { submitInBackground() }) {
+                                     onCommandSubmit: config.sendInBackground == nil ? nil : { submitInBackground() },
+                                     onTab: config.onTab, onArrow: config.onArrow) {
                         submit()
                     }
                     .frame(height: height)
-                    .accessibilityLabel("Message \(agent.name)")
+                    .accessibilityLabel(config.placeholder ?? String(localized: "Message \(name)"))
                 }
                 .padding(.vertical, 6)
-                .padding(.leading, config.allowsAttachments ? 0 : 6)
+                .padding(.leading, allowsAttachments ? 0 : 6)
 
                 if busy {
                     Button(action: config.stop) {
@@ -130,7 +156,7 @@ struct Composer: View {
     private func submit() {
         guard !busy else { return }
         let value = text
-        let hasFiles = config.allowsAttachments && !(model.pendingAttachments[agent.id] ?? []).isEmpty
+        let hasFiles = allowsAttachments && !(attachmentKey.flatMap { model.pendingAttachments[$0] } ?? []).isEmpty
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasFiles else { return }
         text = ""
         config.send(value)
@@ -155,6 +181,8 @@ struct ComposerTextView: NSViewRepresentable {
     var focusToken: Int
     /// ⌘Return; returns true when handled.
     var onCommandSubmit: (() -> Bool)?
+    var onTab: (() -> Bool)?
+    var onArrow: ((Bool) -> Bool)?
     var onSubmit: () -> Void
 
     static let minHeight: CGFloat = 22
@@ -232,12 +260,17 @@ struct ComposerTextView: NSViewRepresentable {
         }
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            if selector == #selector(NSResponder.insertTab(_:)) { return parent.onTab?() ?? false }
+            if selector == #selector(NSResponder.moveUp(_:)) { return parent.onArrow?(true) ?? false }
+            if selector == #selector(NSResponder.moveDown(_:)) { return parent.onArrow?(false) ?? false }
             guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
             let flags = NSApp.currentEvent?.modifierFlags ?? []
             if flags.contains(.shift) || flags.contains(.option) {
                 textView.insertNewlineIgnoringFieldEditor(nil)
                 return true
             }
+            // Return picks the highlighted @ suggestion when the list is open.
+            if parent.onTab?() == true { return true }
             parent.onSubmit()
             return true
         }

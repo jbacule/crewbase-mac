@@ -4,20 +4,25 @@ import SwiftUI
 
 struct ChatView: View {
     @Environment(AppModel.self) private var model
+    let agentId: String
     @State private var threads: [ChatThread] = []
+    @State private var openTabs: [String] = []
     @State private var messages: [ChatMessage] = []
     @State private var draft = ""
     @State private var dropTargeted = false
 
     var body: some View {
-        if let agent = model.selectedAgent {
+        if let agent = model.agent(id: agentId) {
+            let threadId = model.threadId(for: agent.id)
             VStack(spacing: 0) {
-                ChatHeader(agent: agent, threads: threads)
+                ChatHeader(agent: agent, threads: threads, openTabs: openTabs)
                 Rectangle().fill(Theme.line).frame(height: 1)
-                MessagesList(agent: agent, messages: messages)
+                MessagesList(agent: agent, messages: messages,
+                             newAfter: model.newDividerAfter[agent.id])
                 Composer(agent: agent, text: $draft, config: ComposerConfig(
-                    threadId: model.selectedThreadId, focusToken: model.composerFocusToken, error: model.sendError,
-                    send: { model.send($0) }, stop: { model.stop() }))
+                    threadId: threadId, focusToken: model.composerFocusToken, error: model.sendError,
+                    send: { model.send($0, agentId: agent.id) }, stop: { model.stop(agentId: agent.id) },
+                    placeholder: placeholder(agent)))
             }
             .background(Theme.ground)
             .overlay {
@@ -38,18 +43,36 @@ struct ChatView: View {
                 return true
             } isTargeted: { dropTargeted = $0 }
             .task(id: agent.id) { await observeThreads(agent.id) }
-            .task(id: model.selectedThreadId) { await observeMessages(model.selectedThreadId) }
+            .task(id: agent.id) { await observeTabs(agent.id) }
+            .task(id: threadId) { await observeMessages(threadId) }
         } else {
             ContentUnavailableView("No Agent Selected", systemImage: "person.crop.circle.badge.questionmark",
                                    description: Text("Pick an agent on the left, or create one with +."))
         }
     }
 
+    private func placeholder(_ agent: Agent) -> String? {
+        if model.draftThreadAgents.contains(agent.id) { return String(localized: "New thread with \(agent.name)") }
+        if model.selectedThreadByAgent[agent.id] != nil { return String(localized: "Message \(agent.name) in this thread") }
+        return nil
+    }
+
     private func observeThreads(_ agentId: String) async {
         guard let db = model.database else { return }
         threads = []
         do {
-            for try await value in db.observeThreads(agentId: agentId) { threads = value }
+            for try await value in db.observeThreads(agentId: agentId) {
+                threads = value
+                model.refreshMainThread(agentId)
+            }
+        } catch {}
+    }
+
+    private func observeTabs(_ agentId: String) async {
+        guard let db = model.database else { return }
+        openTabs = []
+        do {
+            for try await value in db.observeOpenTabs(agentId: agentId) { openTabs = value }
         } catch {}
     }
 
@@ -64,76 +87,47 @@ struct ChatView: View {
 
 // MARK: - Header
 
+/// The agent's main chat tab, its open side-thread tabs (a draft "New Thread" tab too), "+" and ▾.
 private struct ChatHeader: View {
     @Environment(AppModel.self) private var model
     let agent: Agent
     let threads: [ChatThread]
-
-    var currentThread: ChatThread? {
-        threads.first { $0.id == model.selectedThreadId }
-    }
+    let openTabs: [String]
 
     var body: some View {
-        HStack(spacing: 10) {
+        let onSide = model.isOnSideThread(agent.id)
+        HStack(spacing: 6) {
             Button {
-                model.inspectorPage = .main
-                model.inspectorOpen.toggle()
+                model.openThread(nil, agentId: agent.id)
             } label: {
                 HStack(spacing: 8) {
                     AgentAvatar(emoji: agent.avatar, color: agent.color, size: 26, spaceColor: model.spaceColor(for: agent))
-                    // One line always: the name truncates only after the thread title and model chip gave way.
                     Text(agent.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(minWidth: 110, alignment: .leading)
+                .padding(.leading, 4)
+                .padding(.trailing, 10)
+                .frame(height: 34)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(onSide ? .clear : Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(onSide ? .clear : Theme.lineStrong))
+                .frame(maxWidth: 200, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(CBPlainFocusStyle(radius: 9))
             .focusEffectDisabled()
             .help(model.space(for: agent).map { "\(agent.name) · \($0.name)" } ?? agent.name)
             .layoutPriority(3)
-            .accessibilityLabel("Agent \(agent.name), open settings")
+            .accessibilityLabel("\(agent.name), main chat")
+            .accessibilityAddTraits(onSide ? [] : [.isSelected])
 
-            Text("/").foregroundStyle(Theme.faint)
+            Rectangle().fill(Theme.line).frame(width: 1, height: 20).padding(.horizontal, 2)
 
-            CBMenuButton(accessibilityLabel: String(localized: "Chats")) {
-                HStack(spacing: 5) {
-                    Text(currentThread?.title ?? String(localized: "New Chat"))
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.muted)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.faint)
-                }
-                .frame(minWidth: 44, maxWidth: 320, alignment: .leading)
-                .contentShape(Rectangle())
-            } menu: {
-                CBMenu(width: 340) {
-                    CBMenuRow(title: String(localized: "New Chat"), symbol: "square.and.pencil") { model.newChat() }
-                    if !threads.isEmpty {
-                        CBMenuSeparator()
-                        CBMenuGroupLabel(String(localized: "Recent Chats"))
-                        ScrollView {
-                            VStack(spacing: 1) {
-                                ForEach(threads) { thread in
-                                    let tag = thread.source == .chat ? "" : " · \(thread.source.rawValue.capitalized)"
-                                    CBMenuRow(title: thread.title,
-                                              subtitle: RelativeTime.string(fromMillis: thread.updatedAt) + tag,
-                                              checked: thread.id == model.selectedThreadId) {
-                                        model.openThread(thread.id, agentId: agent.id)
-                                    }
-                                }
-                            }
-                        }
-                        .frame(maxHeight: 360)
-                        .fixedSize(horizontal: false, vertical: threads.count < 8)
-                    }
-                }
-            }
-            .help("Chats")
-
-            Spacer(minLength: 6)
+            ThreadTabStrip(agent: agent, threads: threads, openTabs: openTabs)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
 
             // The full chip when it fits, else provider mark + short model name.
             ViewThatFits(in: .horizontal) {
@@ -142,22 +136,180 @@ private struct ChatHeader: View {
             }
             .layoutPriority(2)
 
-            Button { model.newChat() } label: { Image(systemName: "square.and.pencil") }
-                .buttonStyle(CBIconButtonStyle(bordered: true))
-                .help("New Chat")
-                .accessibilityLabel("New Chat")
             Button {
+                model.selectAgent(agent.id)
                 model.inspectorPage = .main
                 model.inspectorOpen.toggle()
             } label: { Image(systemName: "slider.horizontal.3") }
-                .buttonStyle(CBIconButtonStyle(on: model.inspectorOpen, bordered: true))
+                .buttonStyle(CBIconButtonStyle(on: model.inspectorOpen && model.selectedAgentId == agent.id, bordered: true))
                 .help("Agent Settings")
                 .accessibilityLabel("Agent Settings")
         }
-        .padding(.leading, 18)
+        .padding(.leading, 12)
         .padding(.trailing, 14)
         .frame(height: 52)
         .background(Theme.ground)
+    }
+}
+
+/// Open side threads as tabs. Tabs that don't fit are hidden (they stay in ▾); the active tab always shows.
+private struct ThreadTabStrip: View {
+    @Environment(AppModel.self) private var model
+    let agent: Agent
+    let threads: [ChatThread]
+    let openTabs: [String]
+
+    struct Tab: Identifiable, Equatable {
+        /// A thread id, or "draft".
+        var id: String
+        var title: String
+        var isDraft: Bool
+    }
+
+    static let draftId = "draft"
+
+    var tabs: [Tab] {
+        var list = openTabs.compactMap { id in
+            threads.first { $0.id == id }.map { Tab(id: id, title: $0.title, isDraft: false) }
+        }
+        if model.draftThreadAgents.contains(agent.id) {
+            list.append(Tab(id: Self.draftId, title: String(localized: "New Thread"), isDraft: true))
+        }
+        return list
+    }
+
+    var activeId: String? {
+        if model.draftThreadAgents.contains(agent.id) { return Self.draftId }
+        return model.selectedThreadByAgent[agent.id]
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let tabs = self.tabs
+            let widths = tabs.map { Self.width(ThreadTabTitle.short($0.title)) + 6 }
+            let active = tabs.firstIndex { $0.id == activeId }
+            // "+" and ▾ need about 62 points.
+            let shown = ThreadTabLayout.visible(widths, active: active, available: Double(geometry.size.width) - 62)
+            HStack(spacing: 6) {
+                ForEach(shown, id: \.self) { index in
+                    ThreadTabView(agent: agent, tab: tabs[index], active: tabs[index].id == activeId)
+                }
+                Button { model.newThread(agentId: agent.id) } label: {
+                    Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
+                }
+                .buttonStyle(CBIconButtonStyle(size: 28))
+                .help("New Thread (⌘T)")
+                .accessibilityLabel("New Thread")
+                ThreadPickerButton(agent: agent, threads: threads)
+            }
+            .frame(maxHeight: .infinity, alignment: .center)
+        }
+        .frame(height: 34)
+        .frame(minWidth: 70)
+    }
+
+    /// The tab's width at 13 pt: title, padding, and the leading icon or ✕.
+    static func width(_ title: String) -> Double {
+        let text = (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width
+        return Double(ceil(text)) + 20 + 19
+    }
+}
+
+private struct ThreadTabView: View {
+    @Environment(AppModel.self) private var model
+    let agent: Agent
+    let tab: ThreadTabStrip.Tab
+    let active: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Group {
+                if hovering {
+                    Button {
+                        model.closeTab(tab.isDraft ? nil : tab.id, agentId: agent.id)
+                    } label: {
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.muted)
+                            .frame(width: 13, height: 13)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .accessibilityLabel("Close \(tab.title)")
+                } else {
+                    Image(systemName: tab.isDraft ? "square.and.pencil" : "arrow.triangle.branch")
+                        .font(.system(size: 11, weight: .medium))
+                        .frame(width: 13, height: 13)
+                }
+            }
+            Text(ThreadTabTitle.short(tab.title)).font(.system(size: 13)).lineLimit(1).fixedSize()
+        }
+        .foregroundStyle(active ? Theme.text : Theme.muted)
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(active ? Theme.card : (hovering ? Theme.card.opacity(0.6) : .clear)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(active ? Theme.lineStrong : .clear))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture {
+            if tab.isDraft { model.newThread(agentId: agent.id) } else { model.openThread(tab.id, agentId: agent.id) }
+        }
+        .help(tab.title)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(active ? [.isButton, .isSelected] : [.isButton])
+    }
+}
+
+/// ▾: New Thread, then every side thread newest first with its time (and a source tag for task,
+/// routine and workflow threads). Choosing one opens it as a tab, or focuses its tab.
+private struct ThreadPickerButton: View {
+    @Environment(AppModel.self) private var model
+    let agent: Agent
+    let threads: [ChatThread]
+
+    var body: some View {
+        let main = model.mainThreadByAgent[agent.id]
+        let side = threads.filter { $0.id != main }
+        CBMenuButton(accessibilityLabel: String(localized: "All Threads")) {
+            Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+                .frame(width: 24, height: 28)
+                .contentShape(Rectangle())
+        } menu: {
+            CBMenu(width: 320) {
+                CBMenuRow(title: String(localized: "New Thread"), symbol: "plus") { model.newThread(agentId: agent.id) }
+                if !side.isEmpty {
+                    CBMenuSeparator()
+                    ScrollView {
+                        VStack(spacing: 1) {
+                            ForEach(side) { thread in
+                                let tag = thread.source == .chat ? "" : " · \(UsageLabel.source(thread.source.rawValue))"
+                                CBMenuRow(title: thread.title, subtitle: ThreadTime.string(thread.updatedAt) + tag,
+                                          checked: thread.id == model.selectedThreadByAgent[agent.id]) {
+                                    model.openThread(thread.id, agentId: agent.id)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 360)
+                    .fixedSize(horizontal: false, vertical: side.count < 8)
+                }
+            }
+        }
+        .help("All Threads")
+    }
+}
+
+/// "9:47 AM" today, else a short date.
+enum ThreadTime {
+    static func string(_ ms: Int64, now: Date = Date()) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+        if Calendar.current.isDate(date, inSameDayAs: now) {
+            return date.formatted(date: .omitted, time: .shortened)
+        }
+        return date.formatted(.dateTime.month(.abbreviated).day())
     }
 }
 

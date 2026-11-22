@@ -215,3 +215,18 @@ extension AppDatabase {
         }
     }
 }
+
+/// One of the chat list row menu's switches.
+public enum ChatListFlag: String, Sendable, CaseIterable {
+    case pinned, muted, hidden, markedUnread
+}
+
+extension AppDatabase {
+    /// Sets Pin, Mute, Hide or Mark Unread on an agent or a channel.
+    public func setChatFlag(_ flag: ChatListFlag, _ value: Bool, id: String, kind: ChatListEntry.Kind) throws {
+        let table = kind == .agent ? "agent" : "channel"
+        try writer.write { db in
+            try db.execute(sql: "UPDATE \(table) SET \(flag.rawValue) = ? WHERE id = ?", arguments: [value, id])
+        }
+    }
+}

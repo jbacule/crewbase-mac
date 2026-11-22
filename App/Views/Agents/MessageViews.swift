@@ -19,6 +19,8 @@ struct MessagesList: View {
     @Environment(\.compactChat) private var compact
     let agent: Agent
     let messages: [ChatMessage]
+    /// Shows a "NEW" divider above the first reply after this time.
+    var newAfter: Int64?
 
     private var liveLength: Int {
         messages.last.flatMap { model.live[$0.id]?.text.count } ?? 0
@@ -31,7 +33,11 @@ struct MessagesList: View {
                     if messages.isEmpty {
                         ChatHello(agent: agent)
                     }
+                    let firstNew = newAfter.flatMap { after in
+                        messages.first { $0.role == .assistant && $0.createdAt > after }?.id
+                    }
                     ForEach(messages) { message in
+                        if message.id == firstNew { NewDivider() }
                         switch message.role {
                         case .user: UserBubble(message: message)
                         case .assistant: AgentReply(message: message, live: message.isStreaming ? model.live[message.id] : nil)
@@ -49,6 +55,18 @@ struct MessagesList: View {
             .onChange(of: liveLength) { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: messages.last?.content.count) { proxy.scrollTo("bottom", anchor: .bottom) }
         }
+    }
+}
+
+/// A thin "NEW" line above the first reply that arrived while the chat was away.
+struct NewDivider: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1)
+            Text("NEW").font(.system(size: 10, weight: .bold)).tracking(0.6).foregroundStyle(Theme.accentText)
+            Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1)
+        }
+        .accessibilityLabel("New messages")
     }
 }
 

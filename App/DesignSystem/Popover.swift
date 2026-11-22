@@ -377,3 +377,58 @@ extension View {
         }
     }
 }
+
+// MARK: - Toast
+
+/// A short message at the bottom of the window, with an optional action (e.g. Undo).
+struct CBToastMessage: Identifiable {
+    let id = UUID()
+    let text: String
+    var actionTitle: String?
+    var action: (@MainActor () -> Void)?
+}
+
+struct CBToast: View {
+    let message: CBToastMessage
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(message.text).font(.system(size: 13)).foregroundStyle(Theme.text).lineLimit(1)
+            if let title = message.actionTitle, let action = message.action {
+                Button(title) {
+                    action()
+                    dismiss()
+                }
+                .buttonStyle(CBLinkButtonStyle())
+            }
+            Button(action: dismiss) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                .buttonStyle(CBIconButtonStyle(size: 22))
+                .accessibilityLabel("Dismiss")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: Theme.menuRadius, style: .continuous).fill(Theme.panel))
+        .overlay(RoundedRectangle(cornerRadius: Theme.menuRadius, style: .continuous).strokeBorder(Theme.lineStrong))
+        .shadow(color: .black.opacity(0.4), radius: 14, y: 8)
+        .task(id: message.id) {
+            try? await Task.sleep(for: .seconds(6))
+            dismiss()
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    /// Shows `message` as a toast at the bottom of this view.
+    func cbToast(_ message: CBToastMessage?, dismiss: @escaping () -> Void) -> some View {
+        overlay(alignment: .bottom) {
+            if let message {
+                CBToast(message: message, dismiss: dismiss)
+                    .padding(.bottom, 22)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+}
