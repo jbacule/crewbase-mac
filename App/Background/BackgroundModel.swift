@@ -186,6 +186,8 @@ extension AppModel {
     func markSeen(_ agentId: String) {
         if unseenReplies[agentId] != nil { unseenReplies[agentId] = nil }
         if unseenReplyText[agentId] != nil { unseenReplyText[agentId] = nil }
+        // The island's Done pill is about this chat: it has been seen.
+        if finishedWork.contains(where: { $0.chatId == agentId }) { finishedWork.removeAll { $0.chatId == agentId } }
         // Opening the chat clears Mark Unread.
         if agent(id: agentId)?.markedUnread == true {
             try? database?.setChatFlag(.markedUnread, false, id: agentId, kind: .agent)

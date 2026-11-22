@@ -313,7 +313,8 @@ struct Composer: View {
     private func submitInBackground() -> Bool {
         guard let sendInBackground = config.sendInBackground else { return false }
         let value = text
-        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+        let hasFiles = allowsAttachments && !(attachmentKey.flatMap { model.pendingAttachments[$0] } ?? []).isEmpty
+        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasFiles else { return true }
         text = ""
         sendInBackground(value)
         return true

@@ -534,6 +534,11 @@ final class DockController {
             if agentId != id || threadId != thread { draft = "" }
             agentId = id
             threadId = thread
+        } else if let waiting = model.needsYouTasks.first(where: { $0.agentId == id })?.threadId {
+            // A finished background task is what the avatar's dot points at: show it.
+            if agentId != id || threadId != waiting { draft = "" }
+            agentId = id
+            threadId = waiting
         } else if agentId != id || threadId == nil || picking || channelId != nil {
             if agentId != id { draft = "" }
             agentId = id
@@ -545,6 +550,7 @@ final class DockController {
         notice = nil
         error = nil
         model.markSeen(id)
+        model.markTaskOpened(threadId: threadId)
         expand()
     }
 
@@ -733,7 +739,7 @@ final class DockController {
     func sendInBackground(_ text: String) {
         guard shownChannelId == nil, let id = agentId, let agent = model.agent(id: id) else { return }
         error = nil
-        if model.startTask(agentId: id, prompt: text) != nil {
+        if model.startTask(agentId: id, prompt: text, withAttachments: true) != nil {
             notice = String(localized: "Started a background task for \(agent.name).")
         } else {
             error = model.sendError ?? String(localized: "Couldn't start the task.")

@@ -470,6 +470,13 @@ final class AppModel {
         composerFocusToken += 1
     }
 
+    /// Opening a finished task's chat, in the main window or the dock, marks it done (PRD 7.5).
+    func markTaskOpened(threadId: String?) {
+        guard let threadId, let task = tasks.first(where: { $0.threadId == threadId }),
+              task.status.opened != task.status else { return }
+        try? database?.markTaskOpened(id: task.id)
+    }
+
     func refreshMainThread(_ agentId: String) {
         if let main = try? database?.mainThread(agentId: agentId) { mainThreadByAgent[agentId] = main.id }
     }
@@ -477,10 +484,7 @@ final class AppModel {
     /// Opens a thread: the main chat, or a side thread as a tab (focusing its tab if already open).
     func openThread(_ threadId: String?, agentId: String) {
         markSeen(agentId)
-        // Opening a finished task's chat marks it done (PRD 7.5).
-        if let threadId, let task = tasks.first(where: { $0.threadId == threadId }), task.status.opened != task.status {
-            try? database?.markTaskOpened(id: task.id)
-        }
+        markTaskOpened(threadId: threadId)
         area = .agents
         if selectedAgentId != agentId { selectAgent(agentId) }
         draftThreadAgents.remove(agentId)
@@ -594,6 +598,7 @@ final class AppModel {
             }
             busyThreads[target] = agentId
             markSeen(agentId)
+            markTaskOpened(threadId: target)
             Task { [weak self] in
                 do {
                     if steer {
@@ -622,10 +627,17 @@ final class AppModel {
     /// Runs `prompt` as a background task: a task row and its own thread (source `task`). The task moves
     /// to Needs You, Failed or Stopped when the run ends.
     @discardableResult
-    func startTask(agentId: String, prompt raw: String) -> TaskRecord? {
-        let prompt = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty, let db = database, let queue else { return nil }
+    func startTask(agentId: String, prompt raw: String, withAttachments: Bool = false) -> TaskRecord? {
+        var prompt = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let files = withAttachments ? pendingAttachments[agentId] ?? [] : []
+        guard !prompt.isEmpty || !files.isEmpty, let db = database, let queue else { return nil }
+        if prompt.isEmpty { prompt = String(localized: "Please take a look at the attached files.") }
         do {
+            var attachments: [String] = []
+            if !files.isEmpty, let agent = agents.first(where: { $0.id == agentId })?.agent {
+                attachments = try LibraryScanner.prepareUploads(files, workspace: URL(fileURLWithPath: agent.workspaceDir))
+                pendingAttachments[agentId] = nil
+            }
             let task = try db.createTask(agentId: agentId, prompt: prompt)
             guard let threadId = task.threadId else { return nil }
             taskByThread[threadId] = task.id
@@ -635,7 +647,7 @@ final class AppModel {
                 var status = TaskStatus.failed
                 var summary = ""
                 do {
-                    let result = try await queue.send(agentId: agentId, threadId: threadId, text: prompt, source: .task)
+                    let result = try await queue.send(agentId: agentId, threadId: threadId, text: prompt, attachments: attachments, source: .task)
                     status = TaskStatus(finished: result.status)
                     summary = TaskRecord.summarize(result.error.map { "Failed: \($0)" } ?? result.text)
                 } catch RunQueueError.stopped {
@@ -644,6 +656,8 @@ final class AppModel {
                     summary = TaskRecord.summarize(error.localizedDescription)
                     self?.busyThreads[threadId] = nil
                 }
+                // A task whose chat is on screen when it ends has been seen.
+                if status == .needsYou, self?.isShowing(threadId: threadId, agentId: agentId) == true { status = .done }
                 try? db.updateTask(id: task.id, status: status, summary: summary)
                 self?.taskByThread[threadId] = nil
                 self?.taskEnded(task, status: status, summary: summary)

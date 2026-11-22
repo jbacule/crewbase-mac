@@ -139,6 +139,20 @@ extension DebugAutomation {
             }
             await pause(300)
             log.info("debug: p14 draft=\(dock.draft, privacy: .public)")
+        case "state":
+            // What the dock dots and the island show.
+            let tasks = model.needsYouTasks.map { "\($0.agentId.prefix(6))/\($0.threadId?.prefix(6) ?? "-")" }
+            log.info("debug: p14 state [\(arg, privacy: .public)] needsYouTasks=\(tasks.joined(separator: ","), privacy: .public) unseen=\(model.unseenReplies.count) island=\(model.islandItems.map { "\($0.kind)" }.joined(separator: ","), privacy: .public) dockThread=\(dock.threadId?.prefix(6) ?? "-", privacy: .public) busy=\(model.busyThreads.count)")
+        case "taskLog":
+            // After ⌘Return: the pending files, then the newest task's thread once its run ends.
+            let pending = dock.agentId.flatMap { model.pendingAttachments[$0] }?.count ?? 0
+            log.info("debug: p14 task pending=\(pending) tasks=\(model.tasks.count) running=\(model.taskByThread.count)")
+            for _ in 0..<600 where !model.taskByThread.isEmpty { await pause(200) }
+            if let thread = model.tasks.first?.threadId {
+                for message in ((try? model.database?.messages(threadId: thread)) ?? []) {
+                    log.info("debug: p14 task msg \(message.role.rawValue, privacy: .public) files=\(message.meta.attachments?.count ?? 0) status=\(message.meta.status?.rawValue ?? "-", privacy: .public) text=\(message.content.prefix(160), privacy: .public)")
+                }
+            }
         case "key":
             pressKey(arg, dock: dock)
             await pause(600)
