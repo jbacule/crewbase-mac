@@ -300,4 +300,17 @@ final class CodingTests: XCTestCase {
                                                                  branch: "main", baseBranch: "main", title: "x"))
         XCTAssertNotEqual(try db.mainThread(agentId: agent.id)?.id, coding.id)
     }
+
+    // MARK: Computer Use crop
+
+    func testAppScreenshotsCropToTheAppsWindows() {
+        let display = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let rect = ScreenshotGeometry.appRect(windows: [CGRect(x: 100, y: 80, width: 420, height: 300),
+                                                        CGRect(x: 600, y: 500, width: 10, height: 10)], display: display)
+        XCTAssertEqual(rect, CGRect(x: 88, y: 68, width: 444, height: 324))
+        XCTAssertNil(ScreenshotGeometry.appRect(windows: [], display: display))
+        // A click in the cropped image lands on the window.
+        let geometry = ScreenshotGeometry(captureRect: rect!, imageSize: CGSize(width: 888, height: 648))
+        XCTAssertEqual(geometry.screenPoint(x: 24, y: 24), CGPoint(x: 100, y: 80))
+    }
 }

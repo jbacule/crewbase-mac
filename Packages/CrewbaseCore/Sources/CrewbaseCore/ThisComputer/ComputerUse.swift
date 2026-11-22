@@ -167,6 +167,16 @@ public struct ScreenshotGeometry: Codable, Sendable, Equatable {
         self.imageSize = imageSize
     }
 
+    /// The area to capture for one app: its windows with a little margin, kept on the display. Nil when
+    /// it has no windows there (capture the whole display then). All rects are global, top-left origin.
+    public static func appRect(windows: [CGRect], display: CGRect, padding: CGFloat = 12) -> CGRect? {
+        let onDisplay = windows.filter { $0.intersects(display) && $0.width > 40 && $0.height > 40 }
+        guard let first = onDisplay.first else { return nil }
+        let union = onDisplay.dropFirst().reduce(first) { $0.union($1) }
+        let rect = union.insetBy(dx: -padding, dy: -padding).intersection(display)
+        return rect.isNull || rect.isEmpty ? nil : rect.integral
+    }
+
     /// The pixel size of a screenshot of `points` at `scale` (backing scale), fitted to `maxLongSide`.
     public static func imageSize(points: CGSize, scale: CGFloat, maxLongSide: CGFloat = maxLongSide) -> CGSize {
         let px = CGSize(width: points.width * scale, height: points.height * scale)

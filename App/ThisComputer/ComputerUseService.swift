@@ -189,8 +189,10 @@ final class ComputerUseService {
             throw Refusal("\(name) isn't running or has no windows on screen. Use list_apps or open_app first.")
         }
         let filter: SCContentFilter
-        let captureRect: CGRect
+        var captureRect: CGRect
         let scale: CGFloat
+        /// Part of the display to capture (display-local points): one app's windows, not the whole screen.
+        var sourceRect: CGRect?
         var label = "the main display"
         let displayID = CGMainDisplayID()
         if let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first {
@@ -204,6 +206,15 @@ final class ComputerUseService {
             }
             captureRect = CGDisplayBounds(display.displayID)
             scale = Self.backingScale(displayID: display.displayID)
+            if let target {
+                let frames = content.windows.filter {
+                    $0.owningApplication?.processID == target.processID && $0.windowLayer == 0 && $0.isOnScreen
+                }.map(\.frame)
+                if let rect = ScreenshotGeometry.appRect(windows: frames, display: captureRect) {
+                    sourceRect = rect.offsetBy(dx: -captureRect.minX, dy: -captureRect.minY)
+                    captureRect = rect
+                }
+            }
         } else if let target, let window = content.windows
             .filter({ $0.owningApplication?.processID == target.processID && $0.windowLayer == 0 && $0.isOnScreen
                 && $0.frame.width > 40 && $0.frame.height > 40 })
@@ -221,6 +232,7 @@ final class ComputerUseService {
         config.width = Int(size.width)
         config.height = Int(size.height)
         config.showsCursor = true
+        if let sourceRect { config.sourceRect = sourceRect }
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         let rep = NSBitmapImageRep(cgImage: image)
         guard let data = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.75]) else {
@@ -290,13 +302,26 @@ final class ComputerUseService {
         return nil
     }
 
-    /// Crewbase never operates its own windows (its prompts, settings or the island).
+    /// Crewbase never operates its own windows (its prompts, settings or the island). Only the window on
+    /// top at the point counts: a Crewbase window behind the app being operated doesn't block it.
     private func ensureNotOwnWindow(at point: CGPoint) throws {
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        let appKitPoint = CGPoint(x: point.x, y: primaryHeight - point.y)
-        if NSApp.windows.contains(where: { $0.isVisible && $0.frame.contains(appKitPoint) }) {
+        if Self.topWindowOwner(at: point) == ProcessInfo.processInfo.processIdentifier {
             throw Refusal("That point is on a Crewbase window. Computer Use doesn't operate Crewbase itself.")
         }
+    }
+
+    /// The process owning the frontmost visible window at a global (top-left origin) point.
+    static func topWindowOwner(at point: CGPoint) -> pid_t? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] else { return nil }
+        for window in list {
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.contains(point) else { continue }
+            // Fully transparent windows (hover zones, empty panels) don't take the click.
+            if let alpha = window[kCGWindowAlpha as String] as? Double, alpha < 0.05 { continue }
+            return (window[kCGWindowOwnerPID as String] as? Int).map { pid_t($0) }
+        }
+        return nil
     }
 
     private func ensureNotCrewbaseFrontmost() throws {
@@ -362,18 +387,19 @@ final class ComputerUseService {
         try ensureNotCrewbaseFrontmost()
         try ensureNotSecure(.type)
         let source = CGEventSource(stateID: .hidSystemState)
-        let units = Array(text.utf16)
-        var index = 0
-        while index < units.count {
-            let chunk = Array(units[index..<min(index + 20, units.count)])
+        // One key event per character: many apps (SwiftUI text fields among them) drop the rest of a
+        // multi-character event.
+        for character in text {
+            let units = Array(String(character).utf16)
             for down in [true, false] {
                 let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
-                chunk.withUnsafeBufferPointer { buffer in
+                event?.flags = []
+                units.withUnsafeBufferPointer { buffer in
                     event?.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: buffer.baseAddress)
                 }
                 event?.post(tap: .cghidEventTap)
             }
-            index += 20
+            usleep(8_000)
         }
         return "Typed \(text.count) characters."
     }
