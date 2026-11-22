@@ -434,7 +434,6 @@ Settings gains a **This Computer** group with four pages.
     - Show Idle Island;
     - Show on Additional Displays;
     - Haptic Feedback (`NSHapticFeedbackManager` on expand and click).
-  - *Settings, Spaces:* "Choose the spaces that show items in the island": a toggle per client space plus Personal, and **Show Spaces That You Add Later**.
   - *Settings, Size:*
     - live previews for Built-in Display and External Display;
     - **Width** and **Height** sliders (60–140%, never smaller than the notch);
