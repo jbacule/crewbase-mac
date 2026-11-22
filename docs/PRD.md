@@ -582,6 +582,13 @@ A companion app for iOS and iPadOS that connects to the Crewbase running on your
 
 **App and distribution:** SwiftUI, universal (iPhone and iPad), iOS 18+, bundle `app.crewbase.ios`. The protocol and models live in a new `CrewbaseMobileKit` package used by both apps. Distributed through TestFlight (internal testing) from App Store Connect; the relay is deployed with `wrangler` from `relay/` in this repo.
 
+**As built (Phase 17)**
+- `Packages/CrewbaseMobileKit`: frames (`MFrame`, `MCommand`), models, pairing (`PairingOffer`, `crewbase://pair?d=…`), `SessionKeys` (X25519 → HKDF per-direction keys and the relay token), `Sealer`/`Opener` (ChaCha20-Poly1305, 4-byte connection prefix + counter, replays dropped), `TextSocket` (relay) and `LANBrowser`/`LANClientSocket` (Bonjour `_crewbase._tcp`, TXT `room`). Tests run against a local relay with `CREWBASE_RELAY_URL`.
+- `relay/`: a plain-JS Worker with a hibernating Durable Object per room. The first Mac to connect claims the room with a secret (only its hash is stored); devices connect with a token the relay stores as a hash; the pairing socket works only while a code is open and only once; frames for an offline phone wait up to 10 minutes (200 max); presence goes both ways so the phone knows when the Mac is offline. APNs JWTs are signed in the Worker with WebCrypto.
+- Mac (`App/Mobile/`): `MobileBridge` (relay connection with backoff, pairing prompt, one session per device, a 1-second snapshot diff, message diffs from database observations, run events from `RunQueue`, commands through the same model functions as the UI), `MobileLANServer` (NWListener with WebSocket, same envelopes, the phone proves itself with its relay token), Settings › This Computer › Mobile. The identity (room, secret, X25519 key) lives in the Keychain; paired devices and their push preferences in settings.
+- Phone (`Mobile/`, target `CrewbaseMobile`, bundle `app.crewbase.ios`, iOS 18): pair by QR or pasted link, LAN first when Prefer Same Wi‑Fi is on, then the relay; chats grouped by space with chips, channels, threads and coding chats, streaming replies with steps, Allow cards, photos, reactions, Needs You, notification preferences (sent to the Mac), an offline cache of the snapshot and the 30 latest chats, and the iPad split view with Return to send and ⌘N for a new chat.
+- Not yet verified: APNs delivery (needs the key) and a TestFlight build (needs the App Store Connect app record).
+
 ## 8. Non-Functional Requirements
 - **Performance:** cold launch under 1 second to an interactive window on Apple silicon; streaming text renders without dropped frames; idle CPU near 0%.
 - **Reliability:** a crashed or killed CLI marks its run as error without affecting others; the database uses WAL mode.

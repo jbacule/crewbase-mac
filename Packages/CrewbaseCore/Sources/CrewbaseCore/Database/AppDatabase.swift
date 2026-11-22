@@ -767,6 +767,15 @@ extension AppDatabase {
     }
 
     /// The agent's main chat: its first chat thread. Every other thread is a side thread (PRD 7.3.2).
+    /// Renames a thread (the phone's Rename, PRD 7.20).
+    public func renameThread(id: String, title: String) throws {
+        let clean = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        guard !clean.isEmpty else { return }
+        try writer.write { db in
+            try db.execute(sql: "UPDATE thread SET title = ?, updatedAt = ? WHERE id = ?", arguments: [clean, nowMillis(), id])
+        }
+    }
+
     public func mainThread(agentId: String) throws -> ChatThread? {
         try writer.read { try Self.fetchMainThread($0, agentId: agentId) }
     }

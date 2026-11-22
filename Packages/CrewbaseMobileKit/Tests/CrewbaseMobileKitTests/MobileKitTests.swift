@@ -1,0 +1,101 @@
+import CryptoKit
+import Foundation
+import Testing
+@testable import CrewbaseMobileKit
+
+@Suite struct MobileKitTests {
+    func pair() throws -> (SessionKeys, SessionKeys) {
+        let mac = Curve25519.KeyAgreement.PrivateKey()
+        let phone = Curve25519.KeyAgreement.PrivateKey()
+        let macSide = try SessionKeys(privateKey: mac, peerPublicKey: phone.publicKey.rawRepresentation, roomId: "room1", deviceId: "dev1")
+        let phoneSide = try SessionKeys(privateKey: phone, peerPublicKey: mac.publicKey.rawRepresentation, roomId: "room1", deviceId: "dev1")
+        return (macSide, phoneSide)
+    }
+
+    @Test func bothSidesDeriveTheSameKeysAndToken() throws {
+        let (mac, phone) = try pair()
+        #expect(mac.relayToken == phone.relayToken)
+        #expect(mac.relayToken.count == 64)
+        var sealer = Sealer(key: mac.macToDevice)
+        var opener = Opener(key: phone.macToDevice)
+        let box = try sealer.seal(Data("hello".utf8))
+        #expect(try opener.open(box) == Data("hello".utf8))
+    }
+
+    @Test func otherDeviceOrRoomGetsDifferentKeys() throws {
+        let mac = Curve25519.KeyAgreement.PrivateKey()
+        let phone = Curve25519.KeyAgreement.PrivateKey()
+        let a = try SessionKeys(privateKey: mac, peerPublicKey: phone.publicKey.rawRepresentation, roomId: "r", deviceId: "d1")
+        let b = try SessionKeys(privateKey: mac, peerPublicKey: phone.publicKey.rawRepresentation, roomId: "r", deviceId: "d2")
+        #expect(a.relayToken != b.relayToken)
+        var sealer = Sealer(key: a.macToDevice)
+        var opener = Opener(key: b.macToDevice)
+        #expect(throws: MobileCryptoError.badBox) { try opener.open(try sealer.seal(Data("x".utf8))) }
+    }
+
+    @Test func directionsUseDifferentKeys() throws {
+        let (mac, phone) = try pair()
+        var sealer = Sealer(key: mac.macToDevice)
+        var wrong = Opener(key: phone.deviceToMac)
+        #expect(throws: MobileCryptoError.badBox) { try wrong.open(try sealer.seal(Data("x".utf8))) }
+    }
+
+    @Test func replayAndTamperingAreRejected() throws {
+        let (mac, phone) = try pair()
+        var sealer = Sealer(key: phone.deviceToMac)
+        var opener = Opener(key: mac.deviceToMac)
+        let first = try sealer.seal(Data("1".utf8))
+        let second = try sealer.seal(Data("2".utf8))
+        _ = try opener.open(first)
+        _ = try opener.open(second)
+        #expect(throws: MobileCryptoError.replay) { try opener.open(first) }
+        var tampered = try sealer.seal(Data("3".utf8))
+        tampered[tampered.count - 1] ^= 1
+        #expect(throws: MobileCryptoError.badBox) { try opener.open(tampered) }
+        // A new connection (new prefix) starts its own counter.
+        var sealer2 = Sealer(key: phone.deviceToMac)
+        #expect(try opener.open(try sealer2.seal(Data("4".utf8))) == Data("4".utf8))
+    }
+
+    @Test func pairingOfferRoundTripsThroughURL() throws {
+        let offer = PairingOffer(relay: "https://relay.example.workers.dev", room: "abc", macKey: Data([1, 2, 255]).base64URL,
+                                 code: "ABCDEFGHJK", exp: 123, mac: "Jo’s MacBook")
+        #expect(offer.url.absoluteString.hasPrefix("crewbase://pair?d="))
+        #expect(PairingOffer(url: offer.url) == offer)
+        #expect(PairingOffer(string: offer.url.absoluteString + "\n") == offer)
+        #expect(offer.macPublicKey == Data([1, 2, 255]))
+        #expect(PairingOffer(string: "https://example.com") == nil)
+    }
+
+    @Test func framesRoundTrip() throws {
+        let frames: [MFrame] = [
+            .hello(version: 1, deviceName: "iPhone", model: "iPhone17,1"),
+            .subscribe(.thread(agentId: "a", threadId: "t")),
+            .command(id: "c1", .send(chat: .agent(agentId: "a", threadId: nil), text: "hi", uploadIds: [])),
+            .command(id: "c2", .answer(needsYouId: "n", kind: .command, allow: true, always: false)),
+            .upload(id: "u", name: "photo.jpg", index: 0, count: 1, data: Data([0, 1, 2])),
+            .runDelta(chat: .channel("c"), messageId: "m", text: "partial"),
+            .snapshot(MSnapshot(macName: "Mac", spaces: [], agents: [], channels: [], needsYou: [], templates: [], at: 1)),
+        ]
+        for frame in frames {
+            #expect(try FrameCoding.decode(FrameCoding.encode(frame)) == frame)
+        }
+    }
+
+    @Test func chunksReassembleInAnyOrder() {
+        let data = Data((0..<(FrameCoding.chunkSize * 2 + 10)).map { UInt8($0 % 251) })
+        let parts = FrameCoding.chunks(data)
+        #expect(parts.count == 3)
+        var assembler = ChunkAssembler()
+        #expect(assembler.add(key: "k", index: 2, count: 3, data: parts[2]) == nil)
+        #expect(assembler.add(key: "k", index: 0, count: 3, data: parts[0]) == nil)
+        #expect(assembler.add(key: "k", index: 1, count: 3, data: parts[1]) == data)
+        #expect(assembler.add(key: "k", index: 5, count: 3, data: Data()) == nil)
+    }
+
+    @Test func relayPathsUseWebSocketSchemes() {
+        #expect(RelayPaths.mac(base: "https://r.workers.dev/", room: "x")?.absoluteString == "wss://r.workers.dev/v1/rooms/x/mac")
+        #expect(RelayPaths.device(base: "http://localhost:8787", room: "x", device: "d")?.absoluteString == "ws://localhost:8787/v1/rooms/x/device/d")
+        #expect(RelayEnvelope.decode(RelayEnvelope(t: .msg, device: "d", b: "abc").encoded()) == RelayEnvelope(t: .msg, device: "d", b: "abc"))
+    }
+}

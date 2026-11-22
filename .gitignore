@@ -16,3 +16,4 @@ Crewbase.xcodeproj/
 Config/Signing.local.xcconfig
 # Release output
 dist/
+build-ios/

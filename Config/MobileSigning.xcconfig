@@ -1,0 +1,12 @@
+// Code signing for Crewbase Mobile (iOS). Simulator builds need nothing. For a device or TestFlight,
+// Signing.local.xcconfig (untracked) sets DEVELOPMENT_TEAM; Xcode manages the profile.
+
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
+DEVELOPMENT_TEAM =
+
+#include? "Signing.local.xcconfig"
+
+// The Mac's local file may pass macOS-only flags; iOS needs none.
+OTHER_CODE_SIGN_FLAGS =
+CODE_SIGN_STYLE = Automatic

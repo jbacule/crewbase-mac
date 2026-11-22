@@ -12,6 +12,8 @@ settings:
 packages:
   CrewbaseCore:
     path: Packages/CrewbaseCore
+  CrewbaseMobileKit:
+    path: Packages/CrewbaseMobileKit
   MarkdownUI:
     url: https://github.com/gonzalezreal/swift-markdown-ui
     exactVersion: 2.4.1
@@ -26,6 +28,7 @@ targets:
       - path: App
     dependencies:
       - package: CrewbaseCore
+      - package: CrewbaseMobileKit
       - package: MarkdownUI
       - package: SwiftMath
     info:
@@ -38,6 +41,9 @@ targets:
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: "14.0"
         NSHumanReadableCopyright: ""
+        NSLocalNetworkUsageDescription: Crewbase lets your paired iPhone or iPad connect directly on the same network.
+        NSBonjourServices:
+          - _crewbase._tcp
     configFiles:
       Debug: Config/Signing.xcconfig
       Release: Config/Signing.xcconfig
@@ -60,6 +66,63 @@ targets:
         COMBINE_HIDPI_IMAGES: YES
         ENABLE_USER_SCRIPT_SANDBOXING: YES
         GENERATE_INFOPLIST_FILE: NO
+  # Crewbase Mobile (PRD 7.20): iPhone and iPad, distributed with TestFlight.
+  CrewbaseMobile:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Mobile
+      - path: App/Resources/AppIcon.icon
+        buildPhase: resources
+    dependencies:
+      - package: CrewbaseMobileKit
+      - package: MarkdownUI
+    info:
+      path: Mobile/Info.plist
+      properties:
+        CFBundleName: Crewbase
+        CFBundleDisplayName: Crewbase
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIUserInterfaceStyle: Dark
+        NSCameraUsageDescription: Crewbase uses the camera to scan the pairing code on your Mac.
+        NSPhotoLibraryUsageDescription: Crewbase sends the photos you pick to your agents.
+        NSLocalNetworkUsageDescription: Crewbase connects straight to your Mac when you're on the same network.
+        NSBonjourServices:
+          - _crewbase._tcp
+        CFBundleURLTypes:
+          - CFBundleURLName: app.crewbase.ios.pair
+            CFBundleURLSchemes:
+              - crewbase
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: Mobile/CrewbaseMobile.entitlements
+      properties:
+        aps-environment: development
+    configFiles:
+      Debug: Config/MobileSigning.xcconfig
+      Release: Config/MobileSigning.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.ios
+        PRODUCT_NAME: Crewbase
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_DEBUG_DYLIB: NO
+
 schemes:
   Crewbase:
     build:
@@ -69,3 +132,11 @@ schemes:
       config: Debug
     test:
       config: Debug
+  CrewbaseMobile:
+    build:
+      targets:
+        CrewbaseMobile: all
+    run:
+      config: Debug
+    archive:
+      config: Release

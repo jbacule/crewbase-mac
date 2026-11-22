@@ -309,6 +309,9 @@ final class AppModel {
     var debugDockWash = false
     #endif
     @ObservationIgnored var computerUse: ComputerUseService?
+    // Crewbase Mobile (PRD 7.20)
+    var mobile = MobileUIState()
+    @ObservationIgnored var mobileBridge: MobileBridge?
     @ObservationIgnored var island: IslandController?
     @ObservationIgnored var quitController: QuitController?
     @ObservationIgnored var keepAwake: KeepAwakeController?
@@ -379,6 +382,8 @@ final class AppModel {
             listen(queue)
             loadAPIKeyState()
             startBackground(db)
+            mobileBridge = MobileBridge(model: self, database: db)
+            mobileBridge?.start()
             loadWhileWorkingDefault()
             Task {
                 await refreshProviders()
@@ -427,6 +432,7 @@ final class AppModel {
     }
 
     private func handle(_ event: RunEvent) {
+        mobileBridge?.runEvent(event)
         switch event {
         case let .queued(threadId, agentId):
             busyThreads[threadId] = agentId

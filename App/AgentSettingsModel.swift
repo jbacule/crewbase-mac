@@ -1,5 +1,6 @@
 import AppKit
 import CrewbaseCore
+import CrewbaseMobileKit
 import Foundation
 
 /// Phase 11: agent settings (PRD 7.3.4) — saving the inspector's sub-pages, While Working, the limit
@@ -141,6 +142,7 @@ extension AppModel {
             log.info("Notification skipped: \(agent.name, privacy: .public) Notify Me is \(agent.notifyLevel.rawValue, privacy: .public)")
             return
         }
+        mobileBridge?.push(title: String(localized: "\(agent.name) replied"), body: String(localized: "Tap to read the reply."), kind: .reply)
         notifier?.post(title: agent.name, body: Self.preview(message.content),
                        target: .init(kind: .reply, agentId: agentId, threadId: threadId))
     }
