@@ -406,6 +406,70 @@ A space groups the agents for one client and holds what they share. Every agent 
 - Closing the main window keeps the app running (routines, tasks, dock). Quit is explicit.
 - Notifications (`UserNotifications`) for task Needs You or Failed, routine errors and workflow approvals; clicking opens the right screen.
 
+### 7.16 This Computer (Phase 13)
+Settings gains a **This Computer** group with four pages.
+
+- **App Behavior**
+  - *Start and Quit:*
+    - **Launch Crewbase at Login** (moved here from General).
+    - **Restore the Last Workspace on Launch:** reopen the last area, agent or channel, open thread tabs and pop-out chat windows.
+    - **Hold ⌘Q to Quit:** While Agents Work (default), Always, or Never. Holding ⌘Q for about 1 second, or pressing it twice within 1.5 seconds, quits. A single press shows a small "Hold ⌘Q to quit" overlay. With Never, one ⌘Q quits and stops every run.
+  - *Background:*
+    - **Show Crewbase in the Menu Bar** (moved here from General).
+    - **Keep This Computer Awake:** "Routines run on time while the computer is connected to power. The display can still turn off." Uses an `IOPMAssertion` (prevent idle system sleep) while on power, held whenever a routine is scheduled within the next 24 hours or a run is active.
+    - **Also on Battery** (enabled only when the previous toggle is on): "Keep the computer awake on battery power too. The battery runs down faster."
+- **Dynamic Island:** a notch panel, a borderless non-activating `NSPanel` centered on the notch of each display that has one, with a pill-shaped fallback on displays without a notch.
+  - *What it shows:*
+    - an agent working (avatar, name, spinner);
+    - an agent that needs you (question, approval, Needs You task) with a teal dot;
+    - finished work (agent and the first line of its result) for a few seconds;
+    - unread replies.
+  - *Idle:* the Crewbase mark and a greeting when **Show Idle Island** is on; otherwise it hides when idle.
+  - *Interaction:*
+    - Hover expands the island into a list of current items: agent, status and time.
+    - Clicking an item opens that chat; the dock's quick chat opens if the main window is closed.
+    - Swiping up or Esc collapses it.
+  - *Settings, Behavior:*
+    - Show Status in the MacBook Notch;
+    - Show Idle Island;
+    - Show on Additional Displays;
+    - Haptic Feedback (`NSHapticFeedbackManager` on expand and click).
+  - *Settings, Spaces:* "Choose the spaces that show items in the island": a toggle per client space plus Personal, and **Show Spaces That You Add Later**.
+  - *Settings, Size:*
+    - live previews for Built-in Display and External Display;
+    - **Width** and **Height** sliders (60–140%, never smaller than the notch);
+    - **Reset to Default**.
+  - It respects Notify Me and Mute: Nothing and Mute hide an agent's items.
+- **Agent Dock** (replaces Settings › Dock):
+  - **Show the Agent Dock**.
+  - **Position:** Above Other Apps (today's floating panel) or In the Crewbase Window (a strip inside the main window's trailing edge, shown only when the window is open).
+  - **Display:** With the Crewbase Window (default), Main Display, All Displays, or a named display. If that display isn't connected, the dock goes to the window's display.
+  - **Screen Edge:** Left or Right; drag along the edge to move it.
+  - **Dock Size:** a slider, 60–120%.
+  - **Hide When Not in Use** (the Phase 10 auto-hide).
+  - **Show a Strip at the Edge:** a thin strip stays where the dock hides, and a teal wash runs up it while an agent asks you something. When off, the hidden dock leaves no visible strip but still opens at the edge.
+  - **Show Finished Work:** a small card beside the dock for 6 seconds when an agent finishes: agent, first line, Open.
+  - **Show Agents with New Messages:** an agent or channel not on the dock appears on it while it has an unread reply or waits for you.
+  - **Agents on the Dock:** every agent and channel with a toggle (replacing "Pin to Dock"), reorderable by drag. The Toggle Dock hotkey stays.
+- **Computer Use**
+  - *System Permissions:* "Permissions are managed by macOS."
+    - **Screen Recording** ("Lets agents see app windows."): `CGPreflightScreenCaptureAccess`, Granted or Not Granted badge, Manage (opens the Privacy pane).
+    - **Accessibility** ("Lets agents click and type."): `AXIsProcessTrusted`, with the same badge and Manage.
+    - **Check Again** re-reads both.
+  - *Agent tools:* a per-agent **Computer Use** toggle in Agent Settings › Permissions (off by default; shown only when both permissions are granted). When on, the tool server adds:
+    - `screenshot(app?)`;
+    - `list_apps`;
+    - `open_app(name)`;
+    - `click(x, y)`;
+    - `type(text)`;
+    - `key(combo)`;
+    - `scroll(x, y, dy)`.
+  - *Safeguards:*
+    - Every action shows a "<Agent> is using your computer" pill in the island with **Stop**.
+    - The agent never types into password fields (AX secure text field check).
+    - Each run asks once, inline in the chat, before its first click or keystroke: Allow for This Run, or Deny.
+    - Available to Claude and Codex agents through the tool server.
+
 ## 8. Non-Functional Requirements
 - **Performance:** cold launch under 1 second to an interactive window on Apple silicon; streaming text renders without dropped frames; idle CPU near 0%.
 - **Reliability:** a crashed or killed CLI marks its run as error without affecting others; the database uses WAL mode.
@@ -434,6 +498,7 @@ Each phase ends with: every new or changed screen uses the shared components fro
 | 10 | Channels and Thread Tabs | Chat list filter and sort, row menu, "+" menu, Open in New Window, thread tabs, thread tools in the tool server, channels with lead routing, mentions, Reply and parallel replies, Channel Settings (7.3.1 to 7.3.3) | Filter and sort change the list and persist; tabs open, close and persist; an agent answers "what did we talk about in my other thread?" with `search_threads` / `read_thread`; in a channel with a Claude and a ChatGPT agent, "@Name" and a Reply go to that agent, an unmentioned question is answered by the lead, a message meant for another member is assigned to it, and "@Everyone" goes to both, each replying as itself; deleting a member keeps the channel history |
 | 11 | Agent Settings | Regrouped agent inspector (7.3.4): Backup Models with ask-or-switch, Chat Color, Folders with add-dir and exclusions, Advanced (Queue or Steer, New Chat, Delete History, Agent Starts New Chats, Show the Plan), Notify Me, Usage and Apps rows; Settings › General › Notifications; Phase 10 polish (7.3.5) | A forced usage-limit error offers backups (ask on) or switches to the next backup (ask off) and returns later; Steer stops and resumes with the new message; an added folder is readable by Claude and Codex runs; an excluded folder is refused by Claude; Notify Me levels change which notifications post |
 | 12 | Rich Messages and Attachments | Everything in 7.3.6 | A reply with a table, code, LaTeX, a mermaid flowchart and pie, an image and a link renders each richly; ⌘V of an image sends it and the agent describes it; `attach_file` shows a preview card and opens the preview pane; React, Pin, Branch from Here and Send to Channel work |
+| 13 | This Computer | Settings › This Computer: App Behavior, Dynamic Island, Agent Dock, Computer Use (7.16) | Hold ⌘Q quits only on hold or double press while a run is active; the Mac stays awake on power with a routine due; the island shows a working agent and expands on hover; Above Other Apps and In the Crewbase Window dock positions work, with the strip wash when an agent asks; Computer Use permissions show the right status, and a Claude agent with Computer Use on takes a screenshot and clicks after the inline Allow |
 
 ## 11. Engineering Conventions
 - Swift 6 language mode with strict concurrency; no force-unwraps outside tests.
