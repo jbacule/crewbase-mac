@@ -464,6 +464,35 @@ public final class AppDatabase: Sendable {
             // A muted agent already posts nothing.
             try db.execute(sql: "UPDATE agent SET notifyLevel = ? WHERE muted = 1", arguments: [NotifyLevel.nothing.rawValue])
         }
+        // Phase 12 (PRD 6, 7.3.6): reactions, pinned messages, files an agent attached to a reply, and the
+        // transcript a branched thread's first run starts with.
+        m.registerMigration("v10-rich-messages") { db in
+            try db.create(table: "messageReaction") { t in
+                t.column("messageId", .text).notNull().references("message", onDelete: .cascade)
+                t.column("emoji", .text).notNull()
+                t.column("actor", .text).notNull()
+                t.column("createdAt", .integer).notNull()
+                t.primaryKey(["messageId", "emoji", "actor"])
+            }
+            try db.create(table: "messagePin") { t in
+                t.primaryKey("messageId", .text).references("message", onDelete: .cascade)
+                t.column("threadId", .text).notNull().indexed().references("thread", onDelete: .cascade)
+                t.column("pinnedAt", .integer).notNull()
+            }
+            try db.create(table: "messageAttachment") { t in
+                t.primaryKey("id", .text)
+                t.column("messageId", .text).notNull().indexed().references("message", onDelete: .cascade)
+                t.column("path", .text).notNull()
+                t.column("name", .text).notNull()
+                t.column("size", .integer).notNull().defaults(to: 0)
+                t.column("kind", .text).notNull()
+                t.column("addedBy", .text).notNull()
+                t.column("createdAt", .integer).notNull()
+            }
+            try db.alter(table: "thread") { t in
+                t.add(column: "seedTranscript", .text)
+            }
+        }
         return m
     }
 }
@@ -603,7 +632,8 @@ extension AppDatabase {
     /// The agent's own threads, newest first. Channel threads stay out of its tabs and picker.
     public func threads(agentId: String) throws -> [ChatThread] {
         try writer.read { db in
-            try ChatThread.filter(Column("agentId") == agentId && Column("channelId") == nil)
+            try ChatThread.filter(Column("agentId") == agentId && Column("channelId") == nil
+                                  && Column("source") != ThreadSource.side.rawValue)
                 .order(Column("updatedAt").desc).fetchAll(db)
         }
     }
@@ -616,10 +646,12 @@ extension AppDatabase {
 
     /// Inserts the user's message and names a new thread after it.
     @discardableResult
-    public func addUserMessage(threadId: String, text: String, attachments: [String] = []) throws -> ChatMessage {
+    public func addUserMessage(threadId: String, text: String, attachments: [String] = [],
+                               kind: MessageKind? = nil, replyTo: MessageReplyRef? = nil) throws -> ChatMessage {
         try writer.write { db in
             let message = ChatMessage(threadId: threadId, role: .user, content: text,
-                                      meta: MessageMeta(attachments: attachments.isEmpty ? nil : attachments))
+                                      meta: MessageMeta(attachments: attachments.isEmpty ? nil : attachments,
+                                                        kind: kind, replyTo: replyTo))
             let count = try ChatMessage.filter(Column("threadId") == threadId).fetchCount(db)
             try message.insert(db)
             if count == 0 {
@@ -646,7 +678,7 @@ extension AppDatabase {
                   (SELECT m.content FROM message m WHERE m.threadId = t.id AND m.content LIKE :p ESCAPE '\\'
                    ORDER BY m.createdAt DESC LIMIT 1) AS snippet
                 FROM thread t JOIN agent a ON a.id = t.agentId
-                WHERE t.channelId IS NULL AND (t.title LIKE :p ESCAPE '\\'
+                WHERE t.channelId IS NULL AND t.source != 'side' AND (t.title LIKE :p ESCAPE '\\'
                    OR EXISTS (SELECT 1 FROM message m WHERE m.threadId = t.id AND m.content LIKE :p ESCAPE '\\'))
                 ORDER BY t.updatedAt DESC LIMIT :limit
                 """, arguments: ["p": pattern, "limit": limit])
@@ -733,7 +765,8 @@ extension AppDatabase {
 
     public func observeThreads(agentId: String) -> AsyncThrowingStream<[ChatThread], Error> {
         observeValue { db in
-            try ChatThread.filter(Column("agentId") == agentId && Column("channelId") == nil)
+            try ChatThread.filter(Column("agentId") == agentId && Column("channelId") == nil
+                                  && Column("source") != ThreadSource.side.rawValue)
                 .order(Column("updatedAt").desc).fetchAll(db)
         }
     }

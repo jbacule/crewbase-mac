@@ -32,6 +32,16 @@ struct ComposerConfig {
     /// Messages waiting in Queue mode, and how to drop one.
     var queued: [String] = []
     var removeQueued: ((Int) -> Void)?
+    /// The "+" menu (PRD 7.3.6); nil shows a plain attach button.
+    var plusMenu: ComposerPlusMenu?
+}
+
+/// What the composer's "+" menu offers. Side Question and New Chat are nil where they don't apply.
+struct ComposerPlusMenu {
+    var useSkill: () -> Void
+    var sideQuestion: (() -> Void)?
+    /// Main chat only.
+    var newChat: (() -> Void)?
 }
 
 struct Composer: View {
@@ -44,6 +54,7 @@ struct Composer: View {
     let config: ComposerConfig
     @State private var height: CGFloat = 22
     @State private var focused = false
+    @State private var plusOpen = false
 
     init(agent: Agent, text: Binding<String>, config: ComposerConfig) {
         self.init(name: agent.name, attachmentKey: agent.id, text: text, config: config)
@@ -92,26 +103,65 @@ struct Composer: View {
                 }
             }
             let files = allowsAttachments ? attachmentKey.flatMap { model.pendingAttachments[$0] } ?? [] : []
-            if !files.isEmpty {
+            let images = files.filter { AttachmentKind.of($0.path) == .image }
+            VStack(alignment: .leading, spacing: 6) {
+            if !images.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(files, id: \.self) { url in
-                            AttachmentChip(name: url.lastPathComponent) {
-                                if let key = attachmentKey { model.removeAttachment(url, agentId: key) }
-                            }
+                    HStack(spacing: 8) {
+                        ForEach(images, id: \.self) { url in
+                            ComposerThumbnail(url: url) { remove(url) }
                         }
                     }
+                    .padding(.top, 6)
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 2)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if files.count > 2 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(files, id: \.self) { url in chip(url) }
+                    }
+                    .padding(.horizontal, 2)
+                }
             }
             HStack(alignment: .bottom, spacing: 6) {
                 if allowsAttachments {
-                    Button(action: model.chooseAttachments) {
-                        Image(systemName: "paperclip").font(.system(size: 15))
+                    if let plus = config.plusMenu {
+                        Button { plusOpen.toggle() } label: {
+                            Image(systemName: "plus").font(.system(size: 14, weight: .medium))
+                        }
+                        .buttonStyle(CBIconButtonStyle(size: 30, on: plusOpen))
+                        .background(RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous).fill(Theme.cardRaised))
+                        .padding(.bottom, 2)
+                        .help("Add")
+                        .accessibilityLabel("Add")
+                        .cbPopover(isPresented: $plusOpen, edge: .above) { plusMenu(plus) }
+                        #if DEBUG
+                        .onChange(of: model.debugPlusMenu) { if model.debugPlusMenu { plusOpen = true } }
+                        .onAppear {
+                            if model.debugPlusMenu {
+                                Task {
+                                    try? await Task.sleep(for: .milliseconds(700))
+                                    plusOpen = true
+                                }
+                            }
+                        }
+                        #endif
+                    } else {
+                        Button(action: model.chooseAttachments) {
+                            Image(systemName: "paperclip").font(.system(size: 15))
+                        }
+                        .buttonStyle(CBIconButtonStyle(size: 32))
+                        .help("Attach Files")
+                        .accessibilityLabel("Attach Files")
                     }
-                    .buttonStyle(CBIconButtonStyle(size: 32))
-                    .help("Attach Files")
-                    .accessibilityLabel("Attach Files")
+                }
+                if !files.isEmpty, files.count <= 2 {
+                    HStack(spacing: 5) {
+                        ForEach(files, id: \.self) { url in chip(url) }
+                    }
+                    .padding(.bottom, 6)
                 }
                 ZStack(alignment: .topLeading) {
                     if text.isEmpty {
@@ -124,7 +174,8 @@ struct Composer: View {
                     }
                     ComposerTextView(text: $text, height: $height, focused: $focused, focusToken: config.focusToken,
                                      onCommandSubmit: config.sendInBackground == nil ? nil : { submitInBackground() },
-                                     onTab: config.onTab, onArrow: config.onArrow) {
+                                     onTab: config.onTab, onArrow: config.onArrow,
+                                     onPaste: allowsAttachments ? { handlePaste($0) } : nil) {
                         submit()
                     }
                     .frame(height: height)
@@ -162,11 +213,12 @@ struct Composer: View {
                     .accessibilityLabel("Send")
                 }
             }
+            }
             .padding(.leading, 6)
             .padding(.trailing, 8)
             .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Theme.composerRadius, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: Theme.composerRadius, style: .continuous)
                 .strokeBorder(focused ? Theme.accent : Theme.lineStrong))
             if busy, config.sendsWhileBusy, let helper = config.busyHelper {
                 Text(helper)
@@ -187,6 +239,58 @@ struct Composer: View {
         .padding(.bottom, config.compact ? 12 : 18)
         .padding(.top, 4)
         .frame(maxWidth: .infinity)
+    }
+
+    private func chip(_ url: URL) -> some View {
+        FileChip(name: url.lastPathComponent, symbol: AttachmentKind.of(url.path) == .image ? "photo" : "doc",
+                 size: ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? NSNumber)?.int64Value) {
+            remove(url)
+        }
+    }
+
+    private func remove(_ url: URL) {
+        if let key = attachmentKey { model.discardAttachment(url, agentId: key) }
+    }
+
+    private func plusMenu(_ plus: ComposerPlusMenu) -> some View {
+        CBMenu(width: 210) {
+            CBMenuRow(title: String(localized: "Attach Files"), symbol: "paperclip") { model.chooseAttachments() }
+            Button {
+                plusOpen = false
+                plus.useSkill()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles").frame(width: 16).foregroundStyle(Theme.muted)
+                    Text("Use a Skill").font(.system(size: 13)).foregroundStyle(Theme.text)
+                    Spacer(minLength: 10)
+                    Text("$").font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.faint)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(CBMenuRowButtonStyle())
+            if let side = plus.sideQuestion {
+                CBMenuRow(title: String(localized: "Side Question"), symbol: "questionmark.bubble") { side() }
+            }
+            if let newChat = plus.newChat {
+                CBMenuRow(title: String(localized: "New Chat"), symbol: "square.and.pencil") { newChat() }
+            }
+        }
+    }
+
+    /// ⌘V: files on the pasteboard attach; an image (with no text) is saved as a pasted PNG.
+    private func handlePaste(_ pasteboard: NSPasteboard) -> Bool {
+        guard let key = attachmentKey else { return false }
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !urls.isEmpty {
+            model.attach(urls, agentId: key)
+            return true
+        }
+        guard pasteboard.string(forType: .string) == nil,
+              let image = NSImage(pasteboard: pasteboard), let png = image.pngData() else { return false }
+        model.pasteImage(png, agentId: key)
+        return true
     }
 
     private func submit() {
@@ -219,6 +323,8 @@ struct ComposerTextView: NSViewRepresentable {
     var onCommandSubmit: (() -> Bool)?
     var onTab: (() -> Bool)?
     var onArrow: ((Bool) -> Bool)?
+    /// ⌘V; returns true when it took the pasteboard (images and files).
+    var onPaste: ((NSPasteboard) -> Bool)?
     var onSubmit: () -> Void
 
     static let minHeight: CGFloat = 22
@@ -231,6 +337,9 @@ struct ComposerTextView: NSViewRepresentable {
         textView.onFocusChange = { [weak coordinator = context.coordinator] in coordinator?.setFocused($0) }
         textView.onCommandReturn = { [weak coordinator = context.coordinator] in
             coordinator?.parent.onCommandSubmit?() ?? false
+        }
+        textView.onPaste = { [weak coordinator = context.coordinator] pasteboard in
+            coordinator?.parent.onPaste?(pasteboard) ?? false
         }
         textView.delegate = context.coordinator
         textView.isRichText = false
@@ -330,6 +439,13 @@ final class FocusTextView: NSTextView {
     var onFocusChange: ((Bool) -> Void)?
     /// ⌘Return; returns true when handled.
     var onCommandReturn: (() -> Bool)?
+    /// ⌘V; returns true when the pasteboard was taken (an image or files).
+    var onPaste: ((NSPasteboard) -> Bool)?
+
+    override func paste(_ sender: Any?) {
+        if onPaste?(NSPasteboard.general) == true { return }
+        super.paste(sender)
+    }
 
     private func isCommandReturn(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -382,5 +498,68 @@ struct AttachmentChip: View {
             }
         }
         .frame(height: 24)
+    }
+}
+
+/// A pending image in the composer: a small thumbnail with ✕ on hover.
+struct ComposerThumbnail: View {
+    let url: URL
+    let remove: () -> Void
+    @State private var image: NSImage?
+    @State private var hovering = false
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Theme.cardRaised
+            }
+        }
+        .frame(width: 52, height: 40)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineStrong))
+        .overlay(alignment: .topTrailing) {
+            if hovering {
+                Button(action: remove) {
+                    Image(systemName: "xmark").font(.system(size: 7.5, weight: .bold)).foregroundStyle(Theme.text)
+                        .frame(width: 16, height: 16)
+                        .background(Circle().fill(Theme.lineStrong))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .offset(x: 6, y: -6)
+                .accessibilityLabel("Remove \(url.lastPathComponent)")
+            }
+        }
+        .onHover { hovering = $0 }
+        .help(url.lastPathComponent)
+        .task(id: url) { image = await ImageStore.loadLocal(url, maxSize: 160) }
+    }
+}
+
+/// A plain menu row's hover look, for rows with custom content.
+struct CBMenuRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Styled(configuration: configuration) }
+
+    private struct Styled: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hovering ? Theme.cardRaised : .clear))
+                .onHover { hovering = $0 }
+                .focusEffectDisabled()
+        }
+    }
+}
+
+extension NSImage {
+    /// PNG data of the image's best bitmap.
+    func pngData() -> Data? {
+        guard let tiff = tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .png, properties: [:])
     }
 }

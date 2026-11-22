@@ -10,20 +10,46 @@ struct ChatView: View {
     @State private var messages: [ChatMessage] = []
     @State private var draft = ""
     @State private var dropTargeted = false
+    @State private var extras = ThreadExtras()
+    @State private var skillHighlight = 0
 
     var body: some View {
         if let agent = model.agent(id: agentId) {
             let threadId = model.threadId(for: agent.id)
+            let skillList = skillSuggestions
+            HStack(spacing: 0) {
             VStack(spacing: 0) {
-                ChatHeader(agent: agent, threads: threads, openTabs: openTabs)
+                ChatHeader(agent: agent, threads: threads, openTabs: openTabs, extras: extras, messages: messages)
                 Rectangle().fill(Theme.line).frame(height: 1)
                 // A fresh scroll view per thread: a short thread must not inherit a long one's offset.
                 MessagesList(agent: agent, messages: messages,
-                             newAfter: model.newDividerAfter[agent.id])
+                             newAfter: model.newDividerAfter[agent.id], extras: extras)
                     .id(threadId ?? "draft-\(agent.id)")
-                Composer(agent: agent, text: $draft, config: composerConfig(agent, threadId: threadId))
+                VStack(spacing: 0) {
+                    if !skillList.isEmpty {
+                        SkillSuggestionList(skills: skillList, highlighted: min(skillHighlight, skillList.count - 1),
+                                            assigned: assignedSkillIds(agent)) { pickSkill($0) }
+                            .frame(maxWidth: 760)
+                            .padding(.horizontal, 24)
+                    }
+                    if let reply = model.replyTo[agent.id], reply.threadId == threadId {
+                        ChatReplyBar(ref: reply.ref) { model.replyTo[agent.id] = nil }
+                            .frame(maxWidth: 760)
+                            .padding(.horizontal, 24)
+                    }
+                    Composer(agent: agent, text: $draft, config: composerConfig(agent, threadId: threadId))
+                }
             }
             .background(Theme.ground)
+            if let pane = model.sidePanes[agent.id], !pane.tabs.isEmpty {
+                Rectangle().fill(Theme.line).frame(width: 1)
+                ChatSidePane(agent: agent, chatThreadId: threadId, state: pane)
+                    .frame(width: 380)
+                    .transition(.move(edge: .trailing))
+            }
+            }
+            .background(Theme.ground)
+            .onChange(of: draft) { skillHighlight = 0 }
             .overlay {
                 if dropTargeted {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -44,17 +70,57 @@ struct ChatView: View {
             .task(id: agent.id) { await observeThreads(agent.id) }
             .task(id: agent.id) { await observeTabs(agent.id) }
             .task(id: threadId) { await observeMessages(threadId) }
+            .task(id: threadId) { await observeExtras(threadId) }
         } else {
             ContentUnavailableView("No Agent Selected", systemImage: "person.crop.circle.badge.questionmark",
                                    description: Text("Pick an agent on the left, or create one with +."))
         }
     }
 
+    private var skillSuggestions: [Skill] {
+        #if DEBUG
+        if model.debugSkillPicker, draft.isEmpty { return Array(model.skills.prefix(6)) }
+        #endif
+        guard let query = SkillMentions.currentQuery(draft) else { return [] }
+        return Array(SkillMentions.matches(query, skills: model.skills).prefix(8))
+    }
+
+    private func assignedSkillIds(_ agent: Agent) -> Set<String> {
+        Set(((try? model.database?.assignedSkills(agentId: agent.id)) ?? []).map(\.id))
+    }
+
+    private func pickSkill(_ skill: Skill) {
+        draft = SkillMentions.insert(skill.slug, into: draft)
+        skillHighlight = 0
+        model.composerFocusToken += 1
+    }
+
     private func composerConfig(_ agent: Agent, threadId: String?) -> ComposerConfig {
         var config = ComposerConfig(
             threadId: threadId, focusToken: model.composerFocusToken, error: model.sendError,
             send: { model.send($0, agentId: agent.id) }, stop: { model.stop(agentId: agent.id) },
-            placeholder: placeholder(agent))
+            placeholder: placeholder(agent),
+            onTab: {
+                let list = skillSuggestions
+                guard !list.isEmpty else { return false }
+                pickSkill(list[min(skillHighlight, list.count - 1)])
+                return true
+            },
+            onArrow: { up in
+                let list = skillSuggestions
+                guard !list.isEmpty else { return false }
+                skillHighlight = (min(skillHighlight, list.count - 1) + (up ? list.count - 1 : 1)) % list.count
+                return true
+            })
+        let onMain = !model.isOnSideThread(agent.id)
+        config.plusMenu = ComposerPlusMenu(
+            useSkill: {
+                if !draft.isEmpty, !draft.hasSuffix(" "), !draft.hasSuffix("\n") { draft += " " }
+                draft += "$"
+                model.composerFocusToken += 1
+            },
+            sideQuestion: threadId == nil ? nil : { model.openSidePane(.sideQuestion, agentId: agent.id) },
+            newChat: onMain && threadId != nil ? { model.startNewChat(agentId: agent.id) } : nil)
         config.sendsWhileBusy = true
         config.busyHelper = agent.whileWorking.resolved(appDefault: model.whileWorkingDefault) == .steer
             ? String(localized: "Return stops this reply and sends your message now.")
@@ -91,6 +157,14 @@ struct ChatView: View {
         } catch {}
     }
 
+    private func observeExtras(_ threadId: String?) async {
+        extras = ThreadExtras()
+        guard let db = model.database, let threadId else { return }
+        do {
+            for try await value in db.observeThreadExtras(threadId: threadId) { extras = value }
+        } catch {}
+    }
+
     private func observeMessages(_ threadId: String?) async {
         messages = []
         guard let db = model.database, let threadId else { return }
@@ -108,6 +182,8 @@ private struct ChatHeader: View {
     let agent: Agent
     let threads: [ChatThread]
     let openTabs: [String]
+    var extras = ThreadExtras()
+    var messages: [ChatMessage] = []
 
     var body: some View {
         let onSide = model.isOnSideThread(agent.id)
@@ -144,6 +220,11 @@ private struct ChatHeader: View {
             ThreadTabStrip(agent: agent, threads: threads, openTabs: openTabs)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(1)
+
+            if !extras.pins.isEmpty {
+                PinnedMessagesButton(agent: agent, pins: extras.pins, messages: messages)
+                    .layoutPriority(2)
+            }
 
             // The full chip when it fits, else provider mark + short model name.
             ViewThatFits(in: .horizontal) {

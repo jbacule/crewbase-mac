@@ -17,10 +17,14 @@ public struct ToolServerLaunch: Sendable, Hashable {
     }
 
     /// The JSON passed to `claude --mcp-config`.
-    public func mcpConfig(agentId: String, channelId: String? = nil) -> String {
+    /// `threadId` and `messageId` are the run's thread and reply, for `attach_file` and `react`.
+    public func mcpConfig(agentId: String, channelId: String? = nil, threadId: String? = nil,
+                          messageId: String? = nil) -> String {
         var env = extraEnvironment
         env["CREWBASE_AGENT_ID"] = agentId
         if let channelId { env["CREWBASE_CHANNEL_ID"] = channelId }
+        if let threadId { env["CREWBASE_THREAD_ID"] = threadId }
+        if let messageId { env["CREWBASE_MESSAGE_ID"] = messageId }
         let object: [String: Any] = [
             "mcpServers": [
                 Self.serverName: [
@@ -53,12 +57,15 @@ public enum ToolServer {
         let channelId = environment["CREWBASE_CHANNEL_ID"].flatMap { $0.isEmpty ? nil : $0 }
         let tools = MemoryTools(database: database, agentId: agentId, channelId: channelId)
         let threads = ThreadTools(database: database, agentId: agentId)
+        let messages = MessageTools(database: database, agentId: agentId,
+                                    threadId: environment["CREWBASE_THREAD_ID"].flatMap { $0.isEmpty ? nil : $0 },
+                                    messageId: environment["CREWBASE_MESSAGE_ID"].flatMap { $0.isEmpty ? nil : $0 })
         let apps = AppTools(database: database, secrets: KeychainStore(), agentId: agentId,
                             gmailTokens: KeychainGmailTokenCache())
         let server = Server(name: ToolServerLaunch.serverName, version: "0.1.0",
                             capabilities: .init(tools: .init(listChanged: false)))
         await server.withMethodHandler(ListTools.self) { _ in
-            .init(tools: (tools.tools() + threads.tools() + apps.tools()).map(Self.mcpTool))
+            .init(tools: (tools.tools() + threads.tools() + messages.tools() + apps.tools()).map(Self.mcpTool))
         }
         await server.withMethodHandler(CallTool.self) { params in
             var arguments: [String: String] = [:]
@@ -68,6 +75,8 @@ public enum ToolServer {
             let reply: ToolReply
             if AppTools.handles(params.name) {
                 reply = await apps.call(params.name, arguments: arguments)
+            } else if MessageTools.handles(params.name) {
+                reply = messages.call(params.name, arguments: arguments)
             } else if ThreadTools.handles(params.name) {
                 reply = threads.call(params.name, arguments: arguments)
             } else {

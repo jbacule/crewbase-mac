@@ -59,6 +59,8 @@ public actor RunQueue {
         var backup: BackupModel?
         var backupUntil: Int64?
         var backupKind: RunFailureKind = .usageLimit
+        /// Absolute paths of attached raster images (`codex exec -i`).
+        var images: [String] = []
     }
 
     private final class Active {
@@ -147,27 +149,39 @@ public actor RunQueue {
     /// `attachments` are workspace-relative paths of files already copied into the agent's `uploads/`;
     /// the prompt lists them for the agent. `steer` prefixes the prompt (not the stored message) with
     /// the Steer line.
+    /// `kind` and `replyTo` are stored on the message; a reply quotes its message in the prompt, and
+    /// `promptNote` is added to the prompt only (skills picked with `$`). `promptOverride` replaces the
+    /// prompt (Side Question) while `text` is what the chat shows.
     @discardableResult
     public func send(agentId: String, threadId: String, text: String, attachments: [String] = [],
-                     source: ThreadSource = .chat, steer: Bool = false) async throws -> RunResult {
+                     source: ThreadSource = .chat, steer: Bool = false, kind: MessageKind? = nil,
+                     replyTo: MessageReplyRef? = nil, promptNote: String? = nil,
+                     promptOverride: String? = nil) async throws -> RunResult {
         if isBusy(threadId: threadId) { throw RunQueueError.alreadyRunning }
         if source == .chat { try await startNewChatIfLong(agentId: agentId, threadId: threadId) }
         if isBusy(threadId: threadId) { throw RunQueueError.alreadyRunning }
-        try database.addUserMessage(threadId: threadId, text: text, attachments: attachments)
-        var prompt = steer ? SteerPrompt.build(text) : text
+        try database.addUserMessage(threadId: threadId, text: text, attachments: attachments, kind: kind, replyTo: replyTo)
+        var prompt = promptOverride ?? (replyTo.map { ReplyPrompt.build(text, replyTo: $0) } ?? text)
+        if steer { prompt = SteerPrompt.build(prompt) }
+        if let promptNote, !promptNote.isEmpty { prompt += "\n\n" + promptNote }
+        var images: [String] = []
         if !attachments.isEmpty, let agent = try database.agent(id: agentId) {
             prompt += LibraryScanner.attachmentNote(attachments, workspace: agent.workspaceDir)
+            images = LibraryScanner.imagePaths(attachments, workspace: agent.workspaceDir)
         }
-        return try await enqueue(agentId: agentId, threadId: threadId, prompt: prompt, source: source)
+        return try await enqueue(agentId: agentId, threadId: threadId, prompt: prompt, source: source, images: images)
     }
 
     /// Steer: stops the thread's current run, then resumes the same session at once with the new message,
     /// prefixed "(The person added this while you were working:)".
     @discardableResult
-    public func steer(agentId: String, threadId: String, text: String, attachments: [String] = []) async throws -> RunResult {
+    public func steer(agentId: String, threadId: String, text: String, attachments: [String] = [],
+                      kind: MessageKind? = nil, replyTo: MessageReplyRef? = nil,
+                      promptNote: String? = nil) async throws -> RunResult {
         stop(threadId: threadId)
         await waitUntilIdle(threadId: threadId)
-        return try await send(agentId: agentId, threadId: threadId, text: text, attachments: attachments, steer: true)
+        return try await send(agentId: agentId, threadId: threadId, text: text, attachments: attachments, steer: true,
+                              kind: kind, replyTo: replyTo, promptNote: promptNote)
     }
 
     /// Agent Starts New Chats: when the main chat's last run carried more than 150,000 input plus cache
@@ -193,14 +207,16 @@ public actor RunQueue {
         if isBusy(threadId: threadId) { throw RunQueueError.alreadyRunning }
         guard let agent = try database.agent(id: agentId) else { throw RunQueueError.agentNotFound }
         let last = try database.messages(threadId: threadId).last { $0.role == .user }
-        var prompt = last?.content ?? ""
+        var prompt = last.map { message in message.meta.replyTo.map { ReplyPrompt.build(message.content, replyTo: $0) } ?? message.content } ?? ""
+        var images: [String] = []
         if let files = last?.meta.attachments, !files.isEmpty {
             prompt += LibraryScanner.attachmentNote(files, workspace: agent.workspaceDir)
+            images = LibraryScanner.imagePaths(files, workspace: agent.workspaceDir)
         }
         let note = BackupPolicy.continuationNote(fromModel: agent.provider.info.shortModelName(agent.model), kind: kind,
                                                  partial: false)
         return try await enqueue(agentId: agentId, threadId: threadId, prompt: note + "\n\n" + prompt, source: .chat,
-                                 backup: backup, backupUntil: until, backupKind: kind)
+                                 backup: backup, backupUntil: until, backupKind: kind, images: images)
     }
 
     /// Queues a run for a prompt whose user message is already stored.
@@ -211,12 +227,12 @@ public actor RunQueue {
 
     private func enqueue(agentId: String, threadId: String, prompt: String, source: ThreadSource, ephemeral: Bool = false,
                          backup: BackupModel? = nil, backupUntil: Int64? = nil,
-                         backupKind: RunFailureKind = .usageLimit) async throws -> RunResult {
+                         backupKind: RunFailureKind = .usageLimit, images: [String] = []) async throws -> RunResult {
         if isBusy(threadId: threadId) { throw RunQueueError.alreadyRunning }
         return try await withCheckedThrowingContinuation { continuation in
             queue.append(Job(agentId: agentId, threadId: threadId, prompt: prompt, source: source,
                              continuation: continuation, ephemeral: ephemeral, backup: backup,
-                             backupUntil: backupUntil, backupKind: backupKind))
+                             backupUntil: backupUntil, backupKind: backupKind, images: images))
             emit(.queued(threadId: threadId, agentId: agentId))
             pump()
         }
@@ -308,8 +324,9 @@ public actor RunQueue {
 
         let firstAccount = try database.resolveAccount(for: runAgent)
         let spaceName = try agent.spaceId.flatMap { try database.space(id: $0)?.name }
+        // Side Questions count as chat in Usage (older builds sharing the database don't know "side").
         let run = RunRecord(agentId: agent.id, spaceId: agent.spaceId, threadId: thread.id, accountId: firstAccount?.id,
-                            source: job.source, provider: runAgent.provider, model: runAgent.model,
+                            source: job.source == .side ? .chat : job.source, provider: runAgent.provider, model: runAgent.model,
                             skills: ((try? database.assignedSkills(agentId: agent.id)) ?? []).map(\.name),
                             agentName: agent.name, spaceName: spaceName)
         let messageId = newID()
@@ -324,7 +341,7 @@ public actor RunQueue {
 
         var attempt = await runAttempt(agent: runAgent, account: firstAccount, thread: thread, prompt: job.prompt,
                                        resume: resumeId, messageId: messageId, meta: streamingMeta, entry: entry,
-                                       allowForcedLimit: backupState == nil)
+                                       allowForcedLimit: backupState == nil, images: job.images)
         var errorText = Self.failure(attempt)
         var limitNotice: LimitNotice?
 
@@ -368,7 +385,8 @@ public actor RunQueue {
                 log("Run \(run.id) switched to backup \(backup.provider.rawValue):\(backup.model) until \(until) after \(kind.rawValue)")
                 attempt = await runAttempt(agent: runAgent, account: account, thread: thread,
                                            prompt: note + "\n\n" + job.prompt, resume: nil, messageId: messageId,
-                                           meta: meta, entry: entry, allowForcedLimit: false, carry: attempt.state)
+                                           meta: meta, entry: entry, allowForcedLimit: false, carry: attempt.state,
+                                           images: job.images)
                 errorText = Self.failure(attempt)
             }
         }
@@ -407,6 +425,10 @@ public actor RunQueue {
                 }
             } else if let sid = state.sessionId, sid != finalResume, finalAgent.provider.info.resumable {
                 try db.execute(sql: "UPDATE thread SET sessionId = ? WHERE id = ?", arguments: [sid, thread.id])
+                // The new session has the branch transcript now.
+                if thread.seedTranscript != nil {
+                    try db.execute(sql: "UPDATE thread SET seedTranscript = NULL WHERE id = ?", arguments: [thread.id])
+                }
             } else if finalResume == nil, resumeId != nil {
                 try db.execute(sql: "UPDATE thread SET sessionId = NULL WHERE id = ?", arguments: [thread.id])
             }
@@ -435,7 +457,11 @@ public actor RunQueue {
                 try AppDatabase.recordRateLimit(db, accountId: accountId, snapshot: rate)
             }
             // The tool server writes memories from its own process; tell observers to look again.
-            if toolServerUsed { try db.notifyChanges(in: Table("memory")) }
+            if toolServerUsed {
+                try db.notifyChanges(in: Table("memory"))
+                try db.notifyChanges(in: Table("messageAttachment"))
+                try db.notifyChanges(in: Table("messageReaction"))
+            }
         }
         emit(.finished(threadId: thread.id, agentId: agent.id, messageId: messageId, status: finalStatus,
                        error: errorText))
@@ -446,7 +472,7 @@ public actor RunQueue {
     /// `carry` keeps the text and steps of an earlier attempt that a backup continues.
     private func runAttempt(agent: Agent, account: Account?, thread: ChatThread, prompt: String, resume: String?,
                             messageId: String, meta: MessageMeta, entry: Active, allowForcedLimit: Bool,
-                            carry: RunState? = nil) async -> Attempt {
+                            carry: RunState? = nil, images: [String] = []) async -> Attempt {
         let provider = agent.provider
         let status = await detector.status(provider)
         var env = RunEnvironment.assemble(base: await detector.runEnvironment(), provider: provider,
@@ -473,7 +499,9 @@ public actor RunQueue {
             }
         }
         let settings = (try? database.providerSettings()) ?? ProviderSettings()
-        let mcpConfig = toolServerAvailable ? toolServer?.mcpConfig(agentId: agent.id, channelId: thread.channelId) : nil
+        let mcpConfig = toolServerAvailable
+            ? toolServer?.mcpConfig(agentId: agent.id, channelId: thread.channelId, threadId: thread.id, messageId: messageId)
+            : nil
         // Claude Code's own auto memory would compete with Crewbase's memory tools; keep it off unless the
         // person runs with their own Claude Code setup.
         if toolServerAvailable, !settings.useMyClaudeSetup { env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1" }
@@ -489,11 +517,16 @@ public actor RunQueue {
         if !addedDirs.isEmpty || !excludedDirs.isEmpty {
             log("Run folders for agent \(agent.id): add-dir=\(addedDirs.joined(separator: ",")) excluded=\(excludedDirs.joined(separator: ","))")
         }
+        // A branched thread's first session starts with the transcript it was branched from.
+        let seed = thread.seedTranscript
         func arguments(resume: String?) -> [String] {
-            CommandBuilder.arguments(for: RunCommandInput(
-                agent: agent, prompt: prompt, systemPrompt: assembled.system, resumeId: resume, workspace: workspace,
+            var input = RunCommandInput(
+                agent: agent, prompt: resume == nil ? ChatTranscript.seeded(prompt, seed: seed) : prompt,
+                systemPrompt: assembled.system, resumeId: resume, workspace: workspace,
                 history: history, useMyClaudeSetup: settings.useMyClaudeSetup, mcpConfig: mcpConfig,
-                addedDirs: addedDirs, excludedDirs: excludedDirs))
+                addedDirs: addedDirs, excludedDirs: excludedDirs)
+            input.images = images
+            return CommandBuilder.arguments(for: input)
         }
 
         var result = Attempt(state: carry ?? RunState(sessionId: resume), exitCode: 0, stderr: "", resumeUsed: resume,

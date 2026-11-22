@@ -1,6 +1,5 @@
 import AppKit
 import CrewbaseCore
-import MarkdownUI
 import SwiftUI
 
 /// A channel: header with the members, the shared messages, per-member "Working…" rows, and a composer
@@ -248,9 +247,14 @@ private struct ChannelUserBubble: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(MentionText.attributed(message.content, members: members))
-                    .font(.system(size: 14))
-                    .textSelection(.enabled)
+                if MentionText.hasMention(message.content, members: members) {
+                    Text(MentionText.attributed(message.content, members: members))
+                        .font(.system(size: 14))
+                        .textSelection(.enabled)
+                } else {
+                    // The person's Markdown (a shared message's quote, lists, code) renders like replies.
+                    RichMarkdownView(text: message.content)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
@@ -285,9 +289,9 @@ private struct ChannelAgentReply: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Color(hexString: color))
                 if !message.content.isEmpty {
-                    Markdown(message.content)
-                        .markdownTheme(.crewbase)
-                        .textSelection(.enabled)
+                    RichMarkdownView(text: message.content,
+                                     context: RichContext(workspace: agent?.workspaceDir,
+                                                          shared: model.database?.paths.sharedDir.path))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(UnevenRoundedRectangle(topLeadingRadius: Theme.bubbleTailRadius,
@@ -549,6 +553,13 @@ private struct MentionSuggestionList: View {
 
 /// Mentions drawn as chips (the agent's avatar and name on an accent tint).
 enum MentionText {
+    /// True when the text mentions a member or Everyone (drawn as chips).
+    static func hasMention(_ text: String, members: [Agent]) -> Bool {
+        guard text.contains("@") else { return false }
+        let lower = text.lowercased()
+        return (members.map(\.name) + [ChannelRouting.everyoneToken]).contains { lower.contains("@" + $0.lowercased()) }
+    }
+
     static func attributed(_ text: String, members: [Agent]) -> AttributedString {
         var result = AttributedString()
         var rest = Substring(text)

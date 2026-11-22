@@ -67,7 +67,7 @@ crewbase-mac/
   docs/                        PRD.md, design links
 ```
 
-**Dependencies (Swift Package Manager):** GRDB.swift (SQLite), modelcontextprotocol/swift-sdk (MCP tool server), gonzalezreal/swift-markdown-ui (chat Markdown), KeychainAccess or a small in-house Keychain wrapper. Prefer few dependencies; pin exact minor versions.
+**Dependencies (Swift Package Manager):** GRDB.swift (SQLite), modelcontextprotocol/swift-sdk (MCP tool server), gonzalezreal/swift-markdown-ui (chat Markdown), mgriebling/SwiftMath (LaTeX, MIT, Phase 12), KeychainAccess or a small in-house Keychain wrapper. Prefer few dependencies; pin exact minor versions. Bundled resource: `mermaid.min.js` 11.4.1 (MIT, license file alongside it in `App/Resources/Mermaid/`).
 
 **Process model**
 - The app is one binary. Launched with `--mcp-server`, it skips the UI and runs the MCP stdio tool server (section 7.4). Agent runs point Claude Code at this binary through `--mcp-config`.
@@ -100,6 +100,7 @@ All ids are UUID strings; times are Unix milliseconds.
 | `channelMessage` | id, channelId, role (`user` \| `agent` \| `system`), agentId (agent replies; a plain value, so replies outlive the agent), content, meta (JSON: runId, model, provider, status, error, durationMs, steps, the agent's name/avatar/color at reply time; `user` rows: reason (`mention` \| `everyone` \| `reply` \| `lead` \| `assigned`), delivered agent ids, replyTo {messageId, agentId, agentName, excerpt}; `system` rows: kind (`assigned` \| `newConversation`) and assigned agent ids), createdAt |
 | `agent` (Phase 11 additions) | chatColor (hex, nullable), backupModels (JSON: [{provider, model, accountId}]), askBeforeSwitching, whileWorking (`default` \| `queue` \| `steer`), extraFolders and excludedFolders (JSON arrays of paths), autoNewChat, showPlanFirst, notifyLevel (`all` \| `needs_me` \| `nothing`) |
 | `openTab` | agentId, threadId, position. The side-thread tabs open in an agent's chat header. |
+| Phase 12 additions | `messageReaction` (messageId, emoji, actor `user` \| `agent`, createdAt; key on all three but createdAt), `messagePin` (messageId, threadId, pinnedAt), `messageAttachment` (id, messageId, path, name, size, kind `image` \| `file`, addedBy, createdAt: files an agent attached), `thread.seedTranscript` (Branch from Here), thread source `side` (Side Question), `message.meta` kind (`reaction`) and replyTo {messageId, author, excerpt}. All cascade with their message. |
 | `task` | id, agentId, threadId, prompt, status (`waiting` \| `working` \| `needs_you` \| `done` \| `failed` \| `stopped`), summary, createdAt, updatedAt |
 | `routine` | id, agentId, name, instruction, freq (`hourly` \| `daily` \| `weekdays` \| `weekly` \| `monthly`), weekday, monthday, time ("HH:mm"), active, silentToken, nextRun, lastRun, createdAt |
 | `routineRun` | id, routineId, threadId, status (`running` \| `done` \| `silent` \| `error`), note, at |
@@ -291,6 +292,20 @@ Settings › General gains a **Notifications** section: Desktop Notifications, S
   - **Branch from Here**: a new side thread holding a copy of the chat up to that message, then a "Branched from <Agent>" divider. It continues with that context, through a new session seeded with a transcript.
   - **Mark Unread**.
   - **Delete**, with Undo.
+
+**As built in Phase 12 (deviations and details):**
+- Mermaid runs in one hidden `WKWebView` (the bundled script inlined into a string page, a content rule list blocking http(s), ws, ftp, file, blob and data loads, navigation cancelled) and each diagram is shown as a snapshot image sized to the drawing (the SVG is cropped to its bounding box). A live web view per diagram was heavy for long chats, and images also show in debug snapshots. Diagrams draw as code while a reply streams.
+- Syntax colors come from a small in-house tokenizer (keywords, types, strings, numbers, comments for common languages), not a package.
+- Inline math and link icons render through MarkdownUI inline images; a link alone on its line becomes the full chip. Favicons come from `https://<host>/favicon.ico` only (cached on disk); remote images load over https only, local ones only from the agent's workspace and Shared.
+- `attach_file` and `react` are Claude-only, like the rest of the tool server. `react(emoji, message_id)` takes one of the 14 palette emoji; `message_id` is optional and defaults to the person's latest message in the run's chat (runs pass `CREWBASE_THREAD_ID` and `CREWBASE_MESSAGE_ID`). Paths for `attach_file` must resolve inside the agent's workspace or Shared.
+- The person's reaction note ("Reacted 👍 to: …") is stored as a user message with kind `reaction` and drawn as a small line, not a bubble. Reacting to one's own message only adds the badge.
+- Codex gets pasted and attached raster images as `codex exec -i <path>` (also on resume); Claude reads them from the listed paths. A paste with text on the pasteboard pastes the text.
+- The pasted chip shows the saved name (`pasted-<timestamp>.png`) rather than "image.png".
+- Send to Channel opens a small dialog with an optional note: without one the share is just posted; with one it is routed like any channel message.
+- Side Question threads (source `side`) are temporary: they are removed when the tab closes and at launch, stay out of tabs, lists, search and the thread tools, and their runs count as `chat` in Usage (older builds sharing the database don't know `side`).
+- Branch from Here copies messages (and attached files) but not reactions or pins; the seed transcript is cleared once the branch has its own session.
+- `$` lists every installed skill (assigned ones marked); a picked `$slug` adds that skill's instructions to the prompt.
+- Agent-attached files show in agent chats only; channels don't show them this phase. No licenses screen exists yet, so Mermaid's license ships next to the script.
 
 ### 7.4 Tool Server (MCP)
 Launched as `Crewbase --mcp-server` with `CREWBASE_AGENT_ID`. Opens the same database read-write and the Keychain read-only.
