@@ -52,7 +52,11 @@ struct DockTabView: View {
         .overlay(alignment: edge == .right ? .leading : .trailing) {
             // While hidden only this inner edge shows: the strip, washed teal while an agent asks.
             if dock.strip == .wash {
-                DockWash(edge: edge).frame(width: 5).padding(.vertical, 14 * scale)
+                DockWash(edge: edge).frame(width: DockLayout.hiddenStrip).padding(.vertical, 14 * scale)
+            } else if dock.isHidden, dock.strip == .plain {
+                // A light handle, so the hidden dock reads on dark screens too.
+                Capsule().fill(Color.white.opacity(0.32)).frame(width: 3).padding(.vertical, 18 * scale)
+                    .padding(edge == .right ? .leading : .trailing, 1)
             }
         }
         .opacity(dock.isHidden && dock.strip == .none ? 0.02 : 1)
@@ -151,7 +155,7 @@ private struct DockWashLayer: NSViewRepresentable {
         override init(frame: NSRect) {
             super.init(frame: frame)
             wantsLayer = true
-            layer?.backgroundColor = NSColor(red: 0x2D / 255, green: 0xD4 / 255, blue: 0xBF / 255, alpha: 0.35).cgColor
+            layer?.backgroundColor = NSColor(red: 0x2D / 255, green: 0xD4 / 255, blue: 0xBF / 255, alpha: 0.6).cgColor
             let clear = NSColor(red: 0x2D / 255, green: 0xD4 / 255, blue: 0xBF / 255, alpha: 0).cgColor
             band.colors = [clear, NSColor(red: 0x5E / 255, green: 0xEA / 255, blue: 0xD4 / 255, alpha: 1).cgColor, clear]
             band.startPoint = CGPoint(x: 0.5, y: 0)

@@ -168,7 +168,7 @@ public enum DockLayout {
     }
 
     /// How much of an auto-hidden tab stays on screen: the pointer reaches it by touching the edge.
-    public static let hiddenStrip: CGFloat = 3
+    public static let hiddenStrip: CGFloat = 5
 
     /// The avatar size and side padding the tab is drawn with at 100%.
     public static let avatarSize: CGFloat = 40
