@@ -1,5 +1,6 @@
 import AppKit
 import CrewbaseCore
+import CrewbaseMobileKit
 import Foundation
 
 /// Commands a Developer agent waits to run (PRD 7.18). The tool server queues each one in the database
@@ -84,6 +85,7 @@ extension AppModel {
     /// Posts a "Needs you" notification when the chat isn't on screen.
     func notifyCommandPrompt(_ request: CommandRequest) {
         guard let agent = agent(id: request.agentId) else { return }
+        mobileBridge?.push(title: String(localized: "\(agent.name) needs your OK"), body: String(localized: "Tap to allow or deny."), kind: .needsYou)
         if let threadId = request.threadId, isShowing(threadId: threadId, agentId: agent.id) { return }
         notifier?.post(title: String(localized: "\(agent.name) needs your OK"), body: request.summary,
                       target: .init(kind: .reply, agentId: agent.id, threadId: request.threadId))

@@ -1,5 +1,6 @@
 import AppKit
 import CrewbaseCore
+import CrewbaseMobileKit
 import Foundation
 import UserNotifications
 
@@ -234,6 +235,8 @@ extension AppModel {
             log.info("Notification skipped: \(agent.name, privacy: .public) Notify Me is \(agent.notifyLevel.rawValue, privacy: .public)")
             return
         }
+        mobileBridge?.push(title: status == .needsYou ? String(localized: "\(agent.name) finished a task") : String(localized: "\(agent.name)'s task failed"),
+                           body: String(localized: "Tap to see the result."), kind: .task)
         let title = status == .needsYou ? String(localized: "\(agent.name) finished a task")
                                         : String(localized: "\(agent.name)'s task failed")
         let body = summary.isEmpty ? task.prompt : summary

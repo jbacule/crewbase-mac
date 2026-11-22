@@ -6,12 +6,12 @@ import Observation
 enum SettingsSection: String, CaseIterable, Identifiable {
     case general, keyboardShortcuts, providers, spaces, agentDefaults, memory, vault
     // This Computer (PRD 7.16). Agent Dock replaces the old Dock page.
-    case appBehavior, island, agentDock, computerUse
+    case appBehavior, island, agentDock, computerUse, mobile
     var id: String { rawValue }
 
     /// The sections above the This Computer group, and the group itself.
     static let main: [SettingsSection] = [.general, .keyboardShortcuts, .providers, .spaces, .agentDefaults, .memory, .vault]
-    static let thisComputer: [SettingsSection] = [.appBehavior, .island, .agentDock, .computerUse]
+    static let thisComputer: [SettingsSection] = [.appBehavior, .island, .agentDock, .computerUse, .mobile]
 
     /// Older names still open the page (debug arguments, saved state).
     init?(name: String) {
@@ -37,6 +37,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .island: String(localized: "Dynamic Island")
         case .agentDock: String(localized: "Agent Dock")
         case .computerUse: String(localized: "Computer Use")
+        case .mobile: String(localized: "Mobile")
         }
     }
 
@@ -53,6 +54,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .island: "capsule.portrait"
         case .agentDock: "dock.rectangle"
         case .computerUse: "cursorarrow.rays"
+        case .mobile: "iphone"
         }
     }
 }
