@@ -8,7 +8,9 @@ public enum WorkspacePaths {
     public static let uploadsFolder = "uploads"
     /// Folder names under `~/Crewbase` that a space slug may not take (compared case-insensitively,
     /// because APFS volumes usually are).
-    public static let reservedSpaceSlugs: Set<String> = ["personal", "agents"]
+    public static let reservedSpaceSlugs: Set<String> = ["personal", "agents", "shared"]
+    /// `~/Crewbase/Shared`: readable and writable by every agent (PRD 7.3.4 Folders).
+    public static let sharedFolder = "Shared"
 
     /// `base`, or `base-2`, `base-3`, … so that the folder exists neither on disk nor in `taken`.
     public static func uniqueFolder(base: String, in parent: URL, taken: Set<String> = [],

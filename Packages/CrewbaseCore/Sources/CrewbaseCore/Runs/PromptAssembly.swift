@@ -23,7 +23,8 @@ extension AppDatabase {
                                                timeZone: timeZone, now: now, space: context,
                                                connectedApps: apps,
                                                toolServerAvailable: toolServerAvailable && agent.provider == .claude,
-                                               skills: skills.map { ($0.name, $0.body) })
+                                               skills: skills.map { ($0.name, $0.body) },
+                                               sharedFolder: paths.sharedDir.path)
         return AssembledPrompt(system: system, skills: skills)
     }
 }

@@ -192,6 +192,17 @@ extension AppDatabase {
                                    spaceId: source.spaceId)
         copy.accountId = source.accountId
         copy.permission = source.permission
+        copy.pinnedToDock = false
+        copy.chatColor = source.chatColor
+        copy.backupModels = source.backupModels
+        copy.askBeforeSwitching = source.askBeforeSwitching
+        copy.whileWorking = source.whileWorking
+        copy.extraFolders = source.extraFolders
+        copy.excludedFolders = source.excludedFolders
+        copy.autoNewChat = source.autoNewChat
+        copy.showPlanFirst = source.showPlanFirst
+        copy.notifyLevel = source.notifyLevel
+        copy.muted = source.muted
         try writer.write { [copy] db in
             try copy.update(db)
             try db.execute(sql: "INSERT INTO agentSkill (agentId, skillId) SELECT ?, skillId FROM agentSkill WHERE agentId = ?",

@@ -29,6 +29,8 @@ public struct AppPaths: Sendable {
     public var testRunDir: URL { supportDir.appendingPathComponent("tmp/test-connection", isDirectory: true) }
     /// Agents in no space.
     public var personalDir: URL { workspaceRoot.appendingPathComponent(WorkspacePaths.personalFolder, isDirectory: true) }
+    /// `~/Crewbase/Shared`, created on demand; every agent may read and write it.
+    public var sharedDir: URL { workspaceRoot.appendingPathComponent(WorkspacePaths.sharedFolder, isDirectory: true) }
     /// Phases 1–2 kept every agent in `~/Crewbase/Agents/<slug>/`.
     public var legacyAgentsDir: URL { workspaceRoot.appendingPathComponent("Agents", isDirectory: true) }
 
@@ -445,6 +447,23 @@ public final class AppDatabase: Sendable {
                 }
             }
         }
+        // Phase 11 (PRD 6, 7.3.4): agent settings — chat color, backup models, while-working mode,
+        // folders, new-chat and plan rules, and the Notify Me level.
+        m.registerMigration("v9-agent-settings") { db in
+            try db.alter(table: "agent") { t in
+                t.add(column: "chatColor", .text)
+                t.add(column: "backupModels", .text).notNull().defaults(to: "[]")
+                t.add(column: "askBeforeSwitching", .boolean).notNull().defaults(to: true)
+                t.add(column: "whileWorking", .text).notNull().defaults(to: WhileWorking.default.rawValue)
+                t.add(column: "extraFolders", .text).notNull().defaults(to: "[]")
+                t.add(column: "excludedFolders", .text).notNull().defaults(to: "[]")
+                t.add(column: "autoNewChat", .boolean).notNull().defaults(to: false)
+                t.add(column: "showPlanFirst", .boolean).notNull().defaults(to: false)
+                t.add(column: "notifyLevel", .text).notNull().defaults(to: NotifyLevel.all.rawValue)
+            }
+            // A muted agent already posts nothing.
+            try db.execute(sql: "UPDATE agent SET notifyLevel = ? WHERE muted = 1", arguments: [NotifyLevel.nothing.rawValue])
+        }
         return m
     }
 }
@@ -671,7 +690,7 @@ extension AppDatabase {
             )
             SELECT main.agentId AS agentId, m.content AS content, m.createdAt AS createdAt
             FROM main JOIN message m ON m.threadId = main.threadId
-            WHERE m.rowid = (SELECT m2.rowid FROM message m2 WHERE m2.threadId = main.threadId
+            WHERE m.rowid = (SELECT m2.rowid FROM message m2 WHERE m2.threadId = main.threadId AND m2.role != 'system'
                              ORDER BY m2.createdAt DESC, m2.rowid DESC LIMIT 1)
             """)
         var last: [String: (String, Int64)] = [:]
