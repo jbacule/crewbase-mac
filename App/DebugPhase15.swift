@@ -2,6 +2,7 @@
 import AppKit
 import CrewbaseCore
 import Foundation
+import GRDB
 
 /// Phase 15 debug launch arguments (coding agents, PRD 7.18):
 ///   -debugP15Steps "step ;; step ;; …"   run coding steps in order, after every other phase:
@@ -17,6 +18,8 @@ extension DebugAutomation {
         var answer = "none"
         var threadId: String?
         var agentId: String?
+        /// Coding chats started with codingNoWait, in order.
+        var started: [String] = []
     }
 
     static func runPhase15(_ model: AppModel, defaults: UserDefaults) async {
@@ -114,6 +117,118 @@ extension DebugAutomation {
                 log.info("debug: p15 channel \(message.role.rawValue, privacy: .public) \(message.meta.agentName ?? "-", privacy: .public) coding=\(message.meta.codingThreadId ?? "-", privacy: .public) round=\(message.meta.handoffRound ?? 0) text=\(message.content.prefix(500), privacy: .public)")
                 if let id = message.meta.codingThreadId { state.threadId = id }
             }
+        case "plainAgent":
+            // A Standard agent with no project (to convert, or as a channel member that doesn't code).
+            if p15Agent(parts[0], model) == nil { _ = model.createAgent(name: parts[0]) }
+            try? await Task.sleep(for: .milliseconds(600))
+            log.info("debug: p15 plain agent \(parts[0], privacy: .public) permission=\(p15Agent(parts[0], model)?.permission.rawValue ?? "-", privacy: .public)")
+        case "setProject":
+            guard let agent = p15Agent(parts[0], model) else { return }
+            model.setProject(parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil, agentId: agent.id)
+            try? await Task.sleep(for: .milliseconds(600))
+            let saved = model.agent(id: agent.id)
+            log.info("debug: p15 setProject \(agent.name, privacy: .public) permission=\(saved?.permission.rawValue ?? "-", privacy: .public) project=\(saved?.projectPath ?? "-", privacy: .public)")
+        case "permission":
+            guard var agent = p15Agent(parts[0], model), parts.count > 1, let value = Permission(rawValue: parts[1]) else { return }
+            agent.permission = value
+            model.updateAgent(agent)
+            try? await Task.sleep(for: .milliseconds(500))
+        case "worktreeDefault":
+            guard let agent = p15Agent(parts[0], model) else { return }
+            model.changeAgentSettings(agent.id) { $0.worktreeByDefault = parts.count > 1 && parts[1] == "1" }
+            try? await Task.sleep(for: .milliseconds(400))
+        case "provider":
+            // provider:Name|codex|model
+            guard let agent = p15Agent(parts[0], model), parts.count > 1, let provider = ProviderID(rawValue: parts[1]) else { return }
+            model.setModel(agentId: agent.id, provider: provider, model: parts.count > 2 ? parts[2] : provider.info.defaultModel, effort: nil)
+            try? await Task.sleep(for: .milliseconds(500))
+        case "codingNoWait":
+            guard let agent = p15Agent(parts[0], model), let project = agent.projectPath else { return }
+            let worktree = parts.count > 1 ? parts[1] == "worktree" : agent.worktreeByDefault
+            let task = parts.count > 2 ? parts[2...].joined(separator: "|") : "Say hello."
+            let request = CodingChatRequest(agentId: agent.id, projectPath: project, useWorktree: worktree,
+                                            branch: Worktree.branchName(for: task, existing: Set(Worktree.branches(project))),
+                                            baseBranch: Worktree.currentBranch(project) ?? "main", title: task,
+                                            copyFiles: agent.worktreeCopyFiles)
+            if case let .success(id) = await model.startCodingChat(request, task: task) {
+                state.started.append(id)
+                state.threadId = id
+                state.agentId = agent.id
+                log.info("debug: p15 started \(id, privacy: .public)")
+            }
+        case "waitAll":
+            await p15WaitAll(model: model, state: state)
+        case "waitPrompt":
+            // Waits (answering nothing) until an Allow card shows, then logs what Needs You, the island and the dock show.
+            for _ in 0..<1800 where model.commandPrompts.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
+            try? await Task.sleep(for: .milliseconds(1500))
+            p15State(model: model, label: arg)
+        case "state":
+            p15State(model: model, label: arg)
+        case "stop":
+            guard let threadId = state.threadId else { return }
+            model.stop(threadId: threadId)
+            for _ in 0..<100 where model.isThreadBusy(threadId) { try? await Task.sleep(for: .milliseconds(200)) }
+            let rows = (try? model.database?.commandRequests(threadId: threadId)) ?? []
+            log.info("debug: p15 stopped busy=\(model.isThreadBusy(threadId)) requests=\(rows.map { $0.status.rawValue }.joined(separator: ","), privacy: .public) prompts=\(model.commandPrompts.count)")
+        case "mainSend":
+            // In the agent's main chat (the project's checkout).
+            guard let agent = p15Agent(parts[0], model) else { return }
+            model.selectAgent(agent.id)
+            model.refreshMainThread(agent.id)
+            let text = parts.count > 1 ? parts[1...].joined(separator: "|") : "hi"
+            if let thread = model.send(text, agentId: agent.id, threadId: model.mainThreadByAgent[agent.id], onError: { _ in }) {
+                state.threadId = thread
+                state.agentId = agent.id
+                await p15Wait(model: model, state: state)
+            }
+        case "thread":
+            // thread:<id prefix>: makes that chat the current one.
+            if let agentId = state.agentId ?? p15Agent("Sandbox Builder", model)?.id,
+               let thread = ((try? model.database?.codingThreads(agentId: agentId)) ?? []).first(where: { $0.id.hasPrefix(arg) }) {
+                state.threadId = thread.id
+                state.agentId = thread.agentId
+            }
+        case "openThread":
+            if let agentId = state.agentId, let threadId = state.threadId { model.openThread(threadId, agentId: agentId) }
+            try? await Task.sleep(for: .milliseconds(800))
+        case "inspector":
+            // inspector:Name|code|permissions
+            guard let agent = p15Agent(parts[0], model) else { return }
+            model.area = .agents
+            model.selectAgent(agent.id)
+            model.inspectorPage = parts.count > 1 && parts[1] == "permissions" ? .permissions : (parts.count > 1 && parts[1] == "main" ? .main : .code)
+            model.inspectorOpen = true
+            try? await Task.sleep(for: .milliseconds(800))
+        case "closeInspector":
+            model.inspectorOpen = false
+        case "sheet":
+            guard let agent = p15Agent(arg, model) else { return }
+            model.mainSheet = .newCodingChat(agentId: agent.id)
+            try? await Task.sleep(for: .milliseconds(900))
+        case "closeSheet":
+            model.mainSheet = nil
+        case "removeWorktree":
+            guard let threadId = state.threadId else { return }
+            let before = try? model.database?.thread(id: threadId)
+            model.removeWorktree(threadId: threadId, deleteBranch: arg == "branch")
+            let after = try? model.database?.thread(id: threadId)
+            log.info("debug: p15 removeWorktree before=\(before?.worktreePath ?? "-", privacy: .public) exists=\(FileManager.default.fileExists(atPath: before?.worktreePath ?? "/nope")) after=\(after?.worktreePath ?? "-", privacy: .public) workDir=\(after?.workDir ?? "-", privacy: .public) error=\(model.sendError ?? "-", privacy: .public)")
+        case "merge":
+            // The changes card's Merge: squash-merge the chat's PR.
+            guard let threadId = state.threadId, let thread = try? model.database?.thread(id: threadId), let dir = thread.workDir else { return }
+            let summary = await Task.detached { CodingSummary.load(thread) }.value
+            log.info("debug: p15 summary pr=\(summary.pr.map { "#\($0.number) \($0.state) \($0.checks)" } ?? "-", privacy: .public) files=\(summary.files) +\(summary.added) -\(summary.removed) commits=\(summary.commits.count) uncommitted=\(summary.uncommitted)")
+            guard arg == "yes", let pr = summary.pr else { return }
+            let branch = thread.branch
+            let result = await Task.detached { CodingSummary.merge(pr: pr.number, branch: branch, dir: dir) }.value
+            log.info("debug: p15 merge ok=\(result.ok) \(result.output.prefix(300), privacy: .public)")
+        case "dock":
+            guard let agent = p15Agent(arg, model), let dock = model.dock else { return }
+            dock.open(agentId: agent.id, threadId: state.threadId)
+            try? await Task.sleep(for: .milliseconds(1200))
+        case "dockClose":
+            model.dock?.collapse()
         case "log":
             p15Log(model: model, state: state)
         case "snap":
@@ -144,6 +259,36 @@ extension DebugAutomation {
             try? await Task.sleep(for: .milliseconds(300))
         }
         log.info("debug: p15 run ended busy=\(model.isThreadBusy(threadId))")
+    }
+
+    /// Waits for every coding chat started with codingNoWait (and any other run) to end, answering cards.
+    @MainActor private static func p15WaitAll(model: AppModel, state: P15State) async {
+        try? await Task.sleep(for: .seconds(2))
+        var answered = Set<String>()
+        var idleSince = Date()
+        let deadline = Date().addingTimeInterval(30 * 60)
+        while Date() < deadline {
+            for request in model.commandPrompts where !answered.contains(request.id) {
+                log.info("debug: p15 prompt thread=\(request.threadId?.prefix(8) ?? "-", privacy: .public) summary=\(request.summary.prefix(200), privacy: .public) answer=\(state.answer, privacy: .public)")
+                guard state.answer != "none" else { continue }
+                answered.insert(request.id)
+                model.commandApproval?.answer(request.id, allow: state.answer != "deny", always: state.answer == "always")
+            }
+            if !model.busyThreads.isEmpty { idleSince = Date() }
+            if Date().timeIntervalSince(idleSince) > 15 { break }
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+        for id in state.started {
+            let thread = try? model.database?.thread(id: id)
+            let last = (try? model.database?.messages(threadId: id))?.last { $0.role == .assistant }
+            log.info("debug: p15 chat \(id.prefix(8), privacy: .public) branch=\(thread?.branch ?? "-", privacy: .public) dir=\(thread?.workDir ?? "-", privacy: .public) server=\(model.devServers[id]?.url ?? "-", privacy: .public) status=\(last?.meta.status?.rawValue ?? "-", privacy: .public) text=\(last?.content.suffix(600) ?? "", privacy: .public)")
+        }
+    }
+
+    @MainActor private static func p15State(model: AppModel, label: String) {
+        let island = model.islandItems.map { "\($0.kind)" }.joined(separator: ",")
+        let dockAttention = model.dockAttention.count
+        log.info("debug: p15 state [\(label, privacy: .public)] prompts=\(model.commandPrompts.map { $0.summary.prefix(60) }.joined(separator: " / "), privacy: .public) needsYou=\(model.needsYouCount) island=\(island, privacy: .public) dockAttention=\(dockAttention) lastNotification=\(model.notifier?.lastRequest?.title ?? "-", privacy: .public)")
     }
 
     @MainActor private static func p15Log(model: AppModel, state: P15State) {

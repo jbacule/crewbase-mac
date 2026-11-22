@@ -61,6 +61,10 @@ extension AppDatabase {
         }
     }
 
+    public func commandRequests(threadId: String) throws -> [CommandRequest] {
+        try writer.read { try CommandRequest.filter(Column("threadId") == threadId).order(Column("createdAt")).fetchAll($0) }
+    }
+
     public func commandRequest(id: String) throws -> CommandRequest? {
         try writer.read { try CommandRequest.fetchOne($0, key: id) }
     }

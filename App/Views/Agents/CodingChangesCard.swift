@@ -15,7 +15,11 @@ struct CodingChangesCard: View {
     @State private var error: String?
 
     var body: some View {
+        // A placeholder keeps the view (and its loading task) alive until the summary is in.
         Group {
+            if summary == nil || summary?.hasContent == false {
+                Color.clear.frame(width: 1, height: 1)
+            }
             if let summary, summary.hasContent {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 8) {
@@ -127,7 +131,8 @@ struct CodingChangesCard: View {
         merging = true
         error = nil
         Task {
-            let result = await Task.detached { CodingSummary.shell("gh pr merge \(pr.number) --squash --delete-branch", in: dir) }.value
+            let branch = thread.branch
+            let result = await Task.detached { CodingSummary.merge(pr: pr.number, branch: branch, dir: dir) }.value
             if !result.ok { error = result.output.isEmpty ? String(localized: "Couldn't merge.") : result.output }
             merging = false
         }
@@ -194,6 +199,20 @@ struct CodingSummary: Sendable {
             summary.pr = PR(number: number, url: link, state: (object["state"] as? String) ?? "OPEN", checks: label, checksColor: color)
         }
         return summary
+    }
+
+    /// Squash-merges the PR on GitHub, then deletes its branch there. It runs outside the repo, so a branch
+    /// checked out in another worktree (usually main) doesn't stop it.
+    static func merge(pr: Int, branch: String?, dir: String) -> (ok: Bool, output: String) {
+        let repo = shell("gh repo view --json nameWithOwner -q .nameWithOwner", in: dir)
+        guard repo.ok, !repo.output.isEmpty else { return repo }
+        let neutral = NSTemporaryDirectory()
+        let merged = shell("gh pr merge \(pr) --squash --repo \(repo.output)", in: neutral)
+        guard merged.ok else { return merged }
+        if let branch, !branch.isEmpty {
+            _ = shell("gh api -X DELETE repos/\(repo.output)/git/refs/heads/\(branch)", in: neutral)
+        }
+        return (true, merged.output)
     }
 
     /// Runs a command through the login shell (so gh and git are on the PATH) in `dir`.

@@ -52,12 +52,14 @@ public struct ChannelService: Sendable {
             try database.markChannelMessageDelivered(id: user.id, to: ids, reason: .assigned)
             // Coding members get a coding chat of their own and report back; the lead reviews (PRD 7.18).
             let coders = ids.filter { id in agents.first { $0.id == id }.map(CodingHandoff.canCode) ?? false }
-            for coder in coders where coder != leadId {
-                if let started = try? startHandoff(coder, leadId: leadId, channel: channel, agents: agents, user: user) {
+            let tasks = CodingHandoff.tasks(fromLeadReply: turn.text, members: agents)
+            for coder in coders {
+                if let started = try? startHandoff(coder, leadId: leadId, channel: channel, agents: agents, user: user,
+                                                   task: tasks[coder]) {
                     onHandoff(started)
                 }
             }
-            let others = ids.filter { !coders.contains($0) || $0 == leadId }
+            let others = ids.filter { !coders.contains($0) }
             let replies = await runAll(others, channel: channel, agents: agents, user: user, onThread: onThread)
             return SendResult(userMessageId: user.id, route: ChannelRoute(agentIds: ids, reason: .assigned),
                               replies: replies)
@@ -109,8 +111,10 @@ public struct ChannelService: Sendable {
             let context = ChannelPromptContext(channelName: channel.name, title: channel.title,
                                                instructions: channel.instructions, members: members, selfId: agentId,
                                                asLead: asLead, memories: memories, keepMemories: channel.keepMemories,
-                                               coders: agents.filter { $0.id != agentId && CodingHandoff.canCode($0) }
-                                                .map { "\($0.name) (\(URL(fileURLWithPath: $0.projectPath ?? "").lastPathComponent))" })
+                                               coders: agents.filter(CodingHandoff.canCode).map {
+                                                   "\($0.name) (\(URL(fileURLWithPath: $0.projectPath ?? "").lastPathComponent))"
+                                                       + ($0.id == agentId ? ", that's you: assign coding work to yourself to do it" : "")
+                                               })
             let prompt = ChannelPrompt.build(context, unseen: unseen, message: user.content, replyTo: user.meta.replyTo)
             try database.addUserMessage(threadId: thread.id, text: user.content)
             let result: RunResult

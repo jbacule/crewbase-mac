@@ -149,6 +149,7 @@ public struct CodingPromptContext: Sendable, Hashable {
             place += "."
         }
         var lines = ["\n## Coding", place, "How to work:",
+            "- Work only in this repo. Don't read or change other repositories or worktrees, even beside this one; another agent may be working there.",
             "- Read the repo's CLAUDE.md, AGENTS.md or CONTRIBUTING first when there is one; its rules win over these.",
             "- Make the change, then build and run the tests before you say it works. Say what you ran and the result.",
             "- For a UI change, run the app and look at the result. For web, start the dev server with start_dev_server (not in the background yourself), check pages with preview_page, then show the screenshot with attach_file. For Mac or iOS apps, build and run them and use a screenshot.",
