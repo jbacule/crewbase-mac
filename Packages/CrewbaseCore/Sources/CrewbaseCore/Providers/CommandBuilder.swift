@@ -42,6 +42,8 @@ public enum CommandBuilder {
     public static let standardClaudeTools = ["mcp__crewbase", "Read", "Glob", "Grep", "WebSearch", "WebFetch",
                                              "Skill", "Write", "Edit"]
     /// Claude's todo tools, which Developer runs turn on (`CLAUDE_CODE_ENABLE_TODO_TOOLS`) for the plan checklist.
+    /// Turns on Codex's update_plan tool, which `codex exec` (0.167) leaves out by default.
+    public static let codexPlanToolConfig = "tools.update_plan={enabled=true}"
     public static let planClaudeTools = ["TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TodoWrite"]
 
     public static func arguments(for input: RunCommandInput) -> [String] {
@@ -90,6 +92,9 @@ public enum CommandBuilder {
             }
             // Developer: commands may reach the network (installs, git push), still inside the sandbox.
             if agent.permission == .developer { args += ["-c", "sandbox_workspace_write.network_access=true"] }
+            // `codex exec` leaves out its update_plan tool unless asked; coding agents use it for the plan
+            // checklist (`todo_list` items).
+            if agent.permission != .standard { args += ["-c", CommandBuilder.codexPlanToolConfig] }
             if first {
                 args += ["-C", input.workspace]
                 for dir in input.addedDirs { args += ["--add-dir", dir] }

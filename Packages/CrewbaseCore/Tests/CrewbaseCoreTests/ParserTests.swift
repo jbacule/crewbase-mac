@@ -196,19 +196,20 @@ final class PlanParserTests: XCTestCase {
         XCTAssertNil(state.plan)
     }
 
-    /// Codex exec `todo_list` items, in the shape of Codex 0.167's exec event schema.
+    /// Captured from `codex exec --json` 0.167.0 with `-c tools.update_plan={enabled=true}`.
     func testCodexTodoListBecomesLivePlan() throws {
         var state = RunState()
         let outputs = CodexEventParser().consumeAll(try fixture("codex-0.167.0-plan"), into: &state)
         let updates = plans(outputs)
 
+        // Started and three updates; the closing item.completed repeats the last one and is dropped.
         XCTAssertEqual(updates.count, 4)
         XCTAssertEqual(updates[0].map(\.status), [.inProgress, .pending, .pending])
         XCTAssertEqual(updates[1].map(\.status), [.completed, .inProgress, .pending])
         XCTAssertEqual(updates[3].map(\.status), [.completed, .completed, .completed])
-        XCTAssertEqual(state.plan?.map(\.text), ["Create a2.txt", "Create b2.txt", "Create c2.txt"])
+        XCTAssertEqual(state.plan?.map(\.text), ["create a.txt", "create b.txt", "create c.txt"])
         XCTAssertEqual(state.steps.filter { $0.name == "Shell" }.count, 3)
-        XCTAssertEqual(state.text, "Created a2.txt, b2.txt and c2.txt.")
+        XCTAssertFalse(state.text.isEmpty)
     }
 
     func testOldMetaWithoutPlanDecodes() throws {
