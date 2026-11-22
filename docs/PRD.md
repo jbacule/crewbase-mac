@@ -98,6 +98,7 @@ All ids are UUID strings; times are Unix milliseconds.
 | `channel` | id, spaceId (nullable = Personal), name, title, instructions, leadAgentId (nullable; a lead who leaves passes the lead to the next member), keepMemories, createdAt, updatedAt, lastReadAt, pinned, muted, hidden, markedUnread, listOrder |
 | `channelMember` | channelId, agentId, addedAt (member order; the first member picked is the default lead). 2 to 8 members. |
 | `channelMessage` | id, channelId, role (`user` \| `agent` \| `system`), agentId (agent replies; a plain value, so replies outlive the agent), content, meta (JSON: runId, model, provider, status, error, durationMs, steps, the agent's name/avatar/color at reply time; `user` rows: reason (`mention` \| `everyone` \| `reply` \| `lead` \| `assigned`), delivered agent ids, replyTo {messageId, agentId, agentName, excerpt}; `system` rows: kind (`assigned` \| `newConversation`) and assigned agent ids), createdAt |
+| `agent` (Phase 11 additions) | chatColor (hex, nullable), backupModels (JSON: [{provider, model, accountId}]), askBeforeSwitching, whileWorking (`default` \| `queue` \| `steer`), extraFolders and excludedFolders (JSON arrays of paths), autoNewChat, showPlanFirst, notifyLevel (`all` \| `needs_me` \| `nothing`) |
 | `openTab` | agentId, threadId, position. The side-thread tabs open in an agent's chat header. |
 | `task` | id, agentId, threadId, prompt, status (`waiting` \| `working` \| `needs_you` \| `done` \| `failed` \| `stopped`), summary, createdAt, updatedAt |
 | `routine` | id, agentId, name, instruction, freq (`hourly` \| `daily` \| `weekdays` \| `weekly` \| `monthly`), weekday, monthday, time ("HH:mm"), active, silentToken, nextRun, lastRun, createdAt |
@@ -195,7 +196,7 @@ On the first turn, prefix the prompt with the system prompt in `<instructions>�
 ### 7.3 Agents and Chat
 - **Agents list** (left column): avatar, name, last message preview, relative time, "Working…" while a run is active. Search box searches thread titles and message text. "+" creates an agent and opens its settings.
 - **Chat:** header with the agent's main chat tab, side-thread tabs, "+" and ▾ (7.3.2), model chip, settings button. Messages: user bubbles right, agent replies left with Markdown (headings, lists, code blocks, tables, links). Under each reply: "N steps" disclosure, relative time, duration, model. Typing indicator while waiting. Composer: auto-growing text field, Return sends, Shift-Return new line, attach button and drag-and-drop (files copy into `uploads/` and are listed in the prompt), Send turns into Stop while running.
-- **Agent settings** (inspector panel): avatar emoji and color, name, title, summary; provider (only installed ones), account, model, effort; instructions; Memories (list, add, delete), Skills (assign checkboxes, link to Marketplace), Files (opens Library filtered), Routines (opens Schedule); permissions (Standard / Full Access with warning text); Pin to Dock; Delete Agent (confirm; deletes chats, memories, routines and workspace).
+- **Agent settings** (inspector panel): see 7.3.4.
 
 ### 7.3.1 Chat List: Filter, Sort, Row Menu and New Menu
 - **Filter button** (funnel icon) between the search field and "+" opens a popover with two groups whose choices combine: **All Chats / Agents / Channels** (one always selected) and **Unread / Working** (optional; clicking the selected row turns it off). Each row shows how many chats it would show combined with the other group's choice. When a filter is active the funnel gets a small accent dot and a **Clear Filters** row appears at the bottom. **Sort Chats ›** opens **Manual**, **Recent Activity**, **Unread in a Group** (default) and **Unread First in Spaces**. Filter and sort persist.
@@ -224,6 +225,62 @@ A channel is one shared chat with several agents, for asking a group (a client's
 - **Replies:** each member runs as itself (its provider, model, account, instructions, memories, skills, apps, workspace) in its own thread for that channel (source `channel`, `channelId` set, resumed across turns). Its prompt adds a channel preamble: the channel name and title, the members, "Reply only for yourself, briefly; don't speak for other members", the channel instructions and memories, and the channel messages it hasn't seen yet (since the last message delivered to it, after the latest New Conversation) as "Name: text" lines, at most the last 30. Members run in parallel within the agents-at-once limit; each reply appears when it finishes, with a "<Name> is working…" row per member until then. Stop (and ⌘.) stops every run in the channel.
 - Channel threads don't show in the agent's own tabs, ▾, search results or list preview. Runs are recorded with source `channel` (Usage › Source shows "Channel"). A deleted agent leaves its channels; the channel keeps its history and, below 2 members, shows "Add a member to keep going".
 - Tasks, routines, workflows and the dock stay agent-only in this phase.
+
+### 7.3.4 Agent Settings
+The inspector is grouped like OpenBot's. Rows with "›" push a sub-page inside the inspector (back arrow, centered title). Top to bottom:
+- **Header:** avatar (emoji and color, edit badge), **Name**, **Title** (placeholder "Describe what your agent does"), **Description** (the summary field).
+- **Brain**
+  - **Model:** provider (installed only), model, effort, account; one row that opens a popover.
+  - **Backup Models ›** Intro "When <model> reaches its usage limit before <Agent> starts to write, <Agent> asks you which model to use." **Ask before Switching** toggle (default on). **Order** list: "+ Add Backup Model" (provider, model, account), drag to reorder, remove. Footer "When a usage limit stops <Agent> after it starts to work, <Agent> continues the same work on the first available model in the order. It goes back to <model> when the limit ends, or 10 minutes after a provider error." Behavior: when a run fails on a usage or rate limit (reuse the Pool Accounts limit detection), if the run produced no text and Ask before Switching is on, show an inline chat card "<model> hit its limit" with one button per available backup and Cancel; otherwise retry on the first backup in order whose account is under 90% (usage-ring data), resuming the same work in a new session with the last request and a one-line note of what happened. The reply shows "Switched to <model>" under it. The agent returns to its own model after the limit's reset time, or 10 minutes after a provider error.
+  - **Chat Color ›:** 12 swatches plus None and a hex field. Colors the person's bubbles in this agent's own chats (not channels). Bubble text switches between dark and light to keep 4.5:1 contrast.
+- **Knows:** Instructions ›, Memories ›, Skills ›, Files › (as before).
+- **Does:** Routines › (as before); **Usage ›** opens Usage filtered to this agent; **Apps ›** shows "All Agents" and opens Marketplace › Apps.
+- **Rules**
+  - **Permissions ›:** Standard or Full Access (as before).
+  - **Folders ›:** a note on what the access level allows; **Always Included**: Workspace and Shared (`~/Crewbase/Shared`, created on demand, readable and writable by every agent) with paths; **Added**: "+ Add Folder…" (open panel), remove; **Excluded**: "+ Exclude Folder…", remove. Added folders and Shared go to Claude as `--add-dir <path>` and to Codex as `--add-dir <path>`. Excluded folders are listed in the system prompt as off-limits; for Claude also as `--disallowedTools` `Read(<path>/**)`, `Edit(<path>/**)`, `Write(<path>/**)`.
+  - **Advanced ›**
+    - **While Working:** App Default, Queue, or Steer (app default in Settings › Agent Defaults, initially Queue). Queue: a message sent during a run waits and runs after it (today's behavior). Steer: stop the current run and resume the same session at once with the new message, prefixed "(The person added this while you were working:)".
+    - **Working Directory:** path, Reveal in Finder.
+    - **New Chat** (Start): "The agent starts fresh and can still look up this chat when it needs to. Its setup stays." Clears the main thread's session and inserts a divider; earlier messages stay readable and searchable with `search_threads`.
+    - **Delete History** (Delete, confirm): "The messages of this chat go, and the agent forgets them. Its setup stays."
+    - **Agent Starts New Chats** toggle: "Let the agent start a new chat when its chat gets long. It saves notes first." When the main thread's last run reported more than 150,000 input plus cache tokens, the next send first asks the agent (same session) to save a short summary with `save_memory`, then starts a fresh session with a divider "Started a new chat to keep things fast".
+    - **Show the Plan before Long Tasks** toggle: adds a system-prompt rule to post a short plan and wait for a go-ahead before multi-step work.
+- **Notify Me ›:** All Activity (default), Needs Me (replies that end with a question, tasks that reach Needs You, approvals), Nothing. Mute in the row menu sets Nothing; Unmute sets All Activity.
+- **Pin to Dock**, then **Delete Agent** at the bottom.
+
+Settings › General gains a **Notifications** section: Desktop Notifications, Show Message Preview, **Send Test**, Play a Sound When a Task Finishes (None, or a few system sounds).
+
+### 7.3.5 Polish from Phase 10
+- Menu and popover rows never wrap: long values shrink or truncate ("Unread in a Group", "Reveal Workspace in Finder").
+- Channel replies never start with the agent's own name; strip a leading "<Name>:" before saving.
+
+### 7.3.6 Rich Messages and Attachments (Phase 12)
+- **Rendering (agent replies and the person's own messages):**
+  - Code blocks: header with the language and **Copy**, line numbers, syntax colors.
+  - Tables: grid with **Copy as Markdown** and **Copy as CSV**.
+  - LaTeX math, inline and display.
+  - Mermaid diagrams (flowchart, sequence, xychart, pie and the rest), drawn offline in a small web view with Crewbase's palette, with **Preview / Code / Copy / Expand**.
+  - Images: remote and local, full width, rounded. Clicking opens a viewer with zoom, download and close.
+  - Links as chips with the site's icon.
+  - Checklists, blockquotes, and the Markdown in the person's own bubbles.
+  - Raw HTML stays text.
+- **Composer:**
+  - ⌘V pastes images, which become a thumbnail (✕ on hover) plus an inline chip ("image.png 173 KB").
+  - Attach and drag-and-drop show the same thumbnails and chips, keeping the real file name.
+  - The **+** menu holds: **Attach Files**, **Use a Skill** (types `$` and opens a skill picker), **Side Question**, and **New Chat** (main chat only).
+  - Typing `$` anywhere opens the skill picker.
+- **Sent attachments:** images show above the bubble, with Download and Expand on hover. The bubble keeps the chip.
+- **Agent files:** a tool-server tool `attach_file(path)` shows a file the agent made as an image card or file chip under its reply. Clicking a chip opens a **preview tab** in a right-side pane, with Open Externally, Download and Reveal.
+- **Side Question:** a right-pane tab, "Ask about this chat". The agent reads the chat to answer; nothing there goes back into the chat.
+- **Message actions** (agent and user messages; hover row: React, Reply, ⋯, "N steps · duration ›"):
+  - **Reply** (quotes the message).
+  - **Copy Message**.
+  - **React ›**: 14 emoji. A reaction shows as a badge and is also sent to the agent as a short message quoting the reply. The agent may react back, through a tool-server tool `react(message_id, emoji)`.
+  - **Send to Channel ›**: the channels this agent is in. Posts the message there as quoted context from this agent.
+  - **Pin**: adds the message to **Pinned Messages**, a header button with a dropdown of sender, time and text.
+  - **Branch from Here**: a new side thread holding a copy of the chat up to that message, then a "Branched from <Agent>" divider. It continues with that context, through a new session seeded with a transcript.
+  - **Mark Unread**.
+  - **Delete**, with Undo.
 
 ### 7.4 Tool Server (MCP)
 Launched as `Crewbase --mcp-server` with `CREWBASE_AGENT_ID`. Opens the same database read-write and the Keychain read-only.
@@ -375,6 +432,8 @@ Each phase ends with: every new or changed screen uses the shared components fro
 | 8 | Workflows | Canvas editor, node inspector, engine, runs panel, approvals, schedule trigger, webhook listener | Trigger → Prompt → LLM → Condition → Approval → Output runs, pauses for approval, and completes after Approve |
 | 9 | Polish and Ship | App icon, accessibility pass, empty states, keyboard shortcuts, Developer ID signing, notarization script, DMG script, README | `scripts/release.sh` produces a notarized DMG when signing credentials are present (credentials are never committed) |
 | 10 | Channels and Thread Tabs | Chat list filter and sort, row menu, "+" menu, Open in New Window, thread tabs, thread tools in the tool server, channels with lead routing, mentions, Reply and parallel replies, Channel Settings (7.3.1 to 7.3.3) | Filter and sort change the list and persist; tabs open, close and persist; an agent answers "what did we talk about in my other thread?" with `search_threads` / `read_thread`; in a channel with a Claude and a ChatGPT agent, "@Name" and a Reply go to that agent, an unmentioned question is answered by the lead, a message meant for another member is assigned to it, and "@Everyone" goes to both, each replying as itself; deleting a member keeps the channel history |
+| 11 | Agent Settings | Regrouped agent inspector (7.3.4): Backup Models with ask-or-switch, Chat Color, Folders with add-dir and exclusions, Advanced (Queue or Steer, New Chat, Delete History, Agent Starts New Chats, Show the Plan), Notify Me, Usage and Apps rows; Settings › General › Notifications; Phase 10 polish (7.3.5) | A forced usage-limit error offers backups (ask on) or switches to the next backup (ask off) and returns later; Steer stops and resumes with the new message; an added folder is readable by Claude and Codex runs; an excluded folder is refused by Claude; Notify Me levels change which notifications post |
+| 12 | Rich Messages and Attachments | Everything in 7.3.6 | A reply with a table, code, LaTeX, a mermaid flowchart and pie, an image and a link renders each richly; ⌘V of an image sends it and the agent describes it; `attach_file` shows a preview card and opens the preview pane; React, Pin, Branch from Here and Send to Channel work |
 
 ## 11. Engineering Conventions
 - Swift 6 language mode with strict concurrency; no force-unwraps outside tests.
