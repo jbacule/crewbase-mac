@@ -27,6 +27,9 @@ public struct ToolSpec: Sendable, Hashable {
 public struct ToolReply: Sendable, Equatable {
     public var text: String
     public var isError: Bool
+    /// An image to return with the text (Computer Use screenshots), base64.
+    public var imageBase64: String?
+    public var imageMimeType: String?
 
     public init(_ text: String, isError: Bool = false) {
         self.text = text

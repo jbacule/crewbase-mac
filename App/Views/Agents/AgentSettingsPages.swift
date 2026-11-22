@@ -360,7 +360,52 @@ struct PermissionsPage: View {
                 .foregroundStyle(agent.permission == .full ? Theme.waiting : Theme.muted)
             Button(String(localized: "Folders")) { model.inspectorPage = .folders }
                 .buttonStyle(CBLinkButtonStyle())
+            ComputerUseToggle(agent: agent).padding(.top, 8)
         }
+    }
+}
+
+/// Agent Settings › Permissions › Computer Use (PRD 7.16): off by default; offered once both macOS
+/// permissions are granted, and only for Claude agents (the tool server serves Claude).
+private struct ComputerUseToggle: View {
+    @Environment(AppModel.self) private var model
+    let agent: Agent
+
+    var body: some View {
+        let granted = model.computerPermissions.allGranted
+        let claude = agent.provider == .claude
+        VStack(alignment: .leading, spacing: 8) {
+            PageSection(title: String(localized: "Computer Use"))
+            CBCard {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Computer Use").font(.system(size: 13.5))
+                        Text("See and operate apps on this Mac.").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    Toggle(String(localized: "Computer Use"),
+                           isOn: Binding(get: { agent.computerUse }, set: { model.setComputerUse($0, agentId: agent.id) }))
+                        .toggleStyle(.cb)
+                        .labelsHidden()
+                        .disabled(!agent.computerUse && (!granted || !claude))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+            }
+            HelpText(text: helpText(granted: granted, claude: claude))
+                .foregroundStyle(Theme.muted)
+            if !granted {
+                Button(String(localized: "Computer Use Settings")) { model.openSettings(.computerUse) }
+                    .buttonStyle(CBLinkButtonStyle())
+            }
+        }
+        .onAppear { model.refreshComputerPermissions() }
+    }
+
+    private func helpText(granted: Bool, claude: Bool) -> String {
+        if !claude { return String(localized: "Computer Use works with Claude agents only.") }
+        if !granted { return String(localized: "Crewbase needs Screen Recording and Accessibility first. Grant them in Settings › This Computer › Computer Use.") }
+        return String(localized: "The agent asks in the chat before its first click or keystroke in each run. It never types into password fields.")
     }
 }
 

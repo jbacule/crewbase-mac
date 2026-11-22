@@ -69,6 +69,8 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
     /// Show the Plan before Long Tasks.
     public var showPlanFirst: Bool
     public var notifyLevel: NotifyLevel
+    /// Computer Use (PRD 7.16): the tool server offers screenshot, click and type tools. Off by default.
+    public var computerUse: Bool
 
     public init(
         id: String = newID(), spaceId: String? = nil, name: String, title: String = "", summary: String = "",
@@ -80,8 +82,9 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
         listOrder: Int? = nil, chatColor: String? = nil, backupModels: [BackupModel] = [],
         askBeforeSwitching: Bool = true, whileWorking: WhileWorking = .default, extraFolders: [String] = [],
         excludedFolders: [String] = [], autoNewChat: Bool = false, showPlanFirst: Bool = false,
-        notifyLevel: NotifyLevel = .all
+        notifyLevel: NotifyLevel = .all, computerUse: Bool = false
     ) {
+        self.computerUse = computerUse
         self.chatColor = chatColor
         self.backupModels = backupModels
         self.askBeforeSwitching = askBeforeSwitching

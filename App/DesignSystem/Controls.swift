@@ -468,7 +468,7 @@ struct CBChip<Content: View>: View {
 }
 
 struct CBBadge: View {
-    enum Tone { case success, neutral, accent }
+    enum Tone { case success, neutral, accent, error }
     let text: String
     var tone: Tone = .neutral
 
@@ -485,6 +485,7 @@ struct CBBadge: View {
         switch tone {
         case .success: Theme.success.opacity(0.15)
         case .accent: Theme.accent.opacity(0.15)
+        case .error: Theme.error.opacity(0.13)
         case .neutral: Theme.cardRaised
         }
     }
@@ -493,6 +494,7 @@ struct CBBadge: View {
         switch tone {
         case .success: Theme.success
         case .accent: Theme.accentText
+        case .error: Theme.error
         case .neutral: Theme.muted
         }
     }
@@ -605,5 +607,65 @@ struct CBSwatchPicker: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Color")
+    }
+}
+
+// MARK: - Slider
+
+/// A 4 pt track (line-strong, accent fill up to the value) with a 14 pt white knob. Drag or click to
+/// set; arrow keys and VoiceOver adjust by `step`. No system slider chrome.
+struct CBSlider: View {
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var step: Double = 0.05
+    var width: CGFloat?
+    @Environment(\.isEnabled) private var enabled
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let fraction = CGFloat((value - range.lowerBound) / (range.upperBound - range.lowerBound))
+            let knob: CGFloat = 14
+            let travel = max(proxy.size.width - knob, 1)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.lineStrong).frame(height: 4)
+                Capsule().fill(Theme.accent).frame(width: knob / 2 + travel * fraction, height: 4)
+                Circle().fill(.white).frame(width: knob, height: knob)
+                    .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
+                    .overlay(Circle().strokeBorder(Theme.focusRing, lineWidth: focused ? 2 : 0).padding(-3))
+                    .offset(x: travel * fraction)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                guard enabled else { return }
+                let f = min(max((drag.location.x - knob / 2) / travel, 0), 1)
+                set(range.lowerBound + Double(f) * (range.upperBound - range.lowerBound))
+            })
+        }
+        .frame(width: width, height: 22)
+        .opacity(enabled ? 1 : 0.45)
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onKeyPress(.leftArrow) { set(value - step); return .handled }
+        .onKeyPress(.rightArrow) { set(value + step); return .handled }
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue("\(Int((value * 100).rounded()))%")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: set(value + step)
+            case .decrement: set(value - step)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func set(_ raw: Double) {
+        let stepped = (raw / step).rounded() * step
+        let next = min(max(stepped, range.lowerBound), range.upperBound)
+        if abs(next - value) > 0.0001 { value = next }
     }
 }

@@ -284,6 +284,9 @@ struct AgentReply: View {
                 }
                 .padding(.leading, 4)
             }
+            if let prompt = model.computerAllowPrompts[message.id] {
+                ComputerAllowCard(prompt: prompt)
+            }
             if let notice = message.meta.limit, notice.choice == nil, !message.isStreaming {
                 LimitCard(message: message, notice: notice)
             } else if let error = message.meta.error, !error.isEmpty {
@@ -582,5 +585,47 @@ struct TypingIndicator: View {
             )
         }
         .accessibilityLabel("Agent is typing")
+    }
+}
+
+/// "<Agent> wants to use your computer": asked once per run before its first click or keystroke
+/// (PRD 7.16). No answer within a minute counts as Deny.
+struct ComputerAllowCard: View {
+    @Environment(AppModel.self) private var model
+    let prompt: ComputerAllowPrompt
+
+    var body: some View {
+        let name = model.agent(id: prompt.agentId)?.name ?? String(localized: "The agent")
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 7) {
+                Image(systemName: "cursorarrow.rays").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.waiting)
+                Text("\(name) wants to use your computer").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+            }
+            Text("It can see the screen, click and type until this run ends. It never types into password fields.")
+                .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 6)
+            HStack(spacing: 8) {
+                Button(String(localized: "Allow for This Run")) { model.computerUse?.answer(runKey: prompt.runKey, allow: true) }
+                    .buttonStyle(.cb(.primary, .small))
+                Button(String(localized: "Deny")) { model.computerUse?.answer(runKey: prompt.runKey, allow: false) }
+                    .buttonStyle(.cb(.secondary, .small))
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let left = max(0, Int(ComputerAllowLedger.timeout - context.date.timeIntervalSince(prompt.askedAt)))
+                    Text("Denies in \(left)s").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint)
+                }
+                .padding(.leading, 4)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: 460, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.waiting.opacity(0.55)))
+        .accessibilityElement(children: .contain)
+        .onAppear {
+            // Bring the prompt into view: it waits on the person.
+            model.scrollAnchor = .bottom
+            model.scrollTarget = (prompt.runKey, (model.scrollTarget?.token ?? 0) + 1)
+        }
     }
 }

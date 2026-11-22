@@ -264,7 +264,10 @@ extension AppDatabase {
 
     /// Deletes the channel, its messages, its memories and its members' channel threads.
     public func deleteChannel(id: String) throws {
-        try writer.write { db in _ = try Channel.deleteOne(db, key: id) }
+        try writer.write { db in
+            _ = try Channel.deleteOne(db, key: id)
+            try db.execute(sql: "DELETE FROM dockItem WHERE kind = 'channel' AND itemId = ?", arguments: [id])
+        }
     }
 
     static func fetchMembers(_ db: Database, channelId: String) throws -> [Agent] {

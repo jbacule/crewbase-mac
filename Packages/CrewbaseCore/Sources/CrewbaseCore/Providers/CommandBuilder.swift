@@ -159,6 +159,9 @@ public enum SystemPromptBuilder {
             if let space {
                 parts.append("For lasting facts about \(space.name) (their product, people, rules or preferences), call save_space_memory instead, so every agent working for \(space.name) knows them. Use save_memory for facts about the user.")
             }
+            if agent.computerUse {
+                parts.append("\n## Computer Use\nYou can see and operate the user's Mac with the screenshot, list_apps, open_app, click, type, key and scroll tools. Take a screenshot first; click and scroll take pixel coordinates in the latest screenshot. Work only in the apps the user asked about, and never type passwords (password fields are refused). Before your first action in a run the user is asked to allow it; if they deny it, stop and ask what to do instead.")
+            }
             if !connectedApps.isEmpty {
                 parts.append("\n## Connected apps\nYou can use these apps through your crewbase tools (account in parentheses):\n"
                              + connectedApps.map { "- \($0)" }.joined(separator: "\n")
