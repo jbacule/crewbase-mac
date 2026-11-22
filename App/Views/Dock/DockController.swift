@@ -102,8 +102,10 @@ final class DockController {
 
     private unowned let model: AppModel
     private(set) var isExpanded = false
-    /// The agent shown in the quick-chat panel.
+    /// The agent shown in the quick-chat panel (the last one, while a channel shows).
     private(set) var agentId: String?
+    /// The channel shown in the quick-chat panel; nil shows `agentId` (PRD 7.17: channels open in the dock).
+    private(set) var channelId: String?
     /// The open chat; nil is a new chat.
     private(set) var threadId: String?
     /// "+" was pressed: the panel shows the agent picker.
@@ -122,6 +124,11 @@ final class DockController {
     private(set) var isHidden = false
     /// Show Finished Work: the card beside the dock.
     private(set) var finishedCard: FinishedWork?
+
+    /// The agent whose chat the open panel shows: nil while picking, on a channel, or collapsed.
+    var shownAgentId: String? { isExpanded && !picking && channelId == nil ? agentId : nil }
+    /// The channel the open panel shows.
+    var shownChannelId: String? { isExpanded && !picking ? channelId : nil }
 
     @ObservationIgnored private var tabPanel: DockPanel?
     @ObservationIgnored private var chatPanel: DockPanel?
@@ -143,6 +150,23 @@ final class DockController {
     @ObservationIgnored private weak var parentWindow: NSWindow?
     /// The tab's frame when shown (also while hidden), for placing the panels beside it.
     @ObservationIgnored private var shownFrame: CGRect?
+    /// The full tab's size from its last layout, for placing the panels while an in-window tab draws only
+    /// its strip.
+    @ObservationIgnored private var fullTabSize: CGSize?
+    /// A modal (the Attach Files panel) opened from the quick chat: clicks in it don't collapse the dock.
+    @ObservationIgnored private var holdOpen = false
+    /// The displays' frames at the last screen change, to skip notifications that change nothing.
+    @ObservationIgnored private var screenSignature: [String] = []
+    #if DEBUG
+    /// Layout passes and follow-pointer ticks, for the idle and streaming checks (PRD 7.17).
+    @ObservationIgnored private(set) var layoutCount = 0
+    @ObservationIgnored private(set) var pointerTicks = 0
+    /// Layouts started by the main window's notifications and by observed changes.
+    @ObservationIgnored private(set) var windowLayouts = 0
+    @ObservationIgnored private(set) var trackedLayouts = 0
+    @ObservationIgnored private(set) var screenLayouts = 0
+    var pointerTimerRunning: Bool { screenTimer != nil }
+    #endif
 
     init(model: AppModel) {
         self.model = model
@@ -187,6 +211,9 @@ final class DockController {
                 nonisolated(unsafe) let object = note.object
                 MainActor.assumeIsolated {
                     guard let self, let window = object as? NSWindow, AppModel.isMainWindow(window) else { return }
+                    #if DEBUG
+                    self.windowLayouts += 1
+                    #endif
                     // willClose fires before the window is gone; look again on the next turn.
                     DispatchQueue.main.async { MainActor.assumeIsolated { self.layout() } }
                 }
@@ -195,19 +222,13 @@ final class DockController {
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.layout() }
+            MainActor.assumeIsolated { self?.screensChanged() }
         }
-        // Follow the pointer to another screen while collapsed.
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.followPointer() }
-        }
-        timer.tolerance = 0.5
-        RunLoop.main.add(timer, forMode: .common)
-        screenTimer = timer
         track()
     }
 
-    /// Re-lays out the tab whenever what it shows changes.
+    /// Re-lays out the tab whenever what it shows changes. `track()` lays out once itself, so the change
+    /// handler only re-arms it (one layout per change, not two).
     private func track() {
         withObservationTracking {
             _ = model.dockEntries.pinned.map(\.id)
@@ -218,11 +239,44 @@ final class DockController {
             _ = stripOnly
         } onChange: { [weak self] in
             Task { @MainActor in
-                self?.layout()
+                #if DEBUG
+                self?.trackedLayouts += 1
+                #endif
                 self?.track()
             }
         }
         layout()
+    }
+
+    /// Screen parameters changed. macOS can post this in bursts (dozens a second while the main window
+    /// first draws), so the dock lays out only when a display's frame or usable area really changed.
+    private func screensChanged() {
+        let signature = NSScreen.screens.map { "\(NSStringFromRect($0.frame))|\(NSStringFromRect($0.visibleFrame))" }
+        guard signature != screenSignature else { return }
+        screenSignature = signature
+        #if DEBUG
+        screenLayouts += 1
+        #endif
+        layout()
+    }
+
+    /// Follows the pointer to another screen while collapsed, once a second, only while that can matter
+    /// (Above Other Apps on All Displays, shown and collapsed). Otherwise no timer runs at all.
+    private func updatePointerTimer() {
+        let settings = model.dockSettings
+        let needed = DockPlacement.needsPointerTimer(placement: settings.placement, display: settings.display,
+                                                     showDock: settings.showDock, expanded: isExpanded)
+        if needed, screenTimer == nil {
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.followPointer() }
+            }
+            timer.tolerance = 0.5
+            RunLoop.main.add(timer, forMode: .common)
+            screenTimer = timer
+        } else if !needed, let timer = screenTimer {
+            timer.invalidate()
+            screenTimer = nil
+        }
     }
 
     private var edge: DockEdge { model.dockSettings.edge }
@@ -260,6 +314,9 @@ final class DockController {
     }
 
     private func followPointer() {
+        #if DEBUG
+        pointerTicks += 1
+        #endif
         guard !inWindow, model.dockSettings.display == .all, !isExpanded, dragStart == nil,
               let frame = currentScreen()?.visibleFrame, frame != screenFrame else { return }
         layout()
@@ -326,14 +383,18 @@ final class DockController {
     /// Sizes the tab to its content and places it on the chosen edge of the pointer's screen.
     func layout() {
         guard let tab = tabPanel, let host = tabHost else { return }
+        #if DEBUG
+        layoutCount += 1
+        #endif
+        defer { updatePointerTimer() }
         let visible = model.dockSettings.showDock || isExpanded
         guard visible, let (screen, window) = container() else {
             tab.orderOut(nil)
-            if inWindow {
-                // The window closed: the in-window dock goes with it.
-                if isExpanded { collapse() }
-                cardPanel?.orderOut(nil)
-            }
+            // Nothing of the dock stays up: Show the Agent Dock turned off, or (in the window) the window
+            // closed or minimized. The next show starts without a slide.
+            if finishedCard != nil { hideFinished() }
+            laidOutHidden = nil
+            if inWindow, isExpanded { collapse() }
             return
         }
         if parentWindow !== window || (window == nil && tab.level != .floating) { attach(to: window) }
@@ -352,26 +413,27 @@ final class DockController {
         }
         var frame = DockLayout.tabFrame(size: size, in: screen, edge: edge, position: model.dockSettings.position)
         let hide = hideNow
-        if !hide || window == nil {
+        if !nextStripOnly {
+            fullTabSize = size
             shownFrame = frame
         } else {
             // The strip is narrower than the tab; place the panels as if the tab were out.
-            shownFrame = DockLayout.tabFrame(size: CGSize(width: 64, height: size.height), in: screen, edge: edge,
-                                             position: model.dockSettings.position)
+            let full = fullTabSize ?? CGSize(width: DockLayout.tabWidth(scale: model.dockSettings.sizeScale,
+                                                                        innerInset: DockStyle.innerInset),
+                                             height: size.height)
+            shownFrame = DockLayout.tabFrame(size: full, in: screen, edge: edge, position: model.dockSettings.position)
         }
         // A hidden tab slides past the screen edge; in the window it draws only its strip instead.
         if hide, window == nil { frame = DockLayout.hiddenTabFrame(frame, edge: edge, innerInset: DockStyle.innerInset) }
         if lastLayout?.frame != frame || tab.frame != frame {
             let slide = laidOutHidden != nil && laidOutHidden != hide && tab.isVisible
                 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            if slide {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.18
-                    context.timingFunction = CAMediaTimingFunction(name: hide ? .easeIn : .easeOut)
-                    tab.animator().setFrame(frame, display: true)
-                }
-            } else {
-                tab.setFrame(frame, display: true)
+            // Always through the animator: a zero-length animation replaces a slide still running toward an
+            // older frame (a plain setFrame would let a hide slide finish after the dock opened).
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = slide ? 0.18 : 0
+                context.timingFunction = CAMediaTimingFunction(name: hide ? .easeIn : .easeOut)
+                tab.animator().setFrame(frame, display: true)
             }
             lastLayout = (size, frame)
         }
@@ -447,9 +509,7 @@ final class DockController {
         guard let work = finishedCard else { return }
         hideFinished()
         if work.isChannel {
-            model.selectChannel(work.chatId)
-            model.area = .agents
-            model.showMainWindow()
+            openChannel(work.chatId)
         } else {
             open(agentId: work.chatId, threadId: work.threadId)
         }
@@ -457,19 +517,30 @@ final class DockController {
 
     // MARK: Expand and collapse
 
+    /// In the Crewbase Window with the window closed or minimized, the dock can't show: chats open in the
+    /// main window instead of doing nothing (PRD 7.17).
+    private var opensInMainWindow: Bool {
+        DockPlacement.openTarget(placement: model.dockSettings.placement, windowOpen: windowContent() != nil) == .mainWindow
+    }
+
     /// Opens the quick chat on an agent's most recent chat.
     func open(agentId id: String, threadId thread: String? = nil) {
         guard model.agent(id: id) != nil else { return }
+        if opensInMainWindow {
+            model.openInMainWindow(agentId: id, threadId: thread)
+            return
+        }
         if let thread {
+            if agentId != id || threadId != thread { draft = "" }
             agentId = id
             threadId = thread
-            draft = ""
-        } else if agentId != id || threadId == nil || picking {
+        } else if agentId != id || threadId == nil || picking || channelId != nil {
+            if agentId != id { draft = "" }
             agentId = id
+            // The most recent chat; tasks, side questions and routines are not chats to continue here.
             threadId = model.database.flatMap { try? $0.threads(agentId: id).first { $0.source == .chat }?.id }
-                ?? model.database.flatMap { try? $0.threads(agentId: id).first?.id }
-            draft = ""
         }
+        channelId = nil
         picking = false
         notice = nil
         error = nil
@@ -477,8 +548,30 @@ final class DockController {
         expand()
     }
 
+    /// Opens the quick chat on a channel (PRD 7.17).
+    func openChannel(_ id: String) {
+        guard model.channel(id: id) != nil else { return }
+        if opensInMainWindow {
+            model.selectChannel(id)
+            model.area = .agents
+            model.showMainWindow()
+            return
+        }
+        if channelId != id { draft = "" }
+        channelId = id
+        picking = false
+        notice = nil
+        error = nil
+        try? model.database?.markChannelRead(id: id)
+        expand()
+    }
+
     /// "+": the panel with an agent picker; picking an agent starts a new chat.
     func openPicker() {
+        if opensInMainWindow {
+            model.showMainWindow()
+            return
+        }
         picking = true
         notice = nil
         error = nil
@@ -486,22 +579,29 @@ final class DockController {
     }
 
     func startNewChat(agentId id: String) {
+        if agentId != id { draft = "" }
         agentId = id
+        channelId = nil
         threadId = nil
         picking = false
-        draft = ""
         notice = nil
+        error = nil
         focusToken += 1
     }
 
     func newChat() {
         threadId = nil
         notice = nil
+        error = nil
         focusToken += 1
     }
 
     private func expand() {
         let wasExpanded = isExpanded
+        // The finished-work card sits where the panel opens.
+        if finishedCard != nil { hideFinished() }
+        hideWork?.cancel()
+        hideWork = nil
         revealed = true
         isExpanded = true
         layout()
@@ -521,10 +621,13 @@ final class DockController {
         layout()
     }
 
-    /// The hotkey: collapse when open, otherwise open the last agent (or the first pinned one, or "+").
+    /// The hotkey: collapse when open, otherwise open the last chat (agent or channel), else the first agent
+    /// on the dock, else "+".
     func toggle() {
         if isExpanded {
             collapse()
+        } else if let id = channelId, model.channel(id: id) != nil {
+            openChannel(id)
         } else if let id = agentId ?? model.dockAgents.first?.id, model.agent(id: id) != nil {
             open(agentId: id)
         } else {
@@ -535,20 +638,21 @@ final class DockController {
     /// Avatar clicks; ignored right after a drag.
     func tapAvatar(_ id: String) {
         guard Date() >= suppressTapUntil else { return }
-        if isExpanded, agentId == id, !picking {
+        if shownAgentId == id {
             collapse()
         } else {
             open(agentId: id)
         }
     }
 
-    /// A channel on the dock opens in the main window (the quick chat is for agents).
+    /// A channel on the dock opens in the quick chat, like an agent (PRD 7.17).
     func tapChannel(_ id: String) {
         guard Date() >= suppressTapUntil else { return }
-        collapse()
-        model.selectChannel(id)
-        model.area = .agents
-        model.showMainWindow()
+        if shownChannelId == id {
+            collapse()
+        } else {
+            openChannel(id)
+        }
     }
 
     func tapPlus() {
@@ -560,10 +664,13 @@ final class DockController {
     private func installMonitors() {
         guard monitors.isEmpty else { return }
         let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor in self?.collapse() }
+            Task { @MainActor in
+                guard let self, !self.holdOpen else { return }
+                self.collapse()
+            }
         }
         let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            guard let self else { return event }
+            guard let self, !self.holdOpen else { return event }
             let window = event.window
             let inDock = window === self.tabPanel || window === self.chatPanel || window === self.cardPanel
                 || (window != nil && window?.parent === self.chatPanel)
@@ -609,9 +716,14 @@ final class DockController {
     // MARK: Sending
 
     func send(_ text: String) {
-        guard let id = agentId else { return }
         error = nil
         notice = nil
+        if let channel = shownChannelId {
+            // Errors show from model.channelError, as in the main window's channel.
+            model.sendToChannel(text, channelId: channel)
+            return
+        }
+        guard let id = agentId else { return }
         if let thread = model.send(text, agentId: id, threadId: threadId, onError: { [weak self] in self?.error = $0 }) {
             threadId = thread
         }
@@ -619,7 +731,7 @@ final class DockController {
 
     /// ⌘Return: the message runs as a background task in its own thread; the panel stays on this chat.
     func sendInBackground(_ text: String) {
-        guard let id = agentId, let agent = model.agent(id: id) else { return }
+        guard shownChannelId == nil, let id = agentId, let agent = model.agent(id: id) else { return }
         error = nil
         if model.startTask(agentId: id, prompt: text) != nil {
             notice = String(localized: "Started a background task for \(agent.name).")
@@ -629,14 +741,38 @@ final class DockController {
     }
 
     func stop() {
-        if let threadId { model.stop(threadId: threadId) }
+        if let channel = shownChannelId {
+            model.stopChannel(channel)
+        } else if let threadId {
+            model.stop(threadId: threadId)
+        }
     }
 
+    /// Opens what the panel shows in the main window, and closes the panel.
     func openInCrewbase() {
+        if let channel = shownChannelId {
+            collapse()
+            model.selectChannel(channel)
+            model.area = .agents
+            model.showMainWindow()
+            return
+        }
         guard let id = agentId else { return }
         let thread = threadId
         collapse()
         model.openInMainWindow(agentId: id, threadId: thread)
+    }
+
+    /// Runs a modal (the Attach Files panel) without the click-outside monitors closing the dock, then gives
+    /// the panel its focus back.
+    func keepingOpen(_ body: () -> Void) {
+        holdOpen = true
+        body()
+        holdOpen = false
+        if isExpanded {
+            chatPanel?.makeKey()
+            focusToken += 1
+        }
     }
 
     #if DEBUG
@@ -649,5 +785,15 @@ final class DockController {
         hovering = false
         layout()
     }
+
+    /// Debug automation: the pointer entering or leaving the tab, through the real hover handler.
+    func debugHover(_ inside: Bool) { hoverChanged(inside) }
+
+    var debugCardVisible: Bool { cardPanel?.isVisible == true }
+    var debugTabFrame: CGRect? { tabPanel?.isVisible == true ? tabPanel?.frame : nil }
+    var debugChatFrame: CGRect? { chatPanel?.isVisible == true ? chatPanel?.frame : nil }
+    var debugCardFrame: CGRect? { cardPanel?.isVisible == true ? cardPanel?.frame : nil }
+    var debugChatPanel: NSWindow? { chatPanel }
+    var debugTabWindow: NSWindow? { tabPanel?.isVisible == true ? tabPanel : nil }
     #endif
 }

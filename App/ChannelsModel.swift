@@ -279,7 +279,8 @@ extension AppModel {
 
     /// Replies that arrive while the channel is open count as read.
     private func channelReplied(_ channelId: String) {
-        let looking = NSApp.isActive && area == .agents && selectedChannelId == channelId
+        let looking = (NSApp.isActive && area == .agents && selectedChannelId == channelId)
+            || dock?.shownChannelId == channelId
         if looking { try? database?.markChannelRead(id: channelId) }
     }
 

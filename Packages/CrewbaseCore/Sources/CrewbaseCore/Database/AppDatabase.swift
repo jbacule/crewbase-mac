@@ -764,8 +764,9 @@ extension AppDatabase {
         }
         return agents.map { agent in
             let entry = last[agent.id]
-            let preview = entry.map { $0.0.replacingOccurrences(of: "\n", with: " ") }
-            return AgentSummary(agent: agent, lastMessage: preview.map { String($0.prefix(120)) }, lastAt: entry?.1)
+            // Plain text: no Markdown in the chat list row (PRD 7.17).
+            let preview = entry.map { PlainPreview.of($0.0, limit: 120) }
+            return AgentSummary(agent: agent, lastMessage: preview, lastAt: entry?.1)
         }
     }
 }

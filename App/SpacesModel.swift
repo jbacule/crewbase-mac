@@ -330,13 +330,17 @@ extension AppModel {
         pendingAttachments[agentId]?.removeAll { $0 == url }
     }
 
-    /// Opens a file picker and adds the chosen files to the next message.
-    func chooseAttachments() {
+    /// Opens a file picker and adds the chosen files to `agentId`'s next message (the selected agent's when
+    /// nil). From the dock's quick chat, clicks in the picker don't close the dock.
+    func chooseAttachments(agentId: String? = nil) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.prompt = String(localized: "Attach")
-        if panel.runModal() == .OK { attach(panel.urls) }
+        let run = { [weak self] in
+            if panel.runModal() == .OK { self?.attach(panel.urls, agentId: agentId) }
+        }
+        if let dock, dock.isExpanded { dock.keepingOpen(run) } else { run() }
     }
 
     /// The agent uploads go to from the Library: the agent being shown, else the selected agent.

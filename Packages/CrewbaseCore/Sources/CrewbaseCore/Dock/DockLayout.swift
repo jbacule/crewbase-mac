@@ -167,9 +167,19 @@ public enum DockLayout {
         return CGRect(x: x, y: y, width: size.width, height: height)
     }
 
-    /// Where the panel starts its slide: pushed toward the edge it slides out from.
     /// How much of an auto-hidden tab stays on screen: the pointer reaches it by touching the edge.
     public static let hiddenStrip: CGFloat = 3
+
+    /// The avatar size and side padding the tab is drawn with at 100%.
+    public static let avatarSize: CGFloat = 40
+    public static let tabSidePadding: CGFloat = 8
+
+    /// The full tab's width at Dock Size `scale`, with `innerInset` of clear space on its inner side. Used to
+    /// place the panels while an in-window tab draws only its strip.
+    public static func tabWidth(scale: Double, innerInset: CGFloat) -> CGFloat {
+        let s = CGFloat(DockSettings.clampSize(scale))
+        return (avatarSize + tabSidePadding * 2) * s + innerInset
+    }
 
     /// An auto-hidden tab: `frame` pushed past the screen edge so only its inner `strip` points stay on
     /// screen. `innerInset` is clear space on the tab's inner side, kept off screen as well.
@@ -179,6 +189,7 @@ public enum DockLayout {
         return frame.offsetBy(dx: edge == .right ? shift : -shift, dy: 0)
     }
 
+    /// Where the panel starts its slide: pushed toward the edge it slides out from.
     public static func slideStart(for frame: CGRect, edge: DockEdge, distance: CGFloat = 24) -> CGRect {
         frame.offsetBy(dx: edge == .right ? distance : -distance, dy: 0)
     }

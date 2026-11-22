@@ -213,6 +213,19 @@ extension AppModel {
 
     // MARK: Side pane
 
+    /// Opens the image or diagram viewer. From the dock's quick chat it opens over the main window, which
+    /// comes forward with that chat, since the viewer is a main-window sheet (PRD 7.17).
+    func openViewer(_ item: ViewerItem) {
+        if let dock, dock.isExpanded { dock.openInCrewbase() }
+        mainSheet = .viewer(item)
+    }
+
+    /// Opens an agent file's preview tab; from the dock the chat moves to the main window first.
+    func openFilePreview(path: String, agentId: String) {
+        if let dock, dock.isExpanded { dock.openInCrewbase() }
+        openSidePane(.file(path: path), agentId: agentId)
+    }
+
     func openSidePane(_ tab: SidePaneTab, agentId: String) {
         var state = sidePanes[agentId] ?? SidePaneState()
         if !state.tabs.contains(tab) { state.tabs.append(tab) }

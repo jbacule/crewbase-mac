@@ -85,6 +85,7 @@ import SwiftUI
 ///   Phase 11 arguments (agent settings, forced usage limits, Queue and Steer, Notify Me): see DebugPhase11.swift
 ///   Phase 12 arguments (rich messages, attachments, message actions, Side Question): see DebugPhase12.swift
 ///   Phase 13 arguments (This Computer: island, dock, Hold ⌘Q, keep awake, Computer Use): see DebugPhase13.swift
+///   Phase 14 arguments (the agent dock check: dock steps, full-height chat snapshots): see DebugPhase14.swift
 ///   -debugSettings appBehavior|island|agentDock|computerUse  opens a This Computer page
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
 ///                                        shot-2.png, shot-3.png, …) when done
@@ -117,6 +118,7 @@ enum DebugAutomation {
             .contains { defaults.string(forKey: $0) != nil }
             || DebugAutomation.phase12Keys.contains { defaults.string(forKey: $0) != nil }
             || DebugAutomation.phase13Keys.contains { defaults.string(forKey: $0) != nil }
+            || DebugAutomation.phase14Keys.contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
                 || popover || snapshot != nil || phase3 else { return }
         Task {
@@ -192,6 +194,7 @@ enum DebugAutomation {
             await runPhase11(model, defaults: defaults)
             await runPhase12(model, defaults: defaults)
             await runPhase13(model, defaults: defaults)
+            await runPhase14(model, defaults: defaults)
             await runPhase9(model, defaults: defaults)
             if let snapshot {
                 // Another app's "Hide Others" can hide Crewbase mid-run; snapshots need its windows on screen.

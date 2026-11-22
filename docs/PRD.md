@@ -505,6 +505,35 @@ Settings gains a **This Computer** group with four pages.
 - Hold ⌘Q is a local key monitor in front of the menu: Quit from the menu bar, the app menu clicked with the mouse, and restart or shutdown quit at once.
 - Keep This Computer Awake is on by default and uses `PreventUserIdleSystemSleep`. General lost its Background card (Launch at Login and the menu bar icon moved to App Behavior).
 
+### 7.17 Agent Dock Fixes (Phase 14)
+An end-to-end check of the screen-edge dock (7.12, 7.16) with the debug build, headless (the Mac's screen was locked), plus two Phase 12 fixes. Findings, then what changed:
+
+| Area | Finding | Fix |
+|---|---|---|
+| Tab layout | Worked: flush with either edge at 60–120% (38, 60 and 72 pt wide), hidden frames leave 7 pt on screen (4 pt clear inset + 3 pt strip). | Unit tests on fake screens for every display choice and edge. |
+| Hide timer and slides | A plain `setFrame` let a hide slide still running finish after the dock opened (hotkey during the 0.18 s slide), leaving the tab off screen beside an open panel. A pending hide also survived opening. | The tab always moves through a zero-length animation when not sliding; opening cancels the pending hide. |
+| Layout passes | Every observed change laid out twice; macOS posted dozens of screen-parameter notifications a second while the main window first drew (85 layouts in 5 s). | One layout per change; screen changes lay out only when a display's frame really changed (0 layouts idle, 1 during a streamed reply). |
+| Follow-pointer timer | Ran every second for the app's life, in every placement, even with the dock off. | Runs only for Above Other Apps on All Displays, shown and collapsed (checked: on with All Displays, off otherwise). |
+| Strip wash | A 30 fps SwiftUI timeline cost about 9% CPU for as long as an agent waited. | A Core Animation sweep in the render server: 0.7% (the app's idle level). Static with Reduce Motion. |
+| Show the Agent Dock off | A finished-work card stayed up to 6 s after turning the dock off. | Turning it off (or the in-window dock losing its window) takes everything down. |
+| Finished-work card | Opening the quick chat left the card where the panel opens. In-window, the panels were placed by a fixed 64 pt tab width. | Opening hides the card. Panels use the full tab's last size (or its width at the Dock Size). |
+| In the Crewbase Window | With the window closed or minimized, the hotkey, island items and cards did nothing. | They open the chat in the main window instead (`DockPlacement.openTarget`). |
+| Quick chat: Queue and Steer | Return did nothing while a reply ran. | Same as the main chat: Queue or Steer per agent, the queued list with remove, and the helper line. |
+| Quick chat: attachments | Off in the dock, yet a send took files the main window had staged for that agent, unseen. Attach Files always attached to the selected agent. | Paste, drop and Attach Files in the dock, for the shown agent; the picker no longer collapses the dock. |
+| Quick chat: Esc | Esc in the composer opened word completion (NSTextView) instead of closing the dock. | Esc in the composer collapses the dock. |
+| Quick chat: rich content | Tables, code, math and images fit or scroll inside 380 pt. The Mermaid header squeezed Preview and Code to "Pre…" and "C…". Image and diagram Expand and file chips opened sheets on a hidden main window. Agent-attached files and pins didn't show. | Copy and Expand are icons in the dock; Expand, the image viewer and file previews move the chat to the main window first. Files, reactions and pins show (no hover actions). |
+| Quick chat: header | The subtitle showed the thread title's raw Markdown. A first open could land on a task or side-question thread. | Plain text; only chat threads open. |
+| Channels on the dock | Opened the main window. | Channels open in the quick chat: messages, members at work, @ suggestions, Reply bar, Stop, New Conversation, Open in Crewbase. Read while shown. The hotkey reopens the last chat, agent or channel. |
+| Agents on the Dock order | Move Up/Down and drag used the shown index on the stored list, so hidden chats (archived space, hidden channel, delete waiting for Undo) shifted moves. Deleted chats were already removed. | `DockRoster.move(_:toVisibleIndex:…)` keeps hidden entries in place. |
+| Show Agents with New Messages | A chat on the dock past the first six never joined with news. Muted chats joined. | Only the six shown are skipped; muted chats stay off. |
+| Worked as built | Picker and new chat, sending and streaming (Claude Haiku 5.5, GPT-6-Luna), ⌘Return background task, the backup-model limit card and its switch, Chat Color, Open in Crewbase, hotkey registration (⌥⌘Space registered), multi-display choice. | — |
+
+**Phase 12 fixes:**
+- Chat list previews (agents and channels), the island, the finished card and the dock header use `PlainPreview`: headings, list and quote marks, table pipes (cells joined with " · "), code fences, image and link syntax, emphasis and math delimiters stripped, whitespace collapsed. Mermaid blocks read "Diagram".
+- Mermaid pies: slices under 5% lose their in-slice label, and their legend entry gains the share ("Mars (2%)").
+
+**Needs a real-input check** (the screen was locked): typing focus in the quick-chat composer from another app, dragging the tab, real hover reveal, the global hotkey, Attach Files from the dock, drag-and-drop onto the panel.
+
 ## 8. Non-Functional Requirements
 - **Performance:** cold launch under 1 second to an interactive window on Apple silicon; streaming text renders without dropped frames; idle CPU near 0%.
 - **Reliability:** a crashed or killed CLI marks its run as error without affecting others; the database uses WAL mode.
@@ -534,6 +563,7 @@ Each phase ends with: every new or changed screen uses the shared components fro
 | 11 | Agent Settings | Regrouped agent inspector (7.3.4): Backup Models with ask-or-switch, Chat Color, Folders with add-dir and exclusions, Advanced (Queue or Steer, New Chat, Delete History, Agent Starts New Chats, Show the Plan), Notify Me, Usage and Apps rows; Settings › General › Notifications; Phase 10 polish (7.3.5) | A forced usage-limit error offers backups (ask on) or switches to the next backup (ask off) and returns later; Steer stops and resumes with the new message; an added folder is readable by Claude and Codex runs; an excluded folder is refused by Claude; Notify Me levels change which notifications post |
 | 12 | Rich Messages and Attachments | Everything in 7.3.6 | A reply with a table, code, LaTeX, a mermaid flowchart and pie, an image and a link renders each richly; ⌘V of an image sends it and the agent describes it; `attach_file` shows a preview card and opens the preview pane; React, Pin, Branch from Here and Send to Channel work |
 | 13 | This Computer | Settings › This Computer: App Behavior, Dynamic Island, Agent Dock, Computer Use (7.16) | Hold ⌘Q quits only on hold or double press while a run is active; the Mac stays awake on power with a routine due; the island shows a working agent and expands on hover; Above Other Apps and In the Crewbase Window dock positions work, with the strip wash when an agent asks; Computer Use permissions show the right status, and a Claude agent with Computer Use on takes a screenshot and clicks after the inline Allow |
+| 14 | Agent Dock Check and Fixes | Audit of the dock end to end and every fix in 7.17; plain-text previews and Mermaid pie labels (Phase 12) | Quick chat sends, streams, queues, steers and runs ⌘Return tasks on Claude and Codex; the limit card switches models in the dock; a channel opens and replies in the quick chat; no layouts or follow-pointer ticks while idle and the wash costs under 1% CPU; chat list rows show no Markdown; tiny pie slices don't overlap |
 
 ## 11. Engineering Conventions
 - Swift 6 language mode with strict concurrency; no force-unwraps outside tests.

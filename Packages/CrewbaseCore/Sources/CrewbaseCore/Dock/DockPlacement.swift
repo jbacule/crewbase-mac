@@ -95,6 +95,26 @@ public enum DockPlacement {
         guard hidden, showStrip else { return .none }
         return agentAsks ? .wash : .plain
     }
+
+    /// The once-a-second check that moves the dock to the pointer's display runs only when it can matter:
+    /// a floating dock on All Displays that is shown and collapsed (PRD 7.17).
+    public static func needsPointerTimer(placement: DockPlacementMode, display: DockDisplayChoice, showDock: Bool,
+                                         expanded: Bool) -> Bool {
+        placement == .aboveOtherApps && display == .all && showDock && !expanded
+    }
+
+    /// Where opening a chat from the dock (the hotkey, the island, a finished card) goes.
+    public enum OpenTarget: Sendable, Equatable {
+        /// The quick-chat panel beside the tab.
+        case quickChat
+        /// In the Crewbase Window with the window closed or minimized: the chat opens in the main window,
+        /// since the dock can't show without it.
+        case mainWindow
+    }
+
+    public static func openTarget(placement: DockPlacementMode, windowOpen: Bool) -> OpenTarget {
+        placement == .inWindow && !windowOpen ? .mainWindow : .quickChat
+    }
 }
 
 // MARK: - Agents on the Dock
@@ -125,12 +145,30 @@ public enum DockRoster {
     public static func visible(onDock: [DockItemRef], attention: [DockItemRef], showAttention: Bool,
                                maxPinned: Int = DockSettings.maxPinned) -> (pinned: [DockItemRef], extra: [DockItemRef]) {
         var seen = Set<DockItemRef>()
-        let pinned = onDock.filter { seen.insert($0).inserted }.prefix(maxPinned)
-        guard showAttention else { return (Array(pinned), []) }
-        let onDockSet = Set(onDock)
+        let pinned = Array(onDock.filter { seen.insert($0).inserted }.prefix(maxPinned))
+        guard showAttention else { return (pinned, []) }
+        // Only the chats the tab shows are left out: one past the first six ("Not Shown") still joins
+        // while it has news (PRD 7.17).
+        let shown = Set(pinned)
         var extraSeen = Set<DockItemRef>()
-        let extra = attention.filter { !onDockSet.contains($0) && extraSeen.insert($0).inserted }.prefix(maxExtra)
-        return (Array(pinned), Array(extra))
+        let extra = attention.filter { !shown.contains($0) && extraSeen.insert($0).inserted }.prefix(maxExtra)
+        return (pinned, Array(extra))
+    }
+
+    /// Moves `item` to `index` of the list the person sees (`visible`: the stored list without hidden or
+    /// deleted chats), keeping hidden entries where they are in the stored list (PRD 7.17).
+    public static func move(_ item: DockItemRef, toVisibleIndex index: Int, in items: [DockItemRef],
+                            visible: [DockItemRef]) -> [DockItemRef] {
+        guard let from = visible.firstIndex(of: item), items.contains(item) else { return items }
+        let target = min(max(index, 0), visible.count - 1)
+        guard target != from else { return items }
+        var shown = visible
+        shown.remove(at: from)
+        shown.insert(item, at: target)
+        // Refill the visible slots of the stored list in the new order; hidden entries keep their slots.
+        let visibleSet = Set(visible)
+        var next = shown.makeIterator()
+        return items.map { visibleSet.contains($0) ? (next.next() ?? $0) : $0 }
     }
 
     /// Moves `item` to `index` (clamped); unknown items leave the list unchanged.

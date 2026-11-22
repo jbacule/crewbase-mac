@@ -21,7 +21,8 @@ struct MessagesList: View {
     let messages: [ChatMessage]
     /// Shows a "NEW" divider above the first reply after this time.
     var newAfter: Int64?
-    /// Reactions, pins and attached files; nil hides the message actions (the dock's quick chat).
+    /// Reactions, pins and attached files. The dock's quick chat (compact) shows them without the hover
+    /// actions.
     var extras: ThreadExtras?
 
     /// The first reply after `newAfter`, which gets the "NEW" divider.
@@ -176,9 +177,9 @@ private struct UserBubble: View {
                     Spacer(minLength: 0)
                     ReactionBadges(message: message, agent: agent, summary: extras.summary(for: message.id))
                     if extras.isPinned(message.id) { PinMark() }
-                    MessageActionBar(message: message, agent: agent, extras: extras, visible: hovering)
+                    if !compact { MessageActionBar(message: message, agent: agent, extras: extras, visible: hovering) }
                 }
-                .frame(height: 24)
+                .frame(height: compact ? nil : 24)
             }
         }
         .contentShape(Rectangle())
@@ -301,7 +302,7 @@ struct AgentReply: View {
                 SwitchedNote(text: String(localized: "Switched to \(switched)"))
             }
             HStack(spacing: 10) {
-                if let agent, let extras, !message.isStreaming {
+                if let agent, let extras, !message.isStreaming, !compact {
                     MessageActionBar(message: message, agent: agent, extras: extras, visible: hovering)
                         .padding(.leading, -6)
                         .padding(.trailing, -6)
@@ -321,7 +322,7 @@ struct AgentReply: View {
                 }
             }
             .padding(.horizontal, 4)
-            .frame(minHeight: extras == nil ? nil : 24)
+            .frame(minHeight: extras == nil || compact ? nil : 24)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.trailing, compact ? 20 : 60)
