@@ -7,6 +7,8 @@ enum DockStyle {
     static let tabRadius: CGFloat = 18
     static let avatarSize: CGFloat = 40
     static let panelRadius: CGFloat = 18
+    /// Clear space on the tab's inner side, for the hover enlargement.
+    static let innerInset: CGFloat = 4
 }
 
 // MARK: - Tab
@@ -41,7 +43,7 @@ struct DockTabView: View {
         .animation(Theme.motion(reduceMotion), value: dock.hovering)
         // Room for the hover enlargement; the edge side stays flush.
         .padding(.vertical, 12)
-        .padding(edge == .right ? .leading : .trailing, 4)
+        .padding(edge == .right ? .leading : .trailing, DockStyle.innerInset)
         .fixedSize()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Crewbase Dock")

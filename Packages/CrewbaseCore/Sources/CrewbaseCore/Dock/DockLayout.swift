@@ -53,6 +53,8 @@ public struct DockSettings: Codable, Sendable, Equatable {
     public static let defaultHotKey = HotKeySpec.default.display
 
     public var showDock: Bool
+    /// The tab slides off the edge, leaving a thin strip, until the pointer reaches it.
+    public var autoHide: Bool
     public var edge: DockEdge
     /// Pinned agent ids in the order the person arranged them. Ids that are no longer pinned are ignored.
     public var order: [String]
@@ -61,9 +63,10 @@ public struct DockSettings: Codable, Sendable, Equatable {
     /// The shortcut that toggles the dock from any app.
     public var hotKey: HotKeySpec
 
-    public init(showDock: Bool = true, edge: DockEdge = .right, order: [String] = [], position: Double = 0.5,
-                hotKey: HotKeySpec = .default) {
+    public init(showDock: Bool = true, autoHide: Bool = true, edge: DockEdge = .right, order: [String] = [],
+                position: Double = 0.5, hotKey: HotKeySpec = .default) {
         self.showDock = showDock
+        self.autoHide = autoHide
         self.edge = edge
         self.order = order
         self.position = DockLayout.clamp(position)
@@ -74,6 +77,7 @@ public struct DockSettings: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         showDock = try c.decodeIfPresent(Bool.self, forKey: .showDock) ?? true
+        autoHide = try c.decodeIfPresent(Bool.self, forKey: .autoHide) ?? true
         edge = (try? c.decodeIfPresent(DockEdge.self, forKey: .edge)) ?? .right
         order = try c.decodeIfPresent([String].self, forKey: .order) ?? []
         position = DockLayout.clamp(try c.decodeIfPresent(Double.self, forKey: .position) ?? 0.5)
@@ -131,6 +135,17 @@ public enum DockLayout {
     }
 
     /// Where the panel starts its slide: pushed toward the edge it slides out from.
+    /// How much of an auto-hidden tab stays on screen: the pointer reaches it by touching the edge.
+    public static let hiddenStrip: CGFloat = 3
+
+    /// An auto-hidden tab: `frame` pushed past the screen edge so only its inner `strip` points stay on
+    /// screen. `innerInset` is clear space on the tab's inner side, kept off screen as well.
+    public static func hiddenTabFrame(_ frame: CGRect, edge: DockEdge, strip: CGFloat = hiddenStrip,
+                                      innerInset: CGFloat = 0) -> CGRect {
+        let shift = max(frame.width - innerInset - strip, 0)
+        return frame.offsetBy(dx: edge == .right ? shift : -shift, dy: 0)
+    }
+
     public static func slideStart(for frame: CGRect, edge: DockEdge, distance: CGFloat = 24) -> CGRect {
         frame.offsetBy(dx: edge == .right ? distance : -distance, dy: 0)
     }

@@ -42,9 +42,11 @@ struct AgentsListView: View {
                 .help("New Agent")
                 .accessibilityLabel("New Agent")
             }
-            .padding(.horizontal, 12)
-            .frame(height: 58, alignment: .bottom)
-            .padding(.bottom, 8)
+            // The window's buttons sit on this row, over the rail's right edge: start the field clear of them.
+            .padding(.leading, 20)
+            .padding(.trailing, 12)
+            .frame(height: Theme.headerHeight)
+            .padding(.bottom, 4)
 
             SpaceSwitcher()
                 .padding(.horizontal, 12)

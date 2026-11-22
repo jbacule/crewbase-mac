@@ -19,6 +19,16 @@ struct DockSettingsView: View {
                         .labelsHidden()
                 }
                 CBDivider()
+                CBSettingsRow(title: String(localized: "Auto-Hide"),
+                              subtitle: String(localized: "The tab slides off the edge until the pointer touches that edge.")) {
+                    Toggle(String(localized: "Auto-Hide"), isOn: Binding(
+                        get: { model.dockSettings.autoHide },
+                        set: { value in model.updateDockSettings { $0.autoHide = value } }))
+                        .toggleStyle(.cb)
+                        .labelsHidden()
+                        .disabled(!model.dockSettings.showDock)
+                }
+                CBDivider()
                 CBSettingsRow(title: String(localized: "Screen Edge"),
                               subtitle: String(localized: "The dock sits on this edge of the screen with the pointer.")) {
                     CBSegmented(selection: Binding(
