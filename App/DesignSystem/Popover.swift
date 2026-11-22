@@ -235,8 +235,12 @@ struct CBMenuRow: View {
                 }
                 // Rows never wrap: long titles shrink a little, then truncate (PRD 7.3.5).
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 13)).foregroundStyle(destructive ? Theme.error : Theme.text)
-                        .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.85)
+                    // Full size whenever it fits (a bare minimumScaleFactor shrank short titles too).
+                    ViewThatFits(in: .horizontal) {
+                        Text(title).fixedSize()
+                        Text(title).lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.85)
+                    }
+                    .font(.system(size: 13)).foregroundStyle(destructive ? Theme.error : Theme.text)
                     if let subtitle {
                         Text(subtitle).font(.system(size: 11)).foregroundStyle(Theme.faint)
                             .lineLimit(1).truncationMode(.tail)
@@ -258,6 +262,60 @@ struct CBMenuRow: View {
         .opacity(enabled ? 1 : 0.45)
         .onHover { hovering = enabled && $0 }
         .accessibilityAddTraits(checked ? .isSelected : [])
+    }
+}
+
+/// A menu row that opens a page inside the same menu (the design system has no submenus): a trailing
+/// "›", and it doesn't close the menu.
+struct CBMenuPageRow: View {
+    let title: String
+    var symbol: String?
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let symbol { Image(systemName: symbol).frame(width: 16).foregroundStyle(Theme.muted) }
+                Text(title).font(.system(size: 13)).foregroundStyle(Theme.text).lineLimit(1).fixedSize()
+                Spacer(minLength: 10)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.groupLabel)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hovering ? Theme.cardRaised : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CBPlainFocusStyle(radius: 7))
+        .focusEffectDisabled()
+        .opacity(enabled ? 1 : 0.45)
+        .onHover { hovering = enabled && $0 }
+    }
+}
+
+/// The back row at the top of a menu page: "‹ Title".
+struct CBMenuBackRow: View {
+    let title: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hovering ? Theme.cardRaised : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CBPlainFocusStyle(radius: 7))
+        .focusEffectDisabled()
+        .onHover { hovering = $0 }
+        .accessibilityLabel(String(localized: "Back"))
     }
 }
 

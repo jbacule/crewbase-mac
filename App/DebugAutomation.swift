@@ -83,6 +83,7 @@ import SwiftUI
 ///   Phase 9 arguments (About, shortcuts, Keychain check, canvas keyboard): see DebugPhase9.swift
 ///   Phase 10 arguments (channels, thread tabs, chat list filter and row menus): see DebugPhase10.swift
 ///   Phase 11 arguments (agent settings, forced usage limits, Queue and Steer, Notify Me): see DebugPhase11.swift
+///   Phase 12 arguments (rich messages, attachments, message actions, Side Question): see DebugPhase12.swift
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
 ///                                        shot-2.png, shot-3.png, …) when done
 @MainActor
@@ -112,6 +113,7 @@ enum DebugAutomation {
             + DebugAutomation.workflowKeys + DebugAutomation.phase9Keys + DebugAutomation.phase10Keys
             + DebugAutomation.phase11Keys)
             .contains { defaults.string(forKey: $0) != nil }
+            || DebugAutomation.phase12Keys.contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
                 || popover || snapshot != nil || phase3 else { return }
         Task {
@@ -120,6 +122,7 @@ enum DebugAutomation {
             await runMarketplaceSetup(model, defaults: defaults)
             await runPhase10Setup(model, defaults: defaults)
             await runPhase11Setup(model, defaults: defaults)
+            await runPhase12Setup(model, defaults: defaults)
             let agent = model.selectedAgent ?? model.agents.first?.agent
             if let modelArg, let agent {
                 let parts = modelArg.split(separator: ":").map(String.init)
@@ -183,6 +186,7 @@ enum DebugAutomation {
             await runWorkflows(model, defaults: defaults)
             await runPhase10(model, defaults: defaults)
             await runPhase11(model, defaults: defaults)
+            await runPhase12(model, defaults: defaults)
             await runPhase9(model, defaults: defaults)
             if let snapshot {
                 // Another app's "Hide Others" can hide Crewbase mid-run; snapshots need its windows on screen.
@@ -814,7 +818,8 @@ enum DebugAutomation {
     }
 
     static func writeSnapshots(to path: String) {
-        let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && $0.frame.width > 40 }
+        let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && $0.frame.width > 40
+            && $0.identifier != MermaidRenderer.windowIdentifier }
         if windows.isEmpty {
             log.info("debug: hidden=\(NSApp.isHidden) active=\(NSApp.isActive) no visible windows to snapshot: \(NSApp.windows.map { "\(type(of: $0)) visible=\($0.isVisible) \(NSStringFromRect($0.frame))" }.joined(separator: "; "), privacy: .public)")
         }

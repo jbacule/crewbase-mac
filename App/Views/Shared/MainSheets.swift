@@ -34,6 +34,10 @@ struct MainSheetView: View {
             DeleteWorkflowSheet(workflowId: id)
         case .keyboardShortcuts:
             KeyboardShortcutsSheet { model.mainSheet = nil }
+        case .viewer(let item):
+            ViewerSheet(item: item)
+        case let .sendToChannel(message, agentId, channelId):
+            SendToChannelSheet(message: message, agentId: agentId, channelId: channelId)
         case .newChannel(let spaceId):
             NewChannelSheet(spaceId: spaceId)
         case .deleteChannel(let id):

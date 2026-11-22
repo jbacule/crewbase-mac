@@ -12,6 +12,9 @@ public enum Permission: String, Codable, Sendable, CaseIterable {
 
 public enum ThreadSource: String, Codable, Sendable {
     case chat, task, routine, workflow, test, channel
+    /// A Side Question about another chat (PRD 7.3.6): hidden from tabs, lists and search, and removed
+    /// when its pane tab closes. Its runs are recorded with source `chat`.
+    case side
 }
 
 public enum RunStatus: String, Codable, Sendable {
@@ -131,10 +134,15 @@ public struct ChatThread: Codable, Sendable, Hashable, Identifiable, FetchableRe
     public var channelId: String?
     public var createdAt: Int64
     public var updatedAt: Int64
+    /// A transcript the next run without a session starts with (Branch from Here); cleared once the
+    /// thread has a session.
+    public var seedTranscript: String?
 
     public init(id: String = newID(), agentId: String, title: String = ChatThread.defaultTitle,
                 provider: ProviderID?, sessionId: String? = nil, source: ThreadSource = .chat,
-                channelId: String? = nil, createdAt: Int64 = nowMillis(), updatedAt: Int64 = nowMillis()) {
+                channelId: String? = nil, createdAt: Int64 = nowMillis(), updatedAt: Int64 = nowMillis(),
+                seedTranscript: String? = nil) {
+        self.seedTranscript = seedTranscript
         self.id = id
         self.agentId = agentId
         self.title = title
@@ -175,11 +183,18 @@ public struct MessageMeta: Codable, Sendable, Hashable {
     public var limit: LimitNotice?
     /// The backup model the reply continued on ("Switched to <model>").
     public var switchedTo: String?
+    /// What a user message is: nil for a normal message, `reaction` for the note a reaction sends.
+    public var kind: MessageKind?
+    /// The message a user message replies to (Reply in the message actions).
+    public var replyTo: MessageReplyRef?
 
     public init(streaming: Bool? = nil, steps: [Step]? = nil, attachments: [String]? = nil,
                 runId: String? = nil, model: String? = nil, provider: ProviderID? = nil,
                 status: RunStatus? = nil, error: String? = nil, errorDetail: String? = nil,
-                durationMs: Int64? = nil, limit: LimitNotice? = nil, switchedTo: String? = nil) {
+                durationMs: Int64? = nil, limit: LimitNotice? = nil, switchedTo: String? = nil,
+                kind: MessageKind? = nil, replyTo: MessageReplyRef? = nil) {
+        self.kind = kind
+        self.replyTo = replyTo
         self.limit = limit
         self.switchedTo = switchedTo
         self.streaming = streaming
@@ -192,6 +207,25 @@ public struct MessageMeta: Codable, Sendable, Hashable {
         self.error = error
         self.errorDetail = errorDetail
         self.durationMs = durationMs
+    }
+}
+
+public enum MessageKind: String, Codable, Sendable, Hashable {
+    /// "Reacted 👍 to: …", sent to the agent when the person reacts.
+    case reaction
+}
+
+/// The message a reply quotes.
+public struct MessageReplyRef: Codable, Sendable, Hashable {
+    public var messageId: String
+    /// "You" or the agent's name.
+    public var author: String
+    public var excerpt: String
+
+    public init(messageId: String, author: String, excerpt: String) {
+        self.messageId = messageId
+        self.author = author
+        self.excerpt = excerpt
     }
 }
 

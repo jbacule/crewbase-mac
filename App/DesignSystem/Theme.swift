@@ -47,6 +47,8 @@ enum Theme {
     static let bubbleRadius: CGFloat = 16
     static let bubbleTailRadius: CGFloat = 5
     static let buttonRadius: CGFloat = 8
+    /// The composer card (Rich Messages board).
+    static let composerRadius: CGFloat = 16
 
     /// 150 ms ease for hover and toggles; none with Reduce Motion.
     static func motion(_ reduce: Bool) -> Animation? { reduce ? nil : .easeOut(duration: 0.15) }

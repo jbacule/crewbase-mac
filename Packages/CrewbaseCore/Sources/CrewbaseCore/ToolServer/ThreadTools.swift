@@ -58,7 +58,7 @@ public struct ThreadTools: Sendable {
 
     func list(limit: Int) throws -> ToolReply {
         let threads = try database.writer.read { db in
-            try ChatThread.filter(Column("agentId") == agentId).order(Column("updatedAt").desc).limit(limit).fetchAll(db)
+            try ChatThread.filter(Column("agentId") == agentId && Column("source") != ThreadSource.side.rawValue).order(Column("updatedAt").desc).limit(limit).fetchAll(db)
         }
         guard !threads.isEmpty else { return ToolReply("You have no threads yet.") }
         return ToolReply(threads.map { "\($0.id) · \($0.title) · \($0.source.rawValue) · updated \(Self.date($0.updatedAt))" }
@@ -75,7 +75,7 @@ public struct ThreadTools: Sendable {
                 SELECT m.threadId AS threadId, t.title AS title, t.source AS source, m.role AS role,
                        m.content AS content, m.createdAt AS createdAt
                 FROM message m JOIN thread t ON t.id = m.threadId
-                WHERE t.agentId = :agent AND (m.content LIKE :p ESCAPE '\\' OR t.title LIKE :p ESCAPE '\\')
+                WHERE t.agentId = :agent AND t.source != 'side' AND (m.content LIKE :p ESCAPE '\\' OR t.title LIKE :p ESCAPE '\\')
                 ORDER BY m.createdAt DESC LIMIT :limit
                 """, arguments: ["agent": agentId, "p": "%\(escaped)%", "limit": limit])
         }

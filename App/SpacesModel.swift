@@ -79,6 +79,10 @@ enum MainSheet: Identifiable {
     case deleteAgentHistory(String)
     /// Help › Keyboard Shortcuts.
     case keyboardShortcuts
+    /// An image or diagram at full size, with zoom and Download (PRD 7.3.6).
+    case viewer(ViewerItem)
+    /// Send to Channel: an optional note, then Send.
+    case sendToChannel(message: ChatMessage, agentId: String, channelId: String)
 
     var id: String {
         switch self {
@@ -99,6 +103,8 @@ enum MainSheet: Identifiable {
         case .deleteSkill(let id): "delete-skill-\(id)"
         case .deleteWorkflow(let id): "delete-workflow-\(id)"
         case .keyboardShortcuts: "keyboard-shortcuts"
+        case .viewer(let item): "viewer-\(item.id)"
+        case let .sendToChannel(message, _, channel): "send-to-channel-\(message.id)-\(channel)"
         }
     }
 }

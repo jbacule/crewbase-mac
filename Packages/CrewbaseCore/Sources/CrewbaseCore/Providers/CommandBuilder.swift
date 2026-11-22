@@ -16,6 +16,9 @@ public struct RunCommandInput: Sendable {
     public var addedDirs: [String]
     /// Folders the agent must not touch; Claude also gets `--disallowedTools` rules for them.
     public var excludedDirs: [String]
+    /// Absolute paths of attached raster images. Codex gets them as `-i`; Claude reads them from the
+    /// paths listed in the prompt.
+    public var images: [String] = []
 
     public init(agent: Agent, prompt: String, systemPrompt: String, resumeId: String?, workspace: String,
                 history: [(role: MessageRole, content: String)] = [], useMyClaudeSetup: Bool = false,
@@ -64,6 +67,8 @@ public enum CommandBuilder {
             let text = first ? "<instructions>\n\(input.systemPrompt)\n</instructions>\n\n\(input.prompt)" : input.prompt
             var args = ["exec"]
             if !first { args.append("resume") }
+            // `-i` takes several values; the next flag ends the list, so the images go before `--json`.
+            for image in input.images { args += ["-i", image] }
             args += ["--json", "--skip-git-repo-check"]
             if !agent.model.isEmpty, agent.model != "default" { args += ["-m", agent.model] }
             if let effort = agent.effort, !effort.isEmpty { args += ["-c", "model_reasoning_effort=\"\(effort)\""] }
@@ -150,6 +155,7 @@ public enum SystemPromptBuilder {
         if agent.provider == .claude, toolServerAvailable {
             parts.append("\nWhen the user tells you a lasting preference or fact, or asks you to remember something, call the save_memory tool.")
             parts.append("You can look through your own other chats with the user: list_threads, search_threads and read_thread. When the user refers to something from another chat or thread, search there instead of guessing.")
+            parts.append("To show the user a file you made (an image, chart, SVG, PDF or document), save it in your workspace and call attach_file with its path; it appears under your reply. You may react to the user's message with the react tool when an emoji says it better than words; use it sparingly.")
             if let space {
                 parts.append("For lasting facts about \(space.name) (their product, people, rules or preferences), call save_space_memory instead, so every agent working for \(space.name) knows them. Use save_memory for facts about the user.")
             }
@@ -159,6 +165,7 @@ public enum SystemPromptBuilder {
                              + "\nRead freely. Create, comment, post, move or draft only when the user asked. Gmail drafts are never sent.")
             }
         }
+        parts.append("The chat shows Markdown: code blocks, tables, LaTeX math ($…$ and $$…$$), Mermaid diagrams in ```mermaid blocks, and images. When the user reacts to a message, you get a short note like \"Reacted 👍 to: …\"; acknowledge it in a few words at most.")
         if agent.showPlanFirst {
             parts.append("\n## Plans\nBefore a task with several steps (more than a quick answer or one small change), post a short numbered plan and wait for the user's go-ahead before you start.")
         }

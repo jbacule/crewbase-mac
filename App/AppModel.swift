@@ -1,5 +1,6 @@
 import CrewbaseCore
 import Foundation
+import SwiftUI
 import Observation
 import OSLog
 
@@ -169,6 +170,27 @@ final class AppModel {
     /// Settings › Agent Defaults › While Working.
     var whileWorkingDefault: WhileWorking = .queue
     var live: [String: LiveReply] = [:] // messageId -> reply
+
+    // Rich messages (PRD 7.3.6)
+    /// The message the composer replies to, per agent (only while that thread shows).
+    var replyTo: [String: ChatReplyTarget] = [:]
+    /// The right-side pane per agent: preview tabs and Side Question.
+    var sidePanes: [String: SidePaneState] = [:]
+    /// Chat thread id → its Side Question thread.
+    var sideThreads: [String: String] = [:]
+    /// Side Question thread id → the latest chat message it has been told about.
+    @ObservationIgnored var sideSeenUpTo: [String: Int64] = [:]
+    /// A message to scroll to (Pinned Messages), with a token so the same one can be picked again.
+    var scrollTarget: (messageId: String, token: Int)?
+    /// Where the scrolled-to message lands (center for Pinned Messages).
+    @ObservationIgnored var scrollAnchor: UnitPoint = .center
+    #if DEBUG
+    /// Debug automation: a message whose action menu shows ("<message id>|menu|react|channel").
+    var debugMessageMenu: String?
+    var debugPlusMenu = false
+    var debugPinnedMenu = false
+    var debugSkillPicker = false
+    #endif
     var sendError: String?
     private var deltaCounts: [String: Int] = [:]
 
@@ -299,6 +321,8 @@ final class AppModel {
         do {
             let db = try AppDatabase.openStandard()
             database = db
+            // Side Question threads live only while their pane tab is open.
+            _ = try? db.deleteSideThreads()
             let toolServer = Bundle.main.executablePath.map { ToolServerLaunch(executable: $0) }
             let maxRuns = (try? db.setting(SettingKey.maxConcurrentRuns, as: Int.self)).flatMap { $0 } ?? 0
             let queue = RunQueue(database: db, detector: detector, secrets: secrets, maxConcurrent: maxRuns,
@@ -376,6 +400,7 @@ final class AppModel {
         case let .finished(threadId, agentId, messageId, status, error):
             busyThreads[threadId] = nil
             if status == .done, taskByThread[threadId] == nil, !routineThreads.contains(threadId),
+               !sideThreads.values.contains(threadId),
                !workflowThreads.contains(threadId), channelThreads[threadId] == nil,
                !isShowing(threadId: threadId, agentId: agentId) {
                 unseenReplies[agentId] = nowMillis()
@@ -503,17 +528,24 @@ final class AppModel {
     /// Sends a message to any agent, in `threadId` or a new chat. Returns the thread used, or nil when
     /// nothing was sent.
     @discardableResult
-    func send(_ raw: String, agentId: String, threadId: String?,
+    func send(_ raw: String, agentId: String, threadId: String?, kind: MessageKind? = nil,
               onError: @escaping @MainActor (String) -> Void) -> String? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let db = database, let queue,
               let agent = agents.first(where: { $0.id == agentId })?.agent else { return nil }
-        let files = pendingAttachments[agentId] ?? []
+        let files = kind == nil ? pendingAttachments[agentId] ?? [] : []
         guard !text.isEmpty || !files.isEmpty else { return nil }
         if text.isEmpty { text = String(localized: "Please take a look at the attached files.") }
+        // Reply and `$skill` picks shape the prompt only (PRD 7.3.6).
+        var reply: MessageReplyRef?
+        if kind == nil, let target = replyTo[agentId], target.threadId == threadId {
+            reply = target.ref
+            replyTo[agentId] = nil
+        }
+        let skillNote = kind == nil ? SkillMentions.promptNote(for: text, skills: skills) : nil
         do {
-            let attachments = try LibraryScanner.copyIntoUploads(files, workspace: URL(fileURLWithPath: agent.workspaceDir))
-            pendingAttachments[agentId] = nil
+            let attachments = try LibraryScanner.prepareUploads(files, workspace: URL(fileURLWithPath: agent.workspaceDir))
+            if kind == nil { pendingAttachments[agentId] = nil }
             let target = try threadId ?? db.createThread(agentId: agentId).id
             if threadId == nil { threadCreated(target, agentId: agentId) }
             // A message sent while the agent works: Steer stops and resumes now, Queue waits (PRD 7.3.4).
@@ -529,9 +561,11 @@ final class AppModel {
                 do {
                     if steer {
                         log.info("Steer thread=\(target, privacy: .public)")
-                        try await queue.steer(agentId: agentId, threadId: target, text: text, attachments: attachments)
+                        try await queue.steer(agentId: agentId, threadId: target, text: text, attachments: attachments,
+                                              kind: kind, replyTo: reply, promptNote: skillNote)
                     } else {
-                        try await queue.send(agentId: agentId, threadId: target, text: text, attachments: attachments)
+                        try await queue.send(agentId: agentId, threadId: target, text: text, attachments: attachments,
+                                             kind: kind, replyTo: reply, promptNote: skillNote)
                     }
                 } catch RunQueueError.stopped {
                     // Stopped while queued.

@@ -15,6 +15,9 @@ packages:
   MarkdownUI:
     url: https://github.com/gonzalezreal/swift-markdown-ui
     exactVersion: 2.4.1
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath
+    exactVersion: 1.7.3
 targets:
   Crewbase:
     type: application
@@ -24,6 +27,7 @@ targets:
     dependencies:
       - package: CrewbaseCore
       - package: MarkdownUI
+      - package: SwiftMath
     info:
       path: App/Resources/Info.plist
       properties:
