@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The 60 pt icon rail on the left edge of the main window.
+/// The 78 pt icon rail on the left edge of the main window.
 struct SidebarRail: View {
     @Environment(AppModel.self) private var model
 
