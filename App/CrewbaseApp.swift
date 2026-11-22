@@ -56,6 +56,7 @@ struct CrewbaseApp: App {
             RootView()
                 .environment(model)
                 .frame(minWidth: 900, minHeight: 560)
+                .centersWindowButtons()
                 .onAppear { model.start() }
                 .captureOpenWindow(model)
         }

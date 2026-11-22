@@ -88,11 +88,31 @@ final class DockTests: XCTestCase {
         XCTAssertNil(DockLayout.screenIndex(containing: .zero, frames: []))
     }
 
+    func testHiddenTabLeavesOnlyAStripOnScreen() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let right = DockLayout.tabFrame(size: CGSize(width: 60, height: 300), in: screen, edge: .right, position: 0.5)
+        let hiddenRight = DockLayout.hiddenTabFrame(right, edge: .right, strip: 3, innerInset: 4)
+        XCTAssertEqual(hiddenRight.minX, screen.maxX - 7)
+        XCTAssertEqual(hiddenRight.intersection(screen).width, 7)
+        XCTAssertEqual(hiddenRight.minY, right.minY)
+
+        let left = DockLayout.tabFrame(size: CGSize(width: 60, height: 300), in: screen, edge: .left, position: 0.5)
+        let hiddenLeft = DockLayout.hiddenTabFrame(left, edge: .left, strip: 3, innerInset: 4)
+        XCTAssertEqual(hiddenLeft.maxX, screen.minX + 7)
+        // A tab narrower than the strip doesn't move the wrong way.
+        let tiny = CGRect(x: 1438, y: 0, width: 2, height: 10)
+        XCTAssertEqual(DockLayout.hiddenTabFrame(tiny, edge: .right, strip: 3, innerInset: 4), tiny)
+    }
+
     // MARK: Settings and order
 
     func testDockSettingsDecodeMissingKeysAsDefaults() throws {
         let decoded = try JSONDecoder().decode(DockSettings.self, from: Data(#"{"edge":"left"}"#.utf8))
         XCTAssertEqual(decoded, DockSettings(showDock: true, edge: .left, order: [], position: 0.5))
+        // Settings saved before auto-hide existed turn it on.
+        XCTAssertTrue(decoded.autoHide)
+        let off = try JSONDecoder().decode(DockSettings.self, from: Data(#"{"autoHide":false}"#.utf8))
+        XCTAssertFalse(off.autoHide)
         let bad = try JSONDecoder().decode(DockSettings.self, from: Data(#"{"edge":"top","position":3}"#.utf8))
         XCTAssertEqual(bad.edge, .right)
         XCTAssertEqual(bad.position, 1)
@@ -100,7 +120,7 @@ final class DockTests: XCTestCase {
 
     func testDockSettingsRoundTripThroughTheSettingTable() throws {
         let db = try AppDatabase.inMemory(paths: paths)
-        let value = DockSettings(showDock: false, edge: .left, order: ["b", "a"], position: 0.3)
+        let value = DockSettings(showDock: false, autoHide: false, edge: .left, order: ["b", "a"], position: 0.3)
         try db.setSetting(DockSettings.key, value)
         XCTAssertEqual(try db.setting(DockSettings.key, as: DockSettings.self), value)
     }

@@ -261,7 +261,7 @@ Separate window (`Settings` scene) and also reachable from the sidebar.
 - **Agent Defaults:** timezone, threads at the same time (no limit, 1, 2, 3, 4, 6, 8).
 - **Memory:** memories per agent (32–512), explanation.
 - **Vault:** items (name, type, env var name), New Item sheet, delete. Values only in Keychain.
-- **Dock:** show dock, edge (left/right), pinned agents order, global hotkey (default ⌥⌘Space).
+- **Dock:** show dock, auto-hide (on by default: the tab slides off the edge, leaving a 3 pt strip, until the pointer touches that edge), edge (left/right), pinned agents order, global hotkey (default ⌥⌘Space).
 
 ### 7.12 Screen-Edge Dock
 - A borderless `NSPanel` (`.nonactivatingPanel`, level `.floating`, `collectionBehavior` `.canJoinAllSpaces` and `.fullScreenAuxiliary`, `hidesOnDeactivate = false`) attached to the right (or left) screen edge of the screen with the pointer.

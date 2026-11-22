@@ -124,6 +124,11 @@ final class DockController {
     @ObservationIgnored private var dragStart: (origin: CGFloat, pointer: CGFloat)?
     @ObservationIgnored private var suppressTapUntil = Date.distantPast
     @ObservationIgnored private var lastLayout: (size: CGSize, frame: CGRect)?
+    /// Auto-hide: the pointer is on the tab (or just left it), so it's slid out.
+    @ObservationIgnored private var revealed = false
+    @ObservationIgnored private var hideWork: DispatchWorkItem?
+    /// Whether the last layout pushed the tab off the edge, to animate the change.
+    @ObservationIgnored private var laidOutHidden: Bool?
 
     init(model: AppModel) {
         self.model = model
@@ -137,7 +142,7 @@ final class DockController {
         let host = DockHostingView(rootView: AnyView(DockTabView(dock: self).environment(model)))
         // The tab reports its ideal size; layout() sizes and places the window from it.
         host.sizingOptions = [.intrinsicContentSize]
-        host.onHover = { [weak self] value in self?.hovering = value }
+        host.onHover = { [weak self] value in self?.hoverChanged(value) }
         host.onDragBegan = { [weak self] in self?.dragBegan() }
         host.onDragMoved = { [weak self] in self?.dragMoved() }
         host.onDragEnded = { [weak self] in self?.dragEnded() }
@@ -196,6 +201,35 @@ final class DockController {
         layout()
     }
 
+    // MARK: Auto-hide
+
+    /// Auto-hide keeps the tab off the edge unless the pointer is on it, it's open, or it's being dragged.
+    private var shouldHide: Bool {
+        model.dockSettings.autoHide && !isExpanded && !revealed && dragStart == nil
+    }
+
+    private func hoverChanged(_ inside: Bool) {
+        hovering = inside
+        hideWork?.cancel()
+        hideWork = nil
+        if inside {
+            guard !revealed else { return }
+            revealed = true
+            layout()
+        } else if revealed {
+            // A short grace period, so brushing past the edge or reaching for an avatar doesn't flicker.
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.hovering else { return }
+                    self.revealed = false
+                    self.layout()
+                }
+            }
+            hideWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+        }
+    }
+
     // MARK: Layout
 
     /// Sizes the tab to its content and places it on the chosen edge of the pointer's screen.
@@ -213,11 +247,24 @@ final class DockController {
             log.error("Dock tab has no size yet: \(NSStringFromSize(size), privacy: .public)")
             return
         }
-        let frame = DockLayout.tabFrame(size: size, in: screen, edge: edge, position: model.dockSettings.position)
+        var frame = DockLayout.tabFrame(size: size, in: screen, edge: edge, position: model.dockSettings.position)
+        let hide = shouldHide
+        if hide { frame = DockLayout.hiddenTabFrame(frame, edge: edge, innerInset: DockStyle.innerInset) }
         if lastLayout?.frame != frame || tab.frame != frame {
-            tab.setFrame(frame, display: true)
+            let slide = laidOutHidden != nil && laidOutHidden != hide && tab.isVisible
+                && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            if slide {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.18
+                    context.timingFunction = CAMediaTimingFunction(name: hide ? .easeIn : .easeOut)
+                    tab.animator().setFrame(frame, display: true)
+                }
+            } else {
+                tab.setFrame(frame, display: true)
+            }
             lastLayout = (size, frame)
         }
+        laidOutHidden = hide
         if !tab.isVisible { tab.orderFrontRegardless() }
         if isExpanded { placeChatPanel(animated: false) }
     }
@@ -295,6 +342,7 @@ final class DockController {
 
     private func expand() {
         let wasExpanded = isExpanded
+        revealed = true
         isExpanded = true
         layout()
         placeChatPanel(animated: !wasExpanded)
@@ -306,6 +354,8 @@ final class DockController {
     func collapse() {
         guard isExpanded else { return }
         isExpanded = false
+        // Closed from outside the tab: auto-hide slides it away; with the pointer on it, it stays.
+        revealed = hovering
         removeMonitors()
         chatPanel?.orderOut(nil)
         layout()
