@@ -448,7 +448,8 @@ final class MobileBridge {
             }
         case let .finished(threadId, _, messageId, _, error):
             for (s, ref) in targets(threadId) { send(.runFinished(chat: ref, messageId: messageId, error: error), to: s) }
-        case .queued:
+        case .queued, .plan:
+            // The phone doesn't show the live plan checklist yet; its steps still stream.
             break
         }
     }
