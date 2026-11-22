@@ -77,7 +77,7 @@ struct CrewbaseApp: App {
                 }
             }
             CommandGroup(replacing: .newItem) {
-                Button("New Chat") { model.newChat() }
+                Button("New Thread") { model.newChat() }
                     .keyboardShortcut("n")
                 Button("New Agent") { _ = model.createAgent() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])

@@ -62,7 +62,12 @@ struct ChannelChatView: View {
             .background(Theme.ground)
             .onChange(of: draft) { highlighted = 0 }
             .task(id: channelId) { await observe() }
-            .onAppear { try? model.database?.markChannelRead(id: channelId) }
+            .onAppear {
+                try? model.database?.markChannelRead(id: channelId)
+                #if DEBUG
+                if let text = UserDefaults.standard.string(forKey: "debugChannelDraft") { draft = text }
+                #endif
+            }
         } else {
             ContentUnavailableView("Channel Not Found", systemImage: "number",
                                    description: Text("It may have been deleted."))

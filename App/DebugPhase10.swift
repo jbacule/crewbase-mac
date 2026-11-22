@@ -21,12 +21,15 @@ import Foundation
 ///   -debugFilterPopover YES | -debugNewMenu YES | -debugRowMenu "Name"   open the filter popover, "+" or a row menu
 ///   -debugChannelSheet new|settings|memories|addMember   open New Channel or a Channel Settings page
 ///   -debugOpenWindow agent:Name|channel:Name   Open in New Window
+///   -debugChannelDraft "@"               start the channel composer with this text (shows @ suggestions)
+///   -debugChannelReply YES               reply to the channel's latest agent message (shows the Reply bar)
 ///   -debugPhase10Report /tmp/p10.json    write the shown channel's messages, the agent's tabs and last reply steps
 extension DebugAutomation {
     static let phase10Keys = ["debugDeleteChannels", "debugNewAgents", "debugCreateChannel", "debugSelectChannel",
                               "debugChatFlag", "debugNewTab", "debugOpenTab", "debugChannelSend", "debugCloseTab",
                               "debugCycleTab", "debugChatFilter", "debugChatSort", "debugFilterPopover", "debugNewMenu",
-                              "debugRowMenu", "debugChannelSheet", "debugOpenWindow", "debugPhase10Report"]
+                              "debugRowMenu", "debugChannelSheet", "debugOpenWindow", "debugPhase10Report",
+                              "debugChannelDraft", "debugChannelReply"]
 
     private static func named(_ name: String, _ model: AppModel) -> ChatListEntry? {
         model.chatEntries.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
@@ -173,6 +176,10 @@ extension DebugAutomation {
                 log.info("debug: opened window for \(parts[1], privacy: .public)")
                 await pause(1200)
             }
+        }
+        if defaults.bool(forKey: "debugChannelReply"), let channelId = model.selectedChannelId,
+           let last = ((try? model.database?.channelMessages(channelId: channelId)) ?? []).last(where: { $0.role == .agent }) {
+            model.replyInChannel(to: last)
         }
         if let path = defaults.string(forKey: "debugPhase10Report") { writePhase10Report(model, to: path) }
     }
