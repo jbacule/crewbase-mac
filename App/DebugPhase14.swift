@@ -12,7 +12,7 @@ import SwiftUI
 ///     open:Name[|main] | channel:Name | picker | pick:Name | collapse | toggle | hide | hoverIn | hoverOut
 ///     settings:placement=in_window,edge=left,size=0.6,autoHide=1,strip=1,show=0,display=all,finished=1,attention=1
 ///     wait:<ms> | snap:<png> (every window) | full:<png> (the open chat at panel width, full height)
-///     pasteImage:<png> | type:<text> | key:return|cmdReturn|esc   (sent to the quick chat's own text view, in process)
+///     chooseFiles | pasteImage:<png> | type:<text> | key:return|cmdReturn|esc   (sent to the quick chat's own text view, in process)
 ///     send:<text> (Return, waits for the reply) | sendNoWait:<text> | busy:<first>||<second> (the second
 ///     while the first runs) | backup:<n> (the latest limit card's nth option, waits)
 ///     openInCrewbase | viewer | closeMain | miniMain | showMain | card:Name|text | attention:Name
@@ -124,6 +124,9 @@ extension DebugAutomation {
             if let tab = dock.debugTabWindow { writeWindowSnapshot(tab, to: arg) }
         case "full":
             await writeFullChat(dock: dock, model: model, to: arg)
+        case "chooseFiles":
+            // The paperclip's file picker from the quick chat (it blocks until closed).
+            if let agentId = dock.agentId { model.chooseAttachments(agentId: agentId) }
         case "pasteImage":
             // A PNG on disk, pasted into the quick chat like ⌘V with an image on the clipboard.
             if let agentId = dock.agentId, let png = try? Data(contentsOf: URL(fileURLWithPath: arg)) {
