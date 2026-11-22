@@ -64,6 +64,10 @@ struct CrewbaseApp: App {
         .defaultSize(width: 1180, height: 760)
         .commands {
             CommandGroup(replacing: .appInfo) { AboutCommand() }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { model.showSettings() }
+                    .keyboardShortcut(",")
+            }
             CommandGroup(replacing: .help) {
                 Button("Keyboard Shortcuts") { model.showKeyboardShortcuts() }
                     .keyboardShortcut("/")
@@ -93,7 +97,7 @@ struct CrewbaseApp: App {
                     .keyboardShortcut(.upArrow, modifiers: [.command, .option])
             }
             CommandGroup(after: .sidebar) {
-                // Settings has its own window and ⌘, shortcut.
+                // Settings has its own ⌘, shortcut.
                 ForEach(Array(Area.allCases.filter { $0 != .settings }.enumerated()), id: \.element) { index, area in
                     Button(area.title) { model.area = area }
                         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
@@ -108,13 +112,6 @@ struct CrewbaseApp: App {
         .windowResizability(.contentSize)
         .windowStyle(.hiddenTitleBar)
         .defaultPosition(.center)
-
-        Settings {
-            SettingsView()
-                .environment(model)
-                .onAppear { model.start() }
-                .captureOpenWindow(model)
-        }
 
         MenuBarExtra(isInserted: $showMenuBarIcon) {
             MenuBarContent()
@@ -164,7 +161,6 @@ private struct AboutCommand: View {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         HStack(spacing: 0) {
@@ -194,7 +190,7 @@ struct RootView: View {
         .background(Theme.ground)
         .ignoresSafeArea()
         .foregroundStyle(Theme.text)
-        .onChange(of: model.settingsOpenToken) { openSettings() }
+        .settingsOverlay(isPresented: model.settingsOpen)
         .cbSheet(isPresented: model.mainSheet != nil) {
             if let sheet = model.mainSheet { MainSheetView(sheet: sheet) }
         }

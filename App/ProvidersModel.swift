@@ -227,7 +227,16 @@ extension AppModel {
     func openSettings(_ section: SettingsSection = .providers, provider: ProviderID? = nil) {
         settingsSection = section
         if let provider { settingsProvider = provider }
-        settingsOpenToken += 1
+        settingsOpen = true
+        showMainWindow()
+    }
+
+    /// ⌘, and the rail's gear: Settings at the section it was last on.
+    func showSettings() { openSettings(settingsSection) }
+
+    func closeSettings() {
+        settingsSheet = nil
+        settingsOpen = false
     }
 }
 
