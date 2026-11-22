@@ -350,7 +350,6 @@ extension AppModel {
                 NSApp.activate()
                 behind.forEach { $0.orderBack(nil) }
             }
-            panel.level = .modalPanel
             run()
         }
     }
