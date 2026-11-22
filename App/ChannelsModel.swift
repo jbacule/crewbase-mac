@@ -92,7 +92,7 @@ extension AppModel {
         let agentRows = agents.filter { $0.agent.spaceId.map { !archived.contains($0) } ?? true }.map { summary in
             ChatListEntry(id: summary.id, kind: .agent, name: summary.agent.name, spaceId: summary.agent.spaceId,
                           lastActivity: summary.lastAt, createdAt: summary.agent.createdAt,
-                          unread: isAgentUnread(summary.id), working: isAgentBusy(summary.id),
+                          unread: isAgentUnread(summary.id) && summary.id != selectedAgentId, working: isAgentBusy(summary.id),
                           pinned: summary.agent.pinned, hidden: summary.agent.hidden, listOrder: summary.agent.listOrder)
         }
         let channelRows = channels.filter { $0.channel.spaceId.map { !archived.contains($0) } ?? true }.map { summary in
@@ -102,7 +102,7 @@ extension AppModel {
                           pinned: summary.channel.pinned, hidden: summary.channel.hidden,
                           listOrder: summary.channel.listOrder)
         }
-        return (agentRows + channelRows).filter { entry in
+        return (agentRows + channelRows).filter { pendingDeletes[$0.id] == nil }.filter { entry in
             switch spaceFilter {
             case .all: true
             case .personal: entry.spaceId == nil
@@ -131,15 +131,58 @@ extension AppModel {
         composerFocusToken += 1
     }
 
+    // MARK: Toast and delayed delete
+
+    /// Shows a toast; one it replaces counts as expired.
+    func showToast(_ message: CBToastMessage) {
+        let previous = toast
+        toast = message
+        previous?.onExpire?()
+    }
+
+    func dismissToast(expired: Bool) {
+        let current = toast
+        toast = nil
+        if expired { current?.onExpire?() }
+    }
+
+    /// Delete Agent / Delete Channel after the confirm: the row goes at once, "<Name> deleted" offers Undo
+    /// for 8 seconds, and the delete happens when the toast ends (or the app quits).
+    func requestDelete(id: String, kind: ChatListEntry.Kind) {
+        let name = kind == .agent ? agent(id: id)?.name : channel(id: id)?.channel.name
+        pendingDeletes[id] = kind
+        if selectedAgentId == id || selectedChannelId == id {
+            inspectorOpen = false
+            channelInspectorOpen = false
+            if let next = chatLayout.section(nil).first ?? chatEntries.first { selectChat(next) } else { selectedAgentId = nil }
+        }
+        showToast(CBToastMessage(text: String(localized: "\(name ?? String(localized: "Chat")) deleted"),
+                                 actionTitle: String(localized: "Undo"),
+                                 action: { [weak self] in self?.pendingDeletes[id] = nil },
+                                 duration: 8,
+                                 onExpire: { [weak self] in self?.commitDelete(id) }))
+    }
+
+    private func commitDelete(_ id: String) {
+        guard let kind = pendingDeletes.removeValue(forKey: id) else { return }
+        switch kind {
+        case .agent: deleteAgent(id)
+        case .channel: deleteChannel(id)
+        }
+    }
+
+    func commitPendingDeletes() {
+        for id in Array(pendingDeletes.keys) { commitDelete(id) }
+    }
+
     func setFlag(_ flag: ChatListFlag, _ value: Bool, entry: ChatListEntry) {
         try? database?.setChatFlag(flag, value, id: entry.id, kind: entry.kind)
         if flag == .markedUnread, !value, entry.kind == .agent { unseenReplies[entry.id] = nil }
         if flag == .markedUnread, !value, entry.kind == .channel { try? database?.markChannelRead(id: entry.id) }
         if flag == .hidden, value {
             let name = entry.name
-            toast = CBToastMessage(text: String(localized: "\(name) is hidden"), actionTitle: String(localized: "Undo")) {
-                [weak self] in self?.setFlag(.hidden, false, entry: entry)
-            }
+            showToast(CBToastMessage(text: String(localized: "\(name) is hidden"), actionTitle: String(localized: "Undo"),
+                                     action: { [weak self] in self?.setFlag(.hidden, false, entry: entry) }))
         }
     }
 

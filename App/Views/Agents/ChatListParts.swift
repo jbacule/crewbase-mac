@@ -39,7 +39,7 @@ private struct ChatFilterMenu: View {
     var body: some View {
         let filter = model.chatFilter
         let counts = ChatList.counts(model.chatEntries, filter: filter)
-        CBMenu(width: 240) {
+        CBMenu(width: 268) {
             ForEach(ChatKindFilter.allCases, id: \.self) { kind in
                 FilterRadioRow(title: kind.title, count: counts.kind[kind] ?? 0, selected: filter.kind == kind) {
                     model.chatFilter = ChatListFilter(kind: kind, state: filter.state)
@@ -60,6 +60,7 @@ private struct ChatFilterMenu: View {
                     Text("Sort Chats").font(.system(size: 13)).foregroundStyle(Theme.text)
                     Spacer(minLength: 8)
                     Text(model.chatSort.title).font(.system(size: 12)).foregroundStyle(Theme.faint)
+                        .lineLimit(1).fixedSize()
                     Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.faint)
                 }
                 .padding(.horizontal, 9)
@@ -378,6 +379,7 @@ struct ChatRow: View {
     let sectionSpaceId: String?
     @State private var hovering = false
     @State private var menuOpen = false
+    @State private var threadMenuOpen = false
     @State private var dropTargeted = false
 
     var body: some View {
@@ -385,9 +387,12 @@ struct ChatRow: View {
             switch entry.kind {
             case .agent:
                 if let summary = model.agents.first(where: { $0.id == entry.id }) {
+                    // The hover ▾ lists the agent's threads; right-click opens the row menu.
                     AgentRow(summary: summary, selected: entry.id == model.selectedAgentId, working: entry.working,
-                             unread: entry.unread, spaceColor: model.spaceColor(for: summary.agent),
-                             showMenu: hovering || menuOpen) { menuOpen.toggle() }
+                             unread: entry.unread, windowOpen: model.openChatWindows.contains(.agent(entry.id)),
+                             spaceColor: model.spaceColor(for: summary.agent),
+                             showMenu: hovering || threadMenuOpen) { threadMenuOpen.toggle() }
+                        .cbPopover(isPresented: $threadMenuOpen) { AgentThreadsMenu(agentId: entry.id) }
                 }
             case .channel:
                 if let summary = model.channel(id: entry.id) {
@@ -404,6 +409,9 @@ struct ChatRow: View {
         .onHover { hovering = $0 }
         .overlay(RightClickCatcher { menuOpen = true })
         .cbPopover(isPresented: $menuOpen) { ChatRowMenu(entry: entry) }
+        #if DEBUG
+        .task(id: model.debugRowMenuId) { if model.debugRowMenuId == entry.id { menuOpen = true } }
+        #endif
         .chatDraggable(entry, model: model)
         .dropDestination(for: String.self) { items, _ in
             model.draggingChatId = nil
@@ -489,6 +497,10 @@ private struct ChannelRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(summary.channel.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    if model.openChatWindows.contains(.channel(summary.id)) {
+                        Image(systemName: "macwindow").font(.system(size: 10)).foregroundStyle(Theme.faint)
+                            .accessibilityLabel("Open in a window")
+                    }
                     Spacer(minLength: 4)
                     if showMenu {
                         Button(action: openMenu) {
@@ -550,7 +562,7 @@ struct ChatRowMenu: View {
                 model.setFlag(.pinned, !pinned, entry: entry)
             }
             CBMenuRow(title: entry.unread ? String(localized: "Mark Read") : String(localized: "Mark Unread"),
-                      symbol: entry.unread ? "circle" : "circle.fill") {
+                      symbol: entry.unread ? "envelope.open" : "envelope.badge") {
                 model.setFlag(.markedUnread, !entry.unread, entry: entry)
             }
             CBMenuRow(title: entry.kind == .agent
@@ -585,9 +597,6 @@ struct ChatRowMenu: View {
                 CBMenuRow(title: String(localized: "Duplicate Agent"), symbol: "plus.square.on.square") {
                     model.duplicateAgent(entry.id)
                 }
-                CBMenuRow(title: String(localized: "Reveal Workspace in Finder"), symbol: "folder") {
-                    if let agent { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: agent.workspaceDir)]) }
-                }
             } else {
                 CBMenuRow(title: String(localized: "Channel Settings"), symbol: "slider.horizontal.3") {
                     model.selectChannel(entry.id)
@@ -617,6 +626,34 @@ struct ChatRowMenu: View {
             if var channel = model.channel(id: entry.id)?.channel {
                 channel.spaceId = target
                 model.updateChannel(channel)
+            }
+        }
+    }
+}
+
+/// The hover ▾ on an agent row: New Thread, then the agent's side threads with their times.
+private struct AgentThreadsMenu: View {
+    @Environment(AppModel.self) private var model
+    let agentId: String
+
+    var body: some View {
+        let main = (try? model.database?.mainThread(agentId: agentId))??.id
+        let side = ((try? model.database?.threads(agentId: agentId)) ?? []).filter { $0.id != main }
+        CBMenu(width: 300) {
+            CBMenuRow(title: String(localized: "New Thread"), symbol: "plus") { model.newThread(agentId: agentId) }
+            if !side.isEmpty {
+                CBMenuSeparator()
+                ScrollView {
+                    VStack(spacing: 1) {
+                        ForEach(side) { thread in
+                            CBMenuRow(title: thread.title, subtitle: ThreadTime.string(thread.updatedAt)) {
+                                model.openThread(thread.id, agentId: agentId)
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: 320)
+                .fixedSize(horizontal: false, vertical: side.count < 8)
             }
         }
     }

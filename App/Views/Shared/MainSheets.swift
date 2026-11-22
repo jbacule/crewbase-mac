@@ -46,8 +46,8 @@ struct MainSheetView: View {
             } footer: {
                 Button("Cancel") { model.mainSheet = nil }.buttonStyle(.cbGhost)
                 Button("Delete Channel") {
-                    model.deleteChannel(id)
                     model.mainSheet = nil
+                    model.requestDelete(id: id, kind: .channel)
                 }
                 .buttonStyle(.cbDanger)
             }
@@ -145,14 +145,14 @@ private struct DeleteAgentSheet: View {
         let agent = model.agents.first { $0.id == agentId }?.agent
         CBSheetPanel(title: String(localized: "Delete Agent"), width: 440, close: { model.mainSheet = nil }) {
             Text("Delete \(agent?.name ?? String(localized: "this agent"))?").font(.system(size: 14, weight: .medium))
-            Text("This deletes its chats, memories and routines, and moves its workspace folder to the Trash. It can't be undone in Crewbase.")
+            Text("This removes the agent and its Crewbase chats. Its memories, routines and workspace are deleted. Usage history is kept.")
                 .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         } footer: {
             Button("Cancel") { model.mainSheet = nil }.buttonStyle(.cbGhost)
             Button("Delete Agent") {
-                model.deleteAgent(agentId)
                 model.mainSheet = nil
+                model.requestDelete(id: agentId, kind: .agent)
             }
             .buttonStyle(.cbDanger)
         }

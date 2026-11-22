@@ -17,8 +17,10 @@ struct ChatView: View {
             VStack(spacing: 0) {
                 ChatHeader(agent: agent, threads: threads, openTabs: openTabs)
                 Rectangle().fill(Theme.line).frame(height: 1)
+                // A fresh scroll view per thread: a short thread must not inherit a long one's offset.
                 MessagesList(agent: agent, messages: messages,
                              newAfter: model.newDividerAfter[agent.id])
+                    .id(threadId ?? "draft-\(agent.id)")
                 Composer(agent: agent, text: $draft, config: ComposerConfig(
                     threadId: threadId, focusToken: model.composerFocusToken, error: model.sendError,
                     send: { model.send($0, agentId: agent.id) }, stop: { model.stop(agentId: agent.id) },
@@ -105,6 +107,8 @@ private struct ChatHeader: View {
                     Text(agent.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .frame(maxWidth: 170, alignment: .leading)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .padding(.leading, 4)
                 .padding(.trailing, 10)
@@ -113,7 +117,6 @@ private struct ChatHeader: View {
                     .fill(onSide ? .clear : Theme.card))
                 .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .strokeBorder(onSide ? .clear : Theme.lineStrong))
-                .frame(maxWidth: 200, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(CBPlainFocusStyle(radius: 9))

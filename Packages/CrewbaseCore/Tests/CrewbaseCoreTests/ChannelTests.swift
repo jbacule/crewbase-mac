@@ -508,8 +508,13 @@ final class ChannelTests: XCTestCase {
         _ = try db.addMemory(agentId: ann.id, text: "Likes tea")
         let thread = try db.createThread(agentId: ann.id)
         try db.addUserMessage(threadId: thread.id, text: "hi")
+        let notes = URL(fileURLWithPath: ann.workspaceDir).appendingPathComponent("notes/plan.md")
+        try FileManager.default.createDirectory(at: notes.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "plan".write(to: notes, atomically: true, encoding: .utf8)
 
         let copy = try XCTUnwrap(db.duplicateAgent(id: ann.id))
+        XCTAssertEqual(try String(contentsOf: URL(fileURLWithPath: copy.workspaceDir).appendingPathComponent("notes/plan.md"),
+                                  encoding: .utf8), "plan", "workspace files come along")
         XCTAssertEqual(copy.name, "Ann Copy")
         XCTAssertEqual(copy.model, "gpt-6-luna")
         XCTAssertEqual(copy.instructions, "Be brief.")

@@ -182,7 +182,7 @@ public enum ChatList {
 
 extension AppDatabase {
     /// Duplicate Agent: a new agent "<Name> Copy" in the same space with the same settings, instructions,
-    /// skills and memories, its own workspace folder, and no chats.
+    /// skills, memories and workspace files (in its own folder), and no chats.
     @discardableResult
     public func duplicateAgent(id: String) throws -> Agent? {
         guard let source = try agent(id: id) else { return nil }
@@ -199,6 +199,13 @@ extension AppDatabase {
             for memory in try Memory.filter(Column("agentId") == source.id).order(Column("createdAt")).fetchAll(db) {
                 try Memory(agentId: copy.id, text: memory.text, savedBy: memory.savedBy, createdAt: memory.createdAt).insert(db)
             }
+        }
+        // Workspace files come along; a file that can't be copied is skipped.
+        let fm = FileManager.default
+        let from = URL(fileURLWithPath: source.workspaceDir)
+        let target = URL(fileURLWithPath: copy.workspaceDir)
+        for item in (try? fm.contentsOfDirectory(at: from, includingPropertiesForKeys: nil)) ?? [] {
+            try? fm.copyItem(at: item, to: target.appendingPathComponent(item.lastPathComponent))
         }
         return copy
     }

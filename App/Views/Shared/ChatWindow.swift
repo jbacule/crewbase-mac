@@ -28,11 +28,15 @@ struct ChatWindowRoot: View {
         .ignoresSafeArea()
         .foregroundStyle(Theme.text)
         .navigationTitle(title)
-        .onAppear { model.start() }
+        .onAppear {
+            model.start()
+            if let target { model.openChatWindows.insert(target) }
+        }
+        .onDisappear { if let target { model.openChatWindows.remove(target) } }
         .cbSheet(isPresented: model.mainSheet != nil && NSApp.keyWindow?.identifier?.rawValue != "main") {
             if let sheet = model.mainSheet { MainSheetView(sheet: sheet) }
         }
-        .cbToast(model.toast) { model.toast = nil }
+        .cbToast(model.toast) { model.dismissToast(expired: $0) }
     }
 
     private var title: String {

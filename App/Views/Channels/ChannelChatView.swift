@@ -19,6 +19,7 @@ struct ChannelChatView: View {
                 ChannelHeader(summary: summary)
                 Rectangle().fill(Theme.line).frame(height: 1)
                 ChannelMessagesList(summary: summary, messages: messages)
+                    .id(channelId)
                 if summary.members.count < Channel.memberRange.lowerBound {
                     AddMemberNotice(channelId: channelId)
                 } else {
@@ -170,7 +171,7 @@ private struct ChannelMessagesList: View {
         let workingAgents = summary.members.filter { working.contains($0.id) }
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 14) {
                     if messages.isEmpty { ChannelHello(summary: summary) }
                     ForEach(messages) { message in
                         switch message.role {
@@ -195,6 +196,7 @@ private struct ChannelMessagesList: View {
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
+            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: messages.count) { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: working.count) { proxy.scrollTo("bottom", anchor: .bottom) }
         }
@@ -339,10 +341,9 @@ private struct ChannelAgentReply: View {
                             let removed = message
                             let database = model.database
                             model.deleteChannelMessage(message.id)
-                            model.toast = CBToastMessage(text: String(localized: "Message deleted"),
-                                                         actionTitle: String(localized: "Undo")) {
-                                _ = try? database?.addChannelMessage(removed)
-                            }
+                            model.showToast(CBToastMessage(text: String(localized: "Message deleted"),
+                                                           actionTitle: String(localized: "Undo"),
+                                                           action: { _ = try? database?.addChannelMessage(removed) }))
                         }
                     }
                 }

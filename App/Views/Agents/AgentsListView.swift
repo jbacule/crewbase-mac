@@ -33,7 +33,7 @@ struct AgentsView: View {
                     .transition(.move(edge: .trailing))
             }
         }
-        .cbToast(model.toast) { model.toast = nil }
+        .cbToast(model.toast) { model.dismissToast(expired: $0) }
     }
 }
 
@@ -303,6 +303,7 @@ struct AgentRow: View {
     let selected: Bool
     let working: Bool
     var unread = false
+    var windowOpen = false
     let spaceColor: String?
     let showMenu: Bool
     let openMenu: () -> Void
@@ -316,6 +317,10 @@ struct AgentRow: View {
                     Text(summary.agent.name)
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
+                    if windowOpen {
+                        Image(systemName: "macwindow").font(.system(size: 10)).foregroundStyle(Theme.faint)
+                            .accessibilityLabel("Open in a window")
+                    }
                     Spacer(minLength: 4)
                     if showMenu {
                         Button(action: openMenu) {

@@ -91,7 +91,7 @@ public enum ChannelPrompt {
         header += ", a group chat between the user and these agents: "
             + context.members.map(\.described).joined(separator: "; ") + "."
         parts.append(header)
-        if let me { parts.append("You are \(me.name). Reply only for yourself, briefly; don't speak for other members.") }
+        if let me { parts.append("You are \(me.name). Reply only for yourself, briefly; don't speak for other members. Don't start your reply with your name.") }
         let instructions = context.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         if !instructions.isEmpty { parts.append("Channel instructions:\n\(instructions)") }
         if !context.memories.isEmpty {
@@ -105,8 +105,9 @@ public enum ChannelPrompt {
                          + context.members.map(\.described).joined(separator: "; ") + ".")
             let names = others.map(\.name).joined(separator: ", ")
             parts.append("""
-                The user's message below names no one. Answer it yourself, or, if it's meant for other members \
-                or for everyone, make your reply's FIRST line exactly `ASSIGN: Name, Name` (member names\
+                The user's message below names no one, so it came to you. Usually you answer it yourself, \
+                including general questions. Only when the user asks for another member by name, or clearly wants \
+                every member's own answer, make your reply's FIRST line exactly `ASSIGN: Name, Name` (member names\
                 \(names.isEmpty ? "" : ", e.g. \(names)"), or `ASSIGN: everyone`) and write nothing else.
                 """)
         }

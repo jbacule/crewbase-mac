@@ -68,6 +68,10 @@ final class AppModel {
     var settingsOpen = false
     /// The dialog shown inside Settings.
     var settingsSheet: SettingsSheet?
+    #if DEBUG
+    /// A chat row whose menu opens without a click (debug automation).
+    var debugRowMenuId: String?
+    #endif
     /// Usage area filter set by clicking a usage ring.
     var usageAccountId: String?
     #if DEBUG
@@ -143,6 +147,10 @@ final class AppModel {
     /// A chat row being dragged (Manual sort and Drag Here to Pin).
     var draggingChatId: String?
     var toast: CBToastMessage?
+    /// Agents and channels deleted but still undoable: hidden now, deleted when the toast ends or the app quits.
+    var pendingDeletes: [String: ChatListEntry.Kind] = [:]
+    /// Chats open in their own window (Open in New Window).
+    var openChatWindows: Set<ChatWindowTarget> = []
     var channelInspectorOpen = false
     var channelInspectorPage: ChannelInspectorPage = .main
     /// Channel thread id → channel id, for the per-member "Working…" rows.
