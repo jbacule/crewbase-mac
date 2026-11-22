@@ -407,7 +407,7 @@ struct AgentFileView: View {
     }
 
     private func open() {
-        model.openSidePane(.file(path: attachment.path), agentId: agentId)
+        model.openFilePreview(path: attachment.path, agentId: agentId)
     }
 }
 
@@ -488,6 +488,6 @@ struct SentImageView: View {
     }
 
     private func expand() {
-        model.mainSheet = .viewer(.image(source: url.path, workspace: workspace))
+        model.openViewer(.image(source: url.path, workspace: workspace))
     }
 }

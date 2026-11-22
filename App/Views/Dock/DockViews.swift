@@ -70,11 +70,12 @@ struct DockTabView: View {
         switch entry {
         case .agent(let agent):
             DockAvatarButton(agent: agent, status: status(for: agent), size: size,
-                             selected: dock.isExpanded && !dock.picking && dock.agentId == agent.id) {
+                             selected: dock.shownAgentId == agent.id) {
                 dock.tapAvatar(agent.id)
             }
         case .channel(let summary):
-            DockChannelButton(summary: summary, status: status(for: summary), size: size) { dock.tapChannel(summary.id) }
+            DockChannelButton(summary: summary, status: status(for: summary), size: size,
+                              selected: dock.shownChannelId == summary.id) { dock.tapChannel(summary.id) }
         }
     }
 
@@ -119,28 +120,76 @@ private struct DockStrip: View {
 }
 
 /// The teal wash that runs up the strip while an agent asks something (static with Reduce Motion).
+/// Core Animation drives the sweep in the render server: a SwiftUI timeline redrew the strip 30 times a
+/// second and cost the app about 9% CPU for as long as an agent waited (PRD 7.17).
 struct DockWash: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let edge: DockEdge
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
-            let t = reduceMotion ? 0.5 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8
-            GeometryReader { proxy in
-                let band = proxy.size.height * 0.55
-                let y = proxy.size.height - (proxy.size.height + band) * t
-                Rectangle()
-                    .fill(Theme.accent.opacity(0.35))
-                    .overlay(
-                        LinearGradient(colors: [Theme.accent.opacity(0), Theme.accentHover, Theme.accent.opacity(0)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .frame(height: band)
-                            .offset(y: y)
-                        , alignment: .top)
-                    .clipShape(Capsule())
-            }
+        DockWashLayer(animated: !reduceMotion)
+            .clipShape(Capsule())
+            .accessibilityHidden(true)
+    }
+}
+
+private struct DockWashLayer: NSViewRepresentable {
+    let animated: Bool
+
+    func makeNSView(context: Context) -> WashView { WashView() }
+
+    func updateNSView(_ view: WashView, context: Context) {
+        view.animated = animated
+    }
+
+    final class WashView: NSView {
+        private let band = CAGradientLayer()
+        var animated = true {
+            didSet { if animated != oldValue { restart() } }
         }
-        .accessibilityHidden(true)
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            layer?.backgroundColor = NSColor(red: 0x2D / 255, green: 0xD4 / 255, blue: 0xBF / 255, alpha: 0.35).cgColor
+            let clear = NSColor(red: 0x2D / 255, green: 0xD4 / 255, blue: 0xBF / 255, alpha: 0).cgColor
+            band.colors = [clear, NSColor(red: 0x5E / 255, green: 0xEA / 255, blue: 0xD4 / 255, alpha: 1).cgColor, clear]
+            band.startPoint = CGPoint(x: 0.5, y: 0)
+            band.endPoint = CGPoint(x: 0.5, y: 1)
+            layer?.addSublayer(band)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layout() {
+            super.layout()
+            restart()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            restart()
+        }
+
+        /// One band, 55% of the strip, sweeping bottom to top every 1.8 seconds (centered when still).
+        private func restart() {
+            let height = bounds.height
+            let bandHeight = height * 0.55
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            band.removeAllAnimations()
+            band.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: bandHeight)
+            band.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            CATransaction.commit()
+            guard animated, window != nil, height > 0 else { return }
+            let sweep = CABasicAnimation(keyPath: "position.y")
+            // AppKit layers are bottom-up: from below the strip to above it.
+            sweep.fromValue = -bandHeight / 2
+            sweep.toValue = height + bandHeight / 2
+            sweep.duration = 1.8
+            sweep.repeatCount = .infinity
+            band.add(sweep, forKey: "sweep")
+        }
     }
 }
 
@@ -179,11 +228,19 @@ private struct DockChannelButton: View {
     let summary: ChannelSummary
     let status: DockAvatarButton.Status
     let size: CGFloat
+    let selected: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             ChannelAvatarStack(members: summary.members, size: size)
+                .overlay {
+                    if selected {
+                        RoundedRectangle(cornerRadius: size * 0.28 + 3, style: .continuous)
+                            .strokeBorder(Theme.accent, lineWidth: 2)
+                            .padding(-3)
+                    }
+                }
                 .overlay(alignment: .topTrailing) { DockStatusDot(status: status) }
                 .contentShape(Rectangle())
         }
@@ -191,6 +248,7 @@ private struct DockChannelButton: View {
         .focusEffectDisabled()
         .help(summary.channel.name)
         .accessibilityLabel(DockStatusDot.label(summary.channel.name, status))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -288,22 +346,27 @@ private struct DockPlusButton: View {
 
 // MARK: - Quick chat
 
-/// The quick-chat panel beside the tab: header, the chat and the shared composer.
+/// The quick-chat panel beside the tab: header, the chat (an agent's or a channel's) and the shared composer.
 struct DockChatPanel: View {
     @Environment(AppModel.self) private var model
     let dock: DockController
 
     var body: some View {
         let agent = dock.agentId.flatMap { model.agent(id: $0) }
+        let channel = dock.channelId.flatMap { model.channel(id: $0) }
         VStack(spacing: 0) {
-            if dock.picking || agent == nil {
-                DockPickerHeader(dock: dock)
+            if !dock.picking, let channel {
+                DockChannelHeader(dock: dock, summary: channel)
                 CBDivider()
-                DockAgentPicker(dock: dock)
-            } else if let agent {
+                DockChannelConversation(dock: dock, summary: channel)
+            } else if !dock.picking, dock.channelId == nil, let agent {
                 DockChatHeader(dock: dock, agent: agent)
                 CBDivider()
                 DockConversation(dock: dock, agent: agent)
+            } else {
+                DockPickerHeader(dock: dock)
+                CBDivider()
+                DockAgentPicker(dock: dock)
             }
         }
         .frame(width: DockController.panelSize.width, height: DockController.panelSize.height)
@@ -314,6 +377,24 @@ struct DockChatPanel: View {
         .clipShape(RoundedRectangle(cornerRadius: DockStyle.panelRadius, style: .continuous))
         .foregroundStyle(Theme.text)
         .environment(\.compactChat, true)
+    }
+}
+
+/// New Chat and Open in Crewbase, shared by the agent and channel headers.
+private struct DockHeaderButtons: View {
+    let newChatLabel: String
+    let newChat: () -> Void
+    let openInCrewbase: () -> Void
+
+    var body: some View {
+        Button(action: newChat) { Image(systemName: "square.and.pencil") }
+            .buttonStyle(CBIconButtonStyle(size: 30))
+            .help(newChatLabel)
+            .accessibilityLabel(newChatLabel)
+        Button(action: openInCrewbase) { Image(systemName: "arrow.up.forward.app") }
+            .buttonStyle(CBIconButtonStyle(size: 30))
+            .help("Open in Crewbase")
+            .accessibilityLabel("Open in Crewbase")
     }
 }
 
@@ -331,14 +412,8 @@ private struct DockChatHeader: View {
                 Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button { dock.newChat() } label: { Image(systemName: "square.and.pencil") }
-                .buttonStyle(CBIconButtonStyle(size: 30))
-                .help("New Chat")
-                .accessibilityLabel("New Chat")
-            Button { dock.openInCrewbase() } label: { Image(systemName: "arrow.up.forward.app") }
-                .buttonStyle(CBIconButtonStyle(size: 30))
-                .help("Open in Crewbase")
-                .accessibilityLabel("Open in Crewbase")
+            DockHeaderButtons(newChatLabel: String(localized: "New Chat"), newChat: { dock.newChat() },
+                              openInCrewbase: { dock.openInCrewbase() })
         }
         .padding(.horizontal, 14)
         .frame(height: 58)
@@ -347,8 +422,9 @@ private struct DockChatHeader: View {
 
     private var subtitle: String {
         let modelName = agent.provider.info.shortModelName(agent.model)
-        let title = threads.first { $0.id == dock.threadId }?.title
-        guard dock.threadId != nil, let title, title != ChatThread.defaultTitle else {
+        // Thread titles come from the first message: show them as plain text, not Markdown.
+        let title = threads.first { $0.id == dock.threadId }.map { PlainPreview.of($0.title, limit: 80) }
+        guard dock.threadId != nil, let title, !title.isEmpty, title != ChatThread.defaultTitle else {
             return String(localized: "New Chat · \(modelName)")
         }
         return "\(title) · \(modelName)"
@@ -367,11 +443,13 @@ private struct DockConversation: View {
     let dock: DockController
     let agent: Agent
     @State private var messages: [ChatMessage] = []
+    @State private var extras = ThreadExtras()
+    @State private var dropTargeted = false
 
     var body: some View {
         @Bindable var dock = dock
         VStack(spacing: 0) {
-            MessagesList(agent: agent, messages: messages)
+            MessagesList(agent: agent, messages: messages, extras: extras)
             if let notice = dock.notice {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accentText)
@@ -382,13 +460,49 @@ private struct DockConversation: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 6)
             }
-            Composer(agent: agent, text: $dock.draft, config: ComposerConfig(
-                threadId: dock.threadId, focusToken: dock.focusToken, error: dock.error, compact: true,
-                allowsAttachments: false,
-                helper: String(localized: "Return sends · ⌘Return runs it as a background task"),
-                send: { dock.send($0) }, sendInBackground: { dock.sendInBackground($0) }, stop: { dock.stop() }))
+            Composer(agent: agent, text: $dock.draft, config: config)
         }
+        .overlay {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                    .background(Theme.accent.opacity(0.06))
+                    .overlay(Text("Drop to attach").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.accentText))
+                    .padding(8)
+                    .allowsHitTesting(false)
+            }
+        }
+        // Drop files to attach them, as in the main window (PRD 7.17).
+        .dropDestination(for: URL.self) { urls, _ in
+            let files = urls.filter(\.isFileURL)
+            guard !files.isEmpty else { return false }
+            model.attach(files, agentId: agent.id)
+            return true
+        } isTargeted: { dropTargeted = $0 }
         .task(id: dock.threadId) { await observe(dock.threadId) }
+        .task(id: dock.threadId) { await observeExtras(dock.threadId) }
+    }
+
+    /// The main chat's composer, narrowed: attachments and paste, Queue or Steer while a reply runs, ⌘Return
+    /// for a background task, and Esc to close the dock (PRD 7.17).
+    private var config: ComposerConfig {
+        var config = ComposerConfig(
+            threadId: dock.threadId, focusToken: dock.focusToken, error: dock.error, compact: true,
+            helper: String(localized: "Return sends · ⌘Return runs it as a background task"),
+            send: { dock.send($0) }, sendInBackground: { dock.sendInBackground($0) }, stop: { dock.stop() })
+        config.sendsWhileBusy = true
+        config.busyHelper = agent.whileWorking.resolved(appDefault: model.whileWorkingDefault) == .steer
+            ? String(localized: "Return stops this reply and sends your message now.")
+            : String(localized: "Return queues your message until this reply is done.")
+        if let threadId = dock.threadId {
+            config.queued = model.queuedMessages[threadId] ?? []
+            config.removeQueued = { model.removeQueued(threadId: threadId, at: $0) }
+        }
+        config.onCancel = {
+            dock.collapse()
+            return true
+        }
+        return config
     }
 
     private func observe(_ threadId: String?) async {
@@ -396,6 +510,126 @@ private struct DockConversation: View {
         guard let db = model.database, let threadId else { return }
         do {
             for try await value in db.observeMessages(threadId: threadId) { messages = value }
+        } catch {}
+    }
+
+    private func observeExtras(_ threadId: String?) async {
+        extras = ThreadExtras()
+        guard let db = model.database, let threadId else { return }
+        do {
+            for try await value in db.observeThreadExtras(threadId: threadId) { extras = value }
+        } catch {}
+    }
+}
+
+// MARK: Channel quick chat
+
+private struct DockChannelHeader: View {
+    @Environment(AppModel.self) private var model
+    let dock: DockController
+    let summary: ChannelSummary
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ChannelAvatarStack(members: summary.members, size: 32)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(summary.channel.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Text(summary.members.map(\.name).joined(separator: ", "))
+                    .font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            DockHeaderButtons(newChatLabel: String(localized: "New Conversation"),
+                              newChat: { try? model.database?.startNewChannelConversation(channelId: summary.id) },
+                              openInCrewbase: { dock.openInCrewbase() })
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 58)
+    }
+}
+
+/// A channel in the quick chat: its messages, members at work, @ suggestions, the Reply bar and a composer
+/// (PRD 7.17). Background tasks and attachments stay agent-only, as in the main window's channel.
+private struct DockChannelConversation: View {
+    @Environment(AppModel.self) private var model
+    let dock: DockController
+    let summary: ChannelSummary
+    @State private var messages: [ChannelMessage] = []
+    @State private var highlighted = 0
+
+    var body: some View {
+        @Bindable var dock = dock
+        let suggestions = MentionSuggestions.list(for: dock.draft, members: summary.members)
+        VStack(spacing: 0) {
+            ChannelMessagesList(summary: summary, messages: messages)
+            if summary.members.count < Channel.memberRange.lowerBound {
+                Text("Add members in Crewbase to chat here.")
+                    .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                    .padding(14)
+            } else {
+                VStack(spacing: 0) {
+                    if let suggestions, !suggestions.isEmpty {
+                        MentionSuggestionList(items: suggestions, highlighted: min(highlighted, suggestions.count - 1)) {
+                            accept($0)
+                        }
+                        .padding(.horizontal, 12)
+                    }
+                    if let reply = model.channelReplyTo[summary.id] {
+                        ReplyBar(reply: reply) { model.channelReplyTo[summary.id] = nil }
+                            .padding(.horizontal, 12)
+                    }
+                    Composer(name: summary.channel.name, attachmentKey: nil, text: $dock.draft, config: config(suggestions))
+                }
+            }
+        }
+        .onChange(of: dock.draft) { highlighted = 0 }
+        .task(id: summary.id) { await observe() }
+    }
+
+    private func config(_ suggestions: [MentionSuggestion]?) -> ComposerConfig {
+        var config = ComposerConfig(
+            threadId: nil, focusToken: dock.focusToken, error: model.channelError, compact: true,
+            allowsAttachments: false,
+            helper: String(localized: "Return sends · @Name asks one member"),
+            send: { dock.send($0) }, stop: { dock.stop() },
+            placeholder: model.channelReplyTo[summary.id] != nil ? String(localized: "Reply…")
+                : String(localized: "Message \(summary.channel.name)"),
+            busy: model.isChannelBusy(summary.id),
+            onTab: {
+                guard let list = MentionSuggestions.list(for: dock.draft, members: summary.members), !list.isEmpty else {
+                    return false
+                }
+                accept(list[min(highlighted, list.count - 1)])
+                return true
+            },
+            onArrow: { up in
+                guard let list = MentionSuggestions.list(for: dock.draft, members: summary.members), !list.isEmpty else {
+                    return false
+                }
+                highlighted = (min(highlighted, list.count - 1) + (up ? list.count - 1 : 1)) % list.count
+                return true
+            })
+        config.onCancel = {
+            dock.collapse()
+            return true
+        }
+        return config
+    }
+
+    private func accept(_ item: MentionSuggestion) {
+        dock.draft = MentionSuggestions.insert(item.name, into: dock.draft)
+        highlighted = 0
+        dock.focusToken += 1
+    }
+
+    private func observe() async {
+        guard let db = model.database else { return }
+        messages = []
+        do {
+            for try await value in db.observeChannelMessages(channelId: summary.id) {
+                messages = value
+                // Read while the dock shows it.
+                if dock.shownChannelId == summary.id { try? db.markChannelRead(id: summary.id) }
+            }
         } catch {}
     }
 }

@@ -165,8 +165,9 @@ private struct ChannelHeader: View {
 
 // MARK: - Messages
 
-private struct ChannelMessagesList: View {
+struct ChannelMessagesList: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.compactChat) private var compact
     let summary: ChannelSummary
     let messages: [ChannelMessage]
 
@@ -195,8 +196,8 @@ private struct ChannelMessagesList: View {
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .frame(maxWidth: 760)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
+                .padding(.horizontal, compact ? 14 : 24)
+                .padding(.vertical, compact ? 14 : 20)
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
@@ -209,10 +210,11 @@ private struct ChannelMessagesList: View {
 
 private struct ChannelHello: View {
     let summary: ChannelSummary
+    @Environment(\.compactChat) private var compact
 
     var body: some View {
         VStack(spacing: 10) {
-            ChannelAvatarStack(members: summary.members, size: 56)
+            ChannelAvatarStack(members: summary.members, size: compact ? 44 : 56)
             Text(summary.channel.name).font(.title2.weight(.semibold))
             Text(summary.members.map(\.name).joined(separator: ", "))
                 .foregroundStyle(Theme.muted)
@@ -224,7 +226,7 @@ private struct ChannelHello: View {
                 .frame(maxWidth: 420)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 70)
+        .padding(.top, compact ? 30 : 70)
     }
 }
 
@@ -232,10 +234,11 @@ private struct ChannelHello: View {
 private struct ChannelUserBubble: View {
     let message: ChannelMessage
     let members: [Agent]
+    @Environment(\.compactChat) private var compact
 
     var body: some View {
         HStack {
-            Spacer(minLength: 80)
+            Spacer(minLength: compact ? 36 : 80)
             VStack(alignment: .leading, spacing: 6) {
                 if let reply = message.meta.replyTo {
                     HStack(spacing: 6) {
@@ -273,6 +276,7 @@ private struct ChannelAgentReply: View {
     @Environment(AppModel.self) private var model
     let message: ChannelMessage
     let agent: Agent?
+    @Environment(\.compactChat) private var compact
     @State private var hovering = false
     @State private var menuOpen = false
 
@@ -284,7 +288,7 @@ private struct ChannelAgentReply: View {
     var body: some View {
         let color = agent?.color ?? message.meta.agentColor ?? "#9AA3AD"
         HStack(alignment: .top, spacing: 10) {
-            AgentAvatar(emoji: agent?.avatar ?? message.meta.agentAvatar ?? "🤖", color: color, size: 30)
+            AgentAvatar(emoji: agent?.avatar ?? message.meta.agentAvatar ?? "🤖", color: color, size: compact ? 24 : 30)
                 .padding(.top, 20)
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Color(hexString: color))
@@ -320,7 +324,7 @@ private struct ChannelAgentReply: View {
                 }
                 .padding(.horizontal, 4)
             }
-            Spacer(minLength: 40)
+            Spacer(minLength: compact ? 8 : 40)
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
@@ -420,7 +424,7 @@ enum ChannelTime {
 
 // MARK: - Composer extras
 
-private struct ReplyBar: View {
+struct ReplyBar: View {
     let reply: ChannelReplyRef
     let close: () -> Void
 
@@ -508,7 +512,7 @@ enum MentionSuggestions {
     }
 }
 
-private struct MentionSuggestionList: View {
+struct MentionSuggestionList: View {
     let items: [MentionSuggestion]
     let highlighted: Int
     let pick: (MentionSuggestion) -> Void

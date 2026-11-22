@@ -420,10 +420,10 @@ extension AppDatabase {
                 SELECT MAX(createdAt) FROM channelMessage WHERE channelId = ? AND role = 'agent'
                 """, arguments: [channel.id])
             let preview = last.map { message -> String in
-                let text = message.content.replacingOccurrences(of: "\n", with: " ")
-                guard message.role == .agent else { return String(text.prefix(120)) }
+                let text = PlainPreview.of(message.content, limit: 160)
+                guard message.role == .agent else { return PlainPreview.cut(text, limit: 120) }
                 let name = members.first { $0.id == message.agentId }?.name ?? message.meta.agentName ?? "Agent"
-                return String("\(name): \(text)".prefix(120))
+                return PlainPreview.cut("\(name): \(text)", limit: 120)
             }
             return ChannelSummary(channel: channel, members: members, lastMessage: preview, lastAt: last?.createdAt,
                                   lastReplyAt: lastReply)

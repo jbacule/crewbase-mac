@@ -118,7 +118,7 @@ extension AppModel {
     /// Chats with an unread reply or waiting for the person, newest first.
     var dockAttention: [DockEntry] {
         var out: [(DockEntry, Int64)] = []
-        for summary in visibleAgents {
+        for summary in visibleAgents where !summary.agent.muted {
             let agent = summary.agent
             if let at = unseenReplies[agent.id] { out.append((.agent(agent), at)) } else if agent.markedUnread {
                 out.append((.agent(agent), summary.lastAt ?? 0))
@@ -128,7 +128,8 @@ extension AppModel {
                 out.append((.agent(agent), nowMillis()))
             }
         }
-        for summary in channels where summary.isUnread && !summary.channel.hidden && pendingDeletes[summary.id] == nil {
+        for summary in channels where summary.isUnread && !summary.channel.hidden && !summary.channel.muted
+            && pendingDeletes[summary.id] == nil {
             out.append((.channel(summary), summary.lastReplyAt ?? 0))
         }
         return out.sorted { $0.1 > $1.1 }.map(\.0)
@@ -161,8 +162,9 @@ extension AppModel {
         saveDockItems(next)
     }
 
+    /// Moves a chat to `index` of the Agents on the Dock list as shown (hidden or deleted chats left out).
     func moveDockItem(_ ref: DockItemRef, to index: Int) {
-        saveDockItems(DockRoster.move(ref, to: index, in: dockItems))
+        saveDockItems(DockRoster.move(ref, toVisibleIndex: index, in: dockItems, visible: onDockEntries.map(\.ref)))
     }
 
     func saveDockItems(_ items: [DockItemRef]) {
@@ -193,7 +195,7 @@ extension AppModel {
     /// True when the person is looking at this thread: in the open dock panel, or in the main window
     /// while it is key.
     func isShowing(threadId: String, agentId: String) -> Bool {
-        if let dock, dock.isExpanded, dock.agentId == agentId, dock.threadId == threadId { return true }
+        if let dock, dock.shownAgentId == agentId, dock.threadId == threadId { return true }
         let mainKey = NSApp.isActive && NSApp.keyWindow.map(Self.isMainWindow) == true
         return mainKey && area == .agents && selectedAgentId == agentId && selectedThreadId == threadId
     }

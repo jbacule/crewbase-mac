@@ -34,6 +34,8 @@ struct ComposerConfig {
     var removeQueued: ((Int) -> Void)?
     /// The "+" menu (PRD 7.3.6); nil shows a plain attach button.
     var plusMenu: ComposerPlusMenu?
+    /// Esc in the field; returns true when handled (the dock collapses). Nil keeps the text view's own Esc.
+    var onCancel: (() -> Bool)?
 }
 
 /// What the composer's "+" menu offers. Side Question and New Chat are nil where they don't apply.
@@ -149,7 +151,7 @@ struct Composer: View {
                         }
                         #endif
                     } else {
-                        Button(action: model.chooseAttachments) {
+                        Button { model.chooseAttachments(agentId: attachmentKey) } label: {
                             Image(systemName: "paperclip").font(.system(size: 15))
                         }
                         .buttonStyle(CBIconButtonStyle(size: 32))
@@ -174,7 +176,7 @@ struct Composer: View {
                     }
                     ComposerTextView(text: $text, height: $height, focused: $focused, focusToken: config.focusToken,
                                      onCommandSubmit: config.sendInBackground == nil ? nil : { submitInBackground() },
-                                     onTab: config.onTab, onArrow: config.onArrow,
+                                     onTab: config.onTab, onArrow: config.onArrow, onCancel: config.onCancel,
                                      onPaste: allowsAttachments ? { handlePaste($0) } : nil) {
                         submit()
                     }
@@ -254,7 +256,7 @@ struct Composer: View {
 
     private func plusMenu(_ plus: ComposerPlusMenu) -> some View {
         CBMenu(width: 210) {
-            CBMenuRow(title: String(localized: "Attach Files"), symbol: "paperclip") { model.chooseAttachments() }
+            CBMenuRow(title: String(localized: "Attach Files"), symbol: "paperclip") { model.chooseAttachments(agentId: attachmentKey) }
             Button {
                 plusOpen = false
                 plus.useSkill()
@@ -323,6 +325,8 @@ struct ComposerTextView: NSViewRepresentable {
     var onCommandSubmit: (() -> Bool)?
     var onTab: (() -> Bool)?
     var onArrow: ((Bool) -> Bool)?
+    /// Esc; returns true when handled. (NSTextView's own Esc opens word completion.)
+    var onCancel: (() -> Bool)?
     /// ⌘V; returns true when it took the pasteboard (images and files).
     var onPaste: ((NSPasteboard) -> Bool)?
     var onSubmit: () -> Void
@@ -408,6 +412,7 @@ struct ComposerTextView: NSViewRepresentable {
             if selector == #selector(NSResponder.insertTab(_:)) { return parent.onTab?() ?? false }
             if selector == #selector(NSResponder.moveUp(_:)) { return parent.onArrow?(true) ?? false }
             if selector == #selector(NSResponder.moveDown(_:)) { return parent.onArrow?(false) ?? false }
+            if selector == #selector(NSResponder.cancelOperation(_:)) { return parent.onCancel?() ?? false }
             guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
             let flags = NSApp.currentEvent?.modifierFlags ?? []
             if flags.contains(.shift) || flags.contains(.option) {

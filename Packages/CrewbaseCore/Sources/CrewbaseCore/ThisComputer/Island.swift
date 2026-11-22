@@ -213,16 +213,8 @@ public enum IslandItems {
 /// The first line of a reply, as plain text, for the island and the dock's finished-work card.
 public enum FirstLine {
     public static func of(_ text: String, limit: Int = 90) -> String {
-        let lines = text.split(whereSeparator: \.isNewline).map { line -> String in
-            var s = line.trimmingCharacters(in: .whitespaces)
-            // Headings, list bullets and quotes.
-            while let first = s.first, "#>-*+".contains(first) { s = String(s.dropFirst()).trimmingCharacters(in: .whitespaces) }
-            if s.hasPrefix("```") { return "" }
-            for mark in ["**", "__", "`"] { s = s.replacingOccurrences(of: mark, with: "") }
-            return s
-        }
-        guard let line = lines.first(where: { !$0.isEmpty }) else { return "" }
-        return line.count > limit ? String(line.prefix(limit - 1)) + "…" : line
+        guard let line = PlainPreview.lines(text).first(where: { !$0.isEmpty }) else { return "" }
+        return PlainPreview.cut(line, limit: limit)
     }
 }
 

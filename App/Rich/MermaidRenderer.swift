@@ -1,4 +1,5 @@
 import AppKit
+import CrewbaseCore
 import WebKit
 
 /// Draws Mermaid diagrams offline (PRD 7.3.6). One hidden web view runs the bundled, pinned
@@ -136,8 +137,10 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
         }
         do {
             let result = try await webView.callAsyncJavaScript(
-                "return await window.cbRender(code, config, background, width);",
-                arguments: ["code": code, "config": MermaidTheme.config(dark: dark),
+                "return await window.cbRender(code, config, background, width, minSlice);",
+                // Pie slices under 5% name their share in the legend and lose the in-slice label (PRD 7.17).
+                arguments: ["code": MermaidPie.prepared(code), "config": MermaidTheme.config(dark: dark),
+                            "minSlice": MermaidPie.smallSlicePercent,
                             "background": dark ? MermaidTheme.Dark.block : MermaidTheme.Light.block,
                             "width": Double(Self.layoutWidth)],
                 contentWorld: .page)
@@ -181,7 +184,7 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
         <style>html,body{margin:0;padding:0;overflow:hidden}#out{display:inline-block;padding:12px 14px}#out svg{display:block}</style>
         <script>\(script)</script>
         <script>
-        window.cbRender = async function(code, config, background, width) {
+        window.cbRender = async function(code, config, background, width, minSlice) {
           document.documentElement.style.background = background;
           document.body.style.background = background;
           mermaid.initialize(config);
@@ -196,6 +199,16 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
           } catch (e) { return { error: String((e && e.message) || e).split('\\n')[0] }; }
           const el = out.querySelector('svg');
           if (!el) { return { error: 'empty' }; }
+          // Pie: percentages of tiny slices would overlap ("2%%"); their share is in the legend instead.
+          const slices = Array.from(el.querySelectorAll('text.slice'));
+          if (slices.length) {
+            const total = slices.reduce((s, t) => s + ((t.__data__ && t.__data__.data && t.__data__.data.value) || 0), 0);
+            for (const t of slices) {
+              const v = t.__data__ && t.__data__.data ? t.__data__.data.value : NaN;
+              const pct = total > 0 && !isNaN(v) ? v / total * 100 : parseFloat(t.textContent);
+              if (!(pct >= minSlice)) { t.remove(); }
+            }
+          }
           out.style.width = 'auto';
           // Crop to the drawing (pie and some charts carry empty space in their viewBox).
           let natural = parseFloat(el.style.maxWidth || '0');

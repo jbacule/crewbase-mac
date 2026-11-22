@@ -125,6 +125,8 @@ struct RichBlockHeader<Actions: View>: View {
 /// "⧉ Copy" that turns into "✓ Copied" for a moment.
 struct RichCopyButton: View {
     var title = String(localized: "Copy")
+    /// Just the icon, for narrow headers (the dock's quick chat); the title stays in help and accessibility.
+    var iconOnly = false
     let text: () -> String
     @State private var copied = false
 
@@ -140,7 +142,7 @@ struct RichCopyButton: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 10, weight: .medium))
-                Text(copied ? String(localized: "Copied") : title).lineLimit(1)
+                if !iconOnly { Text(copied ? String(localized: "Copied") : title).lineLimit(1).fixedSize() }
             }
             .font(.system(size: 11.5))
             .foregroundStyle(copied ? Theme.accentText : Theme.muted)
@@ -157,13 +159,14 @@ struct RichCopyButton: View {
 struct RichHeaderAction: View {
     let title: String
     let symbol: String
+    var iconOnly = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: symbol).font(.system(size: 10, weight: .medium))
-                Text(title).lineLimit(1)
+                if !iconOnly { Text(title).lineLimit(1).fixedSize() }
             }
             .font(.system(size: 11.5))
             .foregroundStyle(Theme.muted)
@@ -171,6 +174,7 @@ struct RichHeaderAction: View {
         }
         .buttonStyle(CBPlainFocusStyle(radius: 5))
         .focusEffectDisabled()
+        .help(title)
         .accessibilityLabel(title)
     }
 }
@@ -351,6 +355,8 @@ struct MathBlockView: View {
 
 struct MermaidBlockView: View {
     @Environment(AppModel.self) private var model
+    /// The dock's 380 pt panel: Copy and Expand as icons, so Preview and Code keep their full labels.
+    @Environment(\.compactChat) private var compact
     let code: String
     var streaming = false
     @Environment(\.colorScheme) private var colorScheme
@@ -365,9 +371,10 @@ struct MermaidBlockView: View {
             RichBlockHeader(tag: "Mermaid") {
                 RichSegmentToggle(selection: $mode, options: [(.preview, String(localized: "Preview")),
                                                               (.code, String(localized: "Code"))])
-                RichCopyButton { code }
-                RichHeaderAction(title: String(localized: "Expand"), symbol: "arrow.up.left.and.arrow.down.right") {
-                    model.mainSheet = .viewer(.mermaid(code: code))
+                RichCopyButton(iconOnly: compact) { code }
+                RichHeaderAction(title: String(localized: "Expand"), symbol: "arrow.up.left.and.arrow.down.right",
+                                 iconOnly: compact) {
+                    model.openViewer(.mermaid(code: code))
                 }
             }
         } content: {
@@ -383,7 +390,7 @@ struct MermaidBlockView: View {
                         .frame(maxWidth: rendered.size.width * min(1, 340 / max(rendered.size.height, 1)))
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 4)
-                        .onTapGesture(count: 2) { model.mainSheet = .viewer(.mermaid(code: code)) }
+                        .onTapGesture(count: 2) { model.openViewer(.mermaid(code: code)) }
                         .accessibilityLabel(String(localized: "Diagram"))
                 case .failed(let error)?:
                     VStack(alignment: .leading, spacing: 6) {
@@ -425,6 +432,8 @@ struct RichSegmentToggle<Value: Hashable>: View {
                 Button { selection = value } label: {
                     Text(label)
                         .font(.system(size: 11.5, weight: on ? .medium : .regular))
+                        .lineLimit(1)
+                        .fixedSize()
                         .foregroundStyle(on ? Theme.text : Theme.muted)
                         .padding(.horizontal, 8)
                         .frame(height: 20)
@@ -465,7 +474,7 @@ struct MessageImageView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
                     .contentShape(Rectangle())
-                    .onTapGesture { model.mainSheet = .viewer(.image(source: source, workspace: workspace)) }
+                    .onTapGesture { model.openViewer(.image(source: source, workspace: workspace)) }
                     .help(alt.isEmpty ? String(localized: "Open Image") : alt)
                     .accessibilityLabel(alt.isEmpty ? String(localized: "Image") : alt)
                     .accessibilityAddTraits(.isButton)
