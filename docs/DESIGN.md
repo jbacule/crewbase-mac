@@ -125,6 +125,6 @@ Every control uses these custom styles. Do not ship default SwiftUI or AppKit co
 | Status dot | 9pt circle: teal = needs you/done, amber `#FBBF24` pulsing = working, orange `#FB923C` = waiting, red `#F87171` = error, `#3A424B` = idle. |
 | Avatar | Rounded square, radius about 28% of size, fill = agent color at 15%, 1px border = agent color at 40%, emoji or initial centered. |
 | Chat bubbles | User: fill `#1F3B37`, border `#2B524C`, radius 16 with a 5pt bottom-right corner. Agent: fill `#1C2025`, border `#262B31`, radius 16 with a 5pt bottom-left corner. |
-| Sidebar rail | 78pt wide (holds the window buttons, which sit on the 52pt header row), fill `#0A0B0D`, buttons 40×40 radius 10; active: fill accent at 12%, icon accent. |
+| Sidebar rail | 60pt wide, under the 38pt title strip (window buttons and the area name, fill `#0A0B0D`, bottom border `#262B31`), fill `#0A0B0D`, buttons 40×40 radius 10; active: fill accent at 12%, icon accent. |
 
 Motion: 150 ms ease for hover and toggles; respect Reduce Motion. Light mode: same structure with neutral light surfaces (ground `#F7F7F6`, card `#FFFFFF`, line `#E4E4E1`, text `#1F2328`, muted `#5E6670`) and the same accent; dark mode is the reference.

@@ -34,9 +34,10 @@ enum Theme {
     static let stopFill = Color.dynamic(dark: 0xE8EAED, light: 0x1F2328)
     static let stopInk = Color.dynamic(dark: 0x0E1012, light: 0xFFFFFF)
 
-    /// Wide enough to hold the window's close, minimize and zoom buttons (x 9–69) with even margins.
-    static let railWidth: CGFloat = 78
-    /// The top row of the main window: the chat header, and the row the window buttons and search share.
+    static let railWidth: CGFloat = 60
+    /// The title strip across the top of the main window: the window buttons and the area's name.
+    static let titleBarHeight: CGFloat = 38
+    /// The first row under the title strip: the chat header and the search row beside it.
     static let headerHeight: CGFloat = 52
     static let listWidth: CGFloat = 280
     static let cardRadius: CGFloat = 12
