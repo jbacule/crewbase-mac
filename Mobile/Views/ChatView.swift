@@ -29,6 +29,7 @@ struct ChatView: View {
         .toolbar { toolbar }
         .toolbar(.hidden, for: .tabBar)
         .toolbarBackground(Theme.bg, for: .navigationBar)
+        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .sheet(isPresented: $showThreads) {
             if let agentId = target.agentId { ThreadsSheet(agentId: agentId) }
         }

@@ -151,34 +151,13 @@ struct RootView: View {
 
     // MARK: iPad
 
+    /// A flat two-column layout like the Mac app: one background, the list on the left and a hairline
+    /// between it and the chat. (The system split view's floating sidebar card clashed with the dark theme.)
     private var splitView: some View {
-        NavigationSplitView {
-            VStack(spacing: 0) {
-                switch sidebarPage {
-                case .chats:
-                    ChatsListView(selected: store.openChat, onOpen: { store.open($0) }, onNeedsYou: { sidebarPage = .needsYou })
-                case .needsYou:
-                    NeedsYouView(onOpen: { target in
-                        sidebarPage = .chats
-                        store.open(target)
-                    })
-                case .settings:
-                    NavigationStack { PhoneSettingsView() }
-                }
-                HStack(spacing: 22) {
-                    sidebarButton(String(localized: "Chats"), .chats)
-                    sidebarButton(String(localized: "Needs You") + (store.needsYou.isEmpty ? "" : " · \(store.needsYou.count)"), .needsYou)
-                    sidebarButton(String(localized: "Settings"), .settings)
-                }
-                .font(.system(size: 13.5))
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
-            }
-            .background(Theme.bg)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 400)
-        } detail: {
+        HStack(spacing: 0) {
+            sidebar
+                .frame(width: 340)
+            Rectangle().fill(Theme.line).frame(width: 1).ignoresSafeArea()
             NavigationStack {
                 if let target = store.openChat {
                     ChatView(target: target).id(target.id)
@@ -191,8 +170,35 @@ struct RootView: View {
                     .background(Theme.bg)
                 }
             }
+            .frame(maxWidth: .infinity)
         }
-        .navigationSplitViewStyle(.balanced)
+        .background(Theme.bg.ignoresSafeArea())
+    }
+
+    private var sidebar: some View {
+        VStack(spacing: 0) {
+            switch sidebarPage {
+            case .chats:
+                ChatsListView(selected: store.openChat, onOpen: { store.open($0) }, onNeedsYou: { sidebarPage = .needsYou })
+            case .needsYou:
+                NeedsYouView(onOpen: { target in
+                    sidebarPage = .chats
+                    store.open(target)
+                })
+            case .settings:
+                NavigationStack { PhoneSettingsView() }
+            }
+            HStack(spacing: 22) {
+                sidebarButton(String(localized: "Chats"), .chats)
+                sidebarButton(String(localized: "Needs You") + (store.needsYou.isEmpty ? "" : " · \(store.needsYou.count)"), .needsYou)
+                sidebarButton(String(localized: "Settings"), .settings)
+            }
+            .font(.system(size: 13.5))
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        }
+        .background(Theme.bg.ignoresSafeArea())
     }
 
     private func sidebarButton(_ title: String, _ page: SidebarPage) -> some View {
