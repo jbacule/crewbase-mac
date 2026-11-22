@@ -47,7 +47,9 @@ extension AppDatabase {
         return try writer.write { db in
             let agent = try Agent.fetchOne(db, key: request.agentId)
             let thread = ChatThread(agentId: request.agentId,
-                                    title: (branch ?? (title.isEmpty ? ChatThread.defaultTitle : String(title.prefix(ChatThread.titleLength)))),
+                                    // A worktree chat is named for its branch; a checkout chat for its task.
+                                    title: request.useWorktree ? request.branch
+                                        : (title.isEmpty ? ChatThread.defaultTitle : String(title.prefix(ChatThread.titleLength))),
                                     provider: agent?.provider, source: .chat, workDir: workDir, projectPath: repo,
                                     branch: branch, baseBranch: request.useWorktree ? request.baseBranch : nil,
                                     worktreePath: worktreePath, handoffChannelId: request.handoffChannelId)
@@ -78,8 +80,8 @@ extension AppDatabase {
         guard let thread = try thread(id: threadId), let path = thread.worktreePath, let repo = thread.projectPath else { return }
         try Worktree.remove(repo: repo, path: path, deleteBranch: deleteBranch ? thread.branch : nil)
         try writer.write { db in
-            try db.execute(sql: "UPDATE thread SET worktreePath = NULL, workDir = ?, updatedAt = ? WHERE id = ?",
-                           arguments: [repo, nowMillis(), threadId])
+            try db.execute(sql: "UPDATE thread SET worktreePath = NULL, workDir = ?, branch = ?, updatedAt = ? WHERE id = ?",
+                           arguments: [repo, Worktree.currentBranch(repo), nowMillis(), threadId])
         }
     }
 

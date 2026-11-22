@@ -115,7 +115,7 @@ public enum ChannelPrompt {
                 \(names.isEmpty ? "" : ", e.g. \(names)"), or `ASSIGN: everyone`) and write nothing else.
                 """)
             if !context.coders.isEmpty {
-                parts.append("These members code in a project: \(context.coders.joined(separator: ", ")). When the message asks for a code change, a fix, a feature or a PR in their project, ASSIGN it to them even if they aren't named. They work in a coding chat of their own and report back here, and you review their work.")
+                parts.append("These members code in a project: \(context.coders.joined(separator: ", ")). When the message asks for a code change, a fix, a feature or a PR in their project, ASSIGN it to them even if they aren't named. They work in a coding chat of their own and report back here, and you review their work. When you assign coding work, write one line per coding member under the ASSIGN line: `Name: what to do in their project`, so each gets only its own part.")
             }
         }
         if !unseen.isEmpty {

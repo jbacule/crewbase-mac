@@ -10,7 +10,7 @@ public enum DeveloperRules {
         // Looking around
         "ls", "pwd", "cat", "head", "tail", "wc", "file", "stat", "which", "echo", "printf", "true", "date",
         "find", "grep", "rg", "sort", "uniq", "diff", "cut", "tr", "basename", "dirname", "realpath", "tree",
-        "sed -n", "awk", "jq", "env", "sleep", "test", "[", "mkdir", "touch", "cp", "mv", "lsof -i", "ps",
+        "sed", "awk", "jq", "env", "sleep", "test", "[", "mkdir", "touch", "cp", "mv", "lsof", "ps",
         "open -a Simulator", "curl -s http://localhost", "curl -sI http://localhost", "curl http://localhost",
         "curl -s http://127.0.0.1", "curl http://127.0.0.1",
         // Local git
@@ -82,10 +82,20 @@ public enum DeveloperRules {
         flush()
         // `cd <dir>` and environment assignments in front of a command don't change what it does here.
         return parts.compactMap { part in
+            // Comments aren't commands.
+            if part.hasPrefix("#") { return nil }
             var words = part.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
             while let first = words.first, first.contains("="), !first.hasPrefix("-"), first.first?.isLetter == true {
+                // `APP=$(find …)`: the command inside the substitution is what runs.
+                if let open = first.range(of: "$(") {
+                    let inner = String(first[open.upperBound...])
+                    words[0] = inner
+                    if inner.isEmpty { words.removeFirst() }
+                    break
+                }
                 words.removeFirst()
             }
+            if let last = words.last, last.hasSuffix(")"), part.contains("$(") { words[words.count - 1] = String(last.dropLast()) }
             let joined = words.joined(separator: " ")
             return joined.isEmpty ? nil : joined
         }
@@ -123,6 +133,16 @@ public enum DeveloperRules {
     /// Why a part needs asking, or nil when it may run.
     static func needsAsking(_ part: String, allowed: [String]) -> Bool {
         if part.hasPrefix("cd ") || part == "cd" { return false }
+        // curl to this Mac only (a dev server), with or without the scheme.
+        if matches(part, prefix: "curl") {
+            let urls = part.split(separator: " ").filter { $0.contains(".") || $0.contains(":") || $0.contains("localhost") }
+                .filter { !$0.hasPrefix("-") }
+            if !urls.isEmpty, urls.allSatisfy({ word in
+                let host = word.replacingOccurrences(of: "http://", with: "").replacingOccurrences(of: "https://", with: "")
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                return host.hasPrefix("localhost") || host.hasPrefix("127.0.0.1") || host.hasPrefix("[::1]")
+            }) { return false }
+        }
         if allowed.contains(where: { matches(part, prefix: $0) }) { return false }
         // The longest matching prefix wins: "git branch -D" asks although "git branch" is safe, and
         // "curl http://localhost" is safe although "curl" asks.
@@ -170,6 +190,27 @@ public enum ApprovalDecision: Equatable, Sendable {
 }
 
 public enum ApprovalPolicy {
+    /// True when a `cd <dir>` or `git -C <dir>` part points outside every root. Relative paths resolve
+    /// against the work folder, the last root.
+    static func leavesRoots(_ part: String, roots: [String]) -> Bool {
+        var target: String?
+        if part.hasPrefix("cd ") {
+            target = String(part.dropFirst(3))
+        } else if part.hasPrefix("git -C ") {
+            target = part.dropFirst(7).split(separator: " ").first.map(String.init)
+        }
+        guard var dir = target?.trimmingCharacters(in: CharacterSet(charactersIn: " \"'")), !dir.isEmpty,
+              let base = roots.last else { return false }
+        if dir == "-" || dir == "~" || dir.hasPrefix("$") { return false }
+        if dir.hasPrefix("~/") { dir = NSHomeDirectory() + dir.dropFirst(1) }
+        let resolved = URL(fileURLWithPath: dir, relativeTo: URL(fileURLWithPath: base, isDirectory: true))
+            .standardizedFileURL.path
+        return !roots.contains { root in
+            let r = URL(fileURLWithPath: root).standardizedFileURL.path
+            return resolved == r || resolved.hasPrefix(r + "/")
+        }
+    }
+
     static let writeTools: Set<String> = ["Write", "Edit", "MultiEdit", "NotebookEdit"]
 
     /// `input` is the tool's input as JSON. `roots` are the folders the agent may write in freely (its
@@ -178,6 +219,10 @@ public enum ApprovalPolicy {
         let object = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any] ?? [:]
         if toolName == "Bash" {
             let command = (object["command"] as? String) ?? ""
+            // Moving into another folder (`cd ../other-repo`, `git -C …`) asks: it may be another agent's worktree.
+            if DeveloperRules.parts(command).contains(where: { leavesRoots($0, roots: roots) }) {
+                return .ask(summary: command, reason: String(localized: "Works in a folder outside the project."), rule: nil)
+            }
             let asking = DeveloperRules.parts(command).filter { DeveloperRules.needsAsking($0, allowed: allowed) }
             guard let first = asking.first else { return .allow }
             return .ask(summary: command, reason: DeveloperRules.risk(of: first), rule: DeveloperRules.rule(for: first))

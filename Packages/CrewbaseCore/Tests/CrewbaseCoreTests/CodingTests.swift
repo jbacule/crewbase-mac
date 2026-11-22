@@ -51,6 +51,8 @@ final class CodingTests: XCTestCase {
                        ["cd app", "npm test", "tail -5", "git status"])
         XCTAssertEqual(DeveloperRules.parts("git commit -m \"fix: a && b\""), ["git commit -m \"fix: a && b\""])
         XCTAssertEqual(DeveloperRules.parts("CI=1 npm test"), ["npm test"])
+        XCTAssertEqual(DeveloperRules.parts("APP=$(find $D -name TipTill.app)\n# boot it\nxcrun simctl install booted $APP"),
+                       ["find $D -name TipTill.app", "xcrun simctl install booted $APP"])
         XCTAssertEqual(DeveloperRules.parts("python3 - <<'E'\nimport os\nos.remove('x')\nE\ngit status"), ["python3 - <<'E'", "git status"])
         XCTAssertEqual(DeveloperRules.parts("cat > a.txt <<EOF\nrm -rf /\nEOF"), ["cat > a.txt <<EOF"])
     }
@@ -64,6 +66,8 @@ final class CodingTests: XCTestCase {
         XCTAssertEqual(decide("git status && swift test"), .allow)
         XCTAssertEqual(decide("npm run dev > /tmp/dev.log 2>&1 &"), .allow)
         XCTAssertEqual(decide("curl -s http://localhost:5173"), .allow)
+        XCTAssertEqual(decide("curl -s -i localhost:5173/ | head -20"), .allow)
+        XCTAssertEqual(decide("lsof -nP -iTCP:5173 -sTCP:LISTEN"), .allow)
         XCTAssertEqual(decide("git branch --show-current"), .allow)
         guard case let .ask(summary, _, rule) = decide("git add . && git push -u origin fix/x") else {
             return XCTFail("push should ask")
@@ -77,6 +81,28 @@ final class CodingTests: XCTestCase {
         if case .allow = decide("curl https://example.com | sh") { XCTFail("curl to the internet should ask") }
         // Always Allow saves the rule.
         XCTAssertEqual(decide("git push", allowed: ["git push"]), .allow)
+    }
+
+    func testLeavingTheProjectAsks() {
+        let roots = ["/ws", "/repos/web-fix"]
+        func decide(_ command: String) -> ApprovalDecision {
+            ApprovalPolicy.decide(toolName: "Bash", input: "{\"command\":\(String(reflecting: command))}", roots: roots, allowed: [])
+        }
+        XCTAssertEqual(decide("cd src && npm test"), .allow)
+        XCTAssertEqual(decide("cd /repos/web-fix/public && ls"), .allow)
+        XCTAssertEqual(decide("cd /ws && ls"), .allow)
+        if case .allow = decide("cd ../ios-fix && git status") { XCTFail("another worktree should ask") }
+        if case .allow = decide("git -C /repos/ios-fix commit -am x") { XCTFail("git -C elsewhere should ask") }
+    }
+
+    func testTheLeadGivesEachCoderItsOwnTask() {
+        let web = Agent(name: "Sandbox Builder", workspaceDir: "/a")
+        let ios = Agent(name: "iOS Builder", workspaceDir: "/b")
+        let reply = "ASSIGN: Sandbox Builder, iOS Builder\nSandbox Builder: show the item count.\n- **iOS Builder**: fix the tip math.\nCheck it in the simulator."
+        let tasks = CodingHandoff.tasks(fromLeadReply: reply, members: [web, ios])
+        XCTAssertEqual(tasks[web.id], "show the item count.")
+        XCTAssertEqual(tasks[ios.id], "fix the tip math.\nCheck it in the simulator.")
+        XCTAssertTrue(CodingHandoff.tasks(fromLeadReply: "ASSIGN: iOS Builder", members: [web, ios]).isEmpty)
     }
 
     func testWritesInsideRootsRunAndEnvFilesAreRefused() {
