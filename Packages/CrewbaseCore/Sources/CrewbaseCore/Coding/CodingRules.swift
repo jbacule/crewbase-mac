@@ -11,7 +11,7 @@ public enum DeveloperRules {
         "ls", "pwd", "cat", "head", "tail", "wc", "file", "stat", "which", "echo", "printf", "true", "date",
         "find", "grep", "rg", "sort", "uniq", "diff", "cut", "tr", "basename", "dirname", "realpath", "tree",
         "sed", "awk", "jq", "env", "sleep", "test", "[", "mkdir", "touch", "cp", "mv", "lsof", "ps",
-        "open -a Simulator", "curl -s http://localhost", "curl -sI http://localhost", "curl http://localhost",
+        "open -a Simulator", "osascript -e 'quit app", "osascript -e \"quit app", "curl -s http://localhost", "curl -sI http://localhost", "curl http://localhost",
         "curl -s http://127.0.0.1", "curl http://127.0.0.1",
         // Local git
         "git status", "git diff", "git log", "git show", "git add", "git commit", "git switch", "git checkout",
@@ -133,6 +133,12 @@ public enum DeveloperRules {
     /// Why a part needs asking, or nil when it may run.
     static func needsAsking(_ part: String, allowed: [String]) -> Bool {
         if part.hasPrefix("cd ") || part == "cd" { return false }
+        // Opening an app the project just built (`open build/…/App.app`).
+        if matches(part, prefix: "open") {
+            let args = part.split(separator: " ").dropFirst().map(String.init).filter { !$0.hasPrefix("-") }
+            if !args.isEmpty, args.allSatisfy({ !$0.hasPrefix("/") && !$0.hasPrefix("~") && !$0.contains("..")
+                && $0.trimmingCharacters(in: CharacterSet(charactersIn: "\"'/")).hasSuffix(".app") }) { return false }
+        }
         // curl to this Mac only (a dev server), with or without the scheme.
         if matches(part, prefix: "curl") {
             let urls = part.split(separator: " ").filter { $0.contains(".") || $0.contains(":") || $0.contains("localhost") }
@@ -257,7 +263,10 @@ public enum ApprovalPolicy {
     public static func decide(toolName: String, input: String, roots: [String], allowed: [String]) -> ApprovalDecision {
         let object = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any] ?? [:]
         if toolName == "Bash" {
-            let command = (object["command"] as? String) ?? ""
+            // An input that can't be read is asked about, never allowed.
+            guard let command = object["command"] as? String else {
+                return .ask(summary: input, reason: String(localized: "Crewbase couldn't read this command."), rule: nil)
+            }
             // Moving into another folder (`cd ../other-repo`, `git -C …`) asks: it may be another agent's worktree.
             if DeveloperRules.parts(command).contains(where: { leavesRoots($0, roots: roots) }) {
                 return .ask(summary: command, reason: String(localized: "Works in a folder outside the project."), rule: nil)

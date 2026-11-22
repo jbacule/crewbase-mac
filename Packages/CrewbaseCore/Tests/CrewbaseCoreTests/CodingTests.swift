@@ -44,7 +44,17 @@ final class CodingTests: XCTestCase {
         return repo
     }
 
+    static func json(_ command: String) -> String {
+        String(decoding: try! JSONSerialization.data(withJSONObject: ["command": command]), as: UTF8.self)
+    }
+
     // MARK: Rules
+
+    func testUnreadableCommandsAsk() {
+        if case .allow = ApprovalPolicy.decide(toolName: "Bash", input: "{\"command\":\"rm -rf x\\'\"}", roots: ["/r"], allowed: []) {
+            XCTFail("an unreadable command must ask")
+        }
+    }
 
     func testCommandPartsSplitChainsButKeepQuotes() {
         XCTAssertEqual(DeveloperRules.parts("cd app && npm test | tail -5; git status"),
@@ -60,7 +70,7 @@ final class CodingTests: XCTestCase {
     func testSafeCommandsRunAndRiskyOnesAsk() {
         let roots = ["/repo"]
         func decide(_ command: String, allowed: [String] = []) -> ApprovalDecision {
-            ApprovalPolicy.decide(toolName: "Bash", input: "{\"command\":\(String(reflecting: command))}", roots: roots,
+            ApprovalPolicy.decide(toolName: "Bash", input: Self.json(command), roots: roots,
                                   allowed: allowed)
         }
         XCTAssertEqual(decide("git status && swift test"), .allow)
@@ -68,6 +78,10 @@ final class CodingTests: XCTestCase {
         XCTAssertEqual(decide("curl -s http://localhost:5173"), .allow)
         XCTAssertEqual(decide("curl -s -i localhost:5173/ | head -20"), .allow)
         XCTAssertEqual(decide("lsof -nP -iTCP:5173 -sTCP:LISTEN"), .allow)
+        XCTAssertEqual(decide("open build/Build/Products/Debug/TillMac.app && sleep 3"), .allow)
+        XCTAssertEqual(decide("osascript -e 'quit app \"TillMac\"'"), .allow)
+        if case .allow = decide("open /Applications/Mail.app") { XCTFail("opening other apps should ask") }
+        if case .allow = decide("osascript -e 'tell app \"Finder\" to delete'") { XCTFail("other AppleScript should ask") }
         XCTAssertEqual(decide("git branch --show-current"), .allow)
         guard case let .ask(summary, _, rule) = decide("git add . && git push -u origin fix/x") else {
             return XCTFail("push should ask")
@@ -86,7 +100,7 @@ final class CodingTests: XCTestCase {
     func testLeavingTheProjectAsks() {
         let roots = ["/ws", "/repos/web-fix"]
         func decide(_ command: String) -> ApprovalDecision {
-            ApprovalPolicy.decide(toolName: "Bash", input: "{\"command\":\(String(reflecting: command))}", roots: roots, allowed: [])
+            ApprovalPolicy.decide(toolName: "Bash", input: Self.json(command), roots: roots, allowed: [])
         }
         XCTAssertEqual(decide("cd src && npm test"), .allow)
         XCTAssertEqual(decide("cd /repos/web-fix/public && ls"), .allow)
