@@ -69,7 +69,7 @@ struct ScheduleView: View {
                     model.scheduleAgentId = nil
                 } label: {
                     CBChip {
-                        AgentAvatar(emoji: agent.avatar, color: agent.color, size: 16)
+                        AgentAvatar(name: agent.name, color: agent.color, size: 16)
                         Text(agent.name).foregroundStyle(Theme.text)
                         Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.muted)
                     }
@@ -406,7 +406,7 @@ private struct RoutinePill: View {
         } label: {
             HStack(spacing: 8) {
                 if let agent {
-                    AgentAvatar(emoji: agent.avatar, color: agent.color, size: 20, spaceColor: model.spaceColor(for: agent))
+                    AgentAvatar(name: agent.name, color: agent.color, size: 20, spaceColor: model.spaceColor(for: agent))
                 }
                 Text(routine.name).font(.system(size: 13)).foregroundStyle(Theme.text).lineLimit(1)
                 Text(routine.active ? RoutineText.frequency(routine, calendar: model.scheduleCalendar)

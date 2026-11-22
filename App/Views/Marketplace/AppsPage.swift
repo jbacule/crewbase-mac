@@ -3,7 +3,7 @@ import CrewbaseCore
 import SwiftUI
 
 /// Marketplace › Apps: Gmail, Slack, Jira, Notion and GitHub by category, each connected Globally and/or
-/// per client space.
+/// per space.
 struct AppsPage: View {
     @Environment(AppModel.self) private var model
     @State private var search = ""

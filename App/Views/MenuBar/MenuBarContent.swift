@@ -220,7 +220,7 @@ private struct MenuAgentRow: View {
             action()
         } label: {
             HStack(spacing: 8) {
-                AgentAvatar(emoji: agent.avatar, color: agent.color, size: 22)
+                AgentAvatar(name: agent.name, color: agent.color, size: 22)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
                         Text(agent.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)

@@ -117,7 +117,7 @@ private struct IslandBand: View {
             }
         } else if let first = items.first {
             HStack(spacing: 7) {
-                AgentAvatar(emoji: first.avatar, color: first.color, size: 20)
+                AgentAvatar(name: first.name, color: first.color, size: 20)
                 if notchWidth == nil {
                     Text(first.kind == .computerUse ? String(localized: "\(first.name) is using your computer") : first.name)
                         .font(.system(size: 12, weight: .medium))
@@ -151,7 +151,7 @@ private struct IslandRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            AgentAvatar(emoji: item.avatar, color: item.color, size: 20)
+            AgentAvatar(name: item.name, color: item.color, size: 20)
             if item.kind == .computerUse {
                 Text("\(item.name) is using your computer").font(.system(size: 12.5, weight: .medium)).lineLimit(1)
                 Spacer(minLength: 6)

@@ -361,7 +361,7 @@ private struct WorkflowInspector: View {
             let agents = model.visibleAgents.map(\.agent)
             CBFieldLabel(title: String(localized: "Agent")) {
                 CBSelect(label: String(localized: "Agent"), selection: binding(\.agentId, ""),
-                         options: [("", String(localized: "Pick an Agent"))] + agents.map { ($0.id, "\($0.avatar) \($0.name)") })
+                         options: [("", String(localized: "Pick an Agent"))] + agents.map { ($0.id, $0.name) })
             }
             CBFieldLabel(title: String(localized: "Message")) {
                 CBTextEditor(placeholder: "{{input}}", text: binding(\.prompt, ""), minHeight: 110, maxHeight: 260)

@@ -288,7 +288,7 @@ private struct ChannelAgentReply: View {
     var body: some View {
         let color = agent?.color ?? message.meta.agentColor ?? "#9AA3AD"
         HStack(alignment: .top, spacing: 10) {
-            AgentAvatar(emoji: agent?.avatar ?? message.meta.agentAvatar ?? "🤖", color: color, size: compact ? 24 : 30)
+            AgentAvatar(name: name, color: color, size: compact ? 24 : 30)
                 .padding(.top, 20)
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Color(hexString: color))
@@ -401,7 +401,7 @@ private struct ChannelSystemLine: View {
                 Text("Assigned to")
                 ForEach(Array(agents.enumerated()), id: \.element.id) { index, agent in
                     if index > 0 { Text(index == agents.count - 1 ? String(localized: "and") : ",") }
-                    AgentAvatar(emoji: agent.avatar, color: agent.color, size: 16)
+                    AgentAvatar(name: agent.name, color: agent.color, size: 16)
                     Text(agent.name)
                 }
                 if agents.isEmpty { Text("Everyone") }
@@ -526,7 +526,7 @@ struct MentionSuggestionList: View {
                 Button { pick(item) } label: {
                     HStack(spacing: 9) {
                         if let agent = item.agent {
-                            AgentAvatar(emoji: agent.avatar, color: agent.color, size: 24)
+                            AgentAvatar(name: agent.name, color: agent.color, size: 24)
                         } else {
                             Image(systemName: "person.3.fill").font(.system(size: 11)).foregroundStyle(Theme.accentText)
                                 .frame(width: 24, height: 24)
@@ -579,7 +579,7 @@ enum MentionText {
             for (name, agent) in candidates where after.lowercased().hasPrefix(name.lowercased()) {
                 let end = after.index(after.startIndex, offsetBy: name.count)
                 if end < after.endIndex, after[end].isLetter || after[end].isNumber { continue }
-                var chip = AttributedString(" \(agent?.avatar ?? "👥") \(agent?.name ?? ChannelRouting.everyoneToken) ")
+                var chip = AttributedString(" @\(agent?.name ?? ChannelRouting.everyoneToken) ")
                 chip.foregroundColor = Theme.accentHover
                 chip.backgroundColor = Theme.accent.opacity(0.16)
                 chip.font = .system(size: 14, weight: .semibold)

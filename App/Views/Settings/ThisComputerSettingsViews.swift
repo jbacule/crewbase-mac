@@ -290,7 +290,7 @@ private struct AgentComputerUseList: View {
             ForEach(Array(agents.enumerated()), id: \.element.id) { index, agent in
                 if index > 0 { CBDivider() }
                 HStack(spacing: 12) {
-                    AgentAvatar(emoji: agent.avatar, color: agent.color, size: 28, spaceColor: model.spaceColor(for: agent))
+                    AgentAvatar(name: agent.name, color: agent.color, size: 28, spaceColor: model.spaceColor(for: agent))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(agent.name).font(.system(size: 14, weight: .medium)).lineLimit(1)
                         Text(model.space(for: agent)?.name ?? String(localized: "Personal"))

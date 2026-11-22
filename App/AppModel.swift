@@ -85,7 +85,7 @@ final class AppModel {
 
     var area: Area = .agents
     var agents: [AgentSummary] = []
-    // Client spaces (PRD 7.13)
+    // Spaces (PRD 7.13)
     var spaces: [Space] = []
     var spaceFilter: SpaceFilter = SpaceFilter.restore() {
         didSet {

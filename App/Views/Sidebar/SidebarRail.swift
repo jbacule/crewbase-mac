@@ -1,3 +1,4 @@
+import CrewbaseCore
 import SwiftUI
 
 /// The 60 pt icon rail on the left edge of the main window.
@@ -74,25 +75,45 @@ private struct RailButton: View {
     }
 }
 
+/// An agent's icon: the first letter of its name on a rounded square tinted with its color.
 struct AgentAvatar: View {
-    let emoji: String
+    let name: String
     let color: String
     var size: CGFloat = 36
     /// The agent's space color; draws a small mark at the bottom-right corner.
     var spaceColor: String?
 
+    init(name: String, color: String, size: CGFloat = 36, spaceColor: String? = nil) {
+        self.name = name
+        self.color = color
+        self.size = size
+        self.spaceColor = spaceColor
+    }
+
+    init(agent: Agent, size: CGFloat = 36, spaceColor: String? = nil) {
+        self.init(name: agent.name, color: agent.color, size: size, spaceColor: spaceColor)
+    }
+
+    /// The uppercased first letter or digit of `name`, or "?" when it has none.
+    static func initial(of name: String) -> String {
+        guard let first = name.first(where: { $0.isLetter || $0.isNumber }) else { return "?" }
+        return String(first).uppercased()
+    }
+
     var body: some View {
         let tint = Color(hexString: color)
-        Text(emoji)
-            .font(.system(size: size * 0.5))
+        let radius = size * 12 / 44
+        Text(Self.initial(of: name))
+            .font(.system(size: size * 0.42, weight: .semibold))
+            .foregroundStyle(tint)
             .frame(width: size, height: size)
             .background(
-                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                    .fill(tint.opacity(0.16))
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(tint.opacity(0.18))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                    .strokeBorder(tint.opacity(0.4), lineWidth: 1)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(tint.opacity(0.3), lineWidth: 1)
             )
             .overlay(alignment: .bottomTrailing) {
                 if let spaceColor {
@@ -109,20 +130,34 @@ struct AgentAvatar: View {
     }
 }
 
-/// A space's icon on a tinted rounded square.
+/// A space's icon: the first letter of its name on a rounded square tinted with its color.
+/// Personal (no space) is a "P" on a neutral gray.
 struct SpaceIcon: View {
-    let icon: String
+    let name: String
     let color: String
     var size: CGFloat = 16
 
+    nonisolated static let personalColor = "#9AA3AD"
+
+    init(name: String, color: String, size: CGFloat = 16) {
+        self.name = name
+        self.color = color
+        self.size = size
+    }
+
+    init(space: Space?, size: CGFloat = 16) {
+        self.init(name: space?.name ?? String(localized: "Personal"), color: space?.color ?? Self.personalColor, size: size)
+    }
+
     var body: some View {
         let tint = Color(hexString: color)
-        Image(systemName: icon)
+        let radius = size * 0.3
+        Text(AgentAvatar.initial(of: name))
             .font(.system(size: size * 0.55, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).fill(tint.opacity(0.15)))
-            .overlay(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).strokeBorder(tint.opacity(0.4)))
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(tint.opacity(0.15)))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(tint.opacity(0.4)))
             .accessibilityHidden(true)
     }
 }

@@ -118,7 +118,7 @@ private struct MoveAgentSheet: View {
         CBSheetPanel(title: String(localized: "Move to \(targetName)"), width: 460, close: { model.mainSheet = nil }) {
             if let agent {
                 HStack(spacing: 10) {
-                    AgentAvatar(emoji: agent.avatar, color: agent.color, size: 34, spaceColor: target?.color)
+                    AgentAvatar(name: agent.name, color: agent.color, size: 34, spaceColor: target?.color)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Move \(agent.name) to \(targetName)?").font(.system(size: 14, weight: .medium))
                         Text("From \(from?.name ?? String(localized: "Personal"))")
@@ -152,7 +152,7 @@ private struct MoveAgentSheet: View {
             text += " " + String(localized: "Memories shared with \(from.name) stay with \(from.name).")
         }
         if model.space(id: spaceId) != nil {
-            text += " " + String(localized: "It starts reading the client brief and shared memories of its new space.")
+            text += " " + String(localized: "It starts reading the brief and shared memories of its new space.")
         }
         return text
     }
@@ -187,22 +187,18 @@ struct NewSpaceSheet: View {
     var created: (Space) -> Void = { _ in }
     @State private var name = ""
     @State private var color = Space.swatches[0]
-    @State private var icon = Space.icons[0]
 
     var body: some View {
         let slug = WorkspacePaths.spaceSlug(for: name, existing: model.spaces.map(\.slug))
         CBSheetPanel(title: String(localized: "New Space"), width: 460, close: close) {
-            Text("A space groups the agents for one client and holds their brief, shared memories and folder.")
+            Text("A space groups related agents and holds their brief, shared memories and folder.")
                 .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            CBFieldLabel(title: String(localized: "Client Name")) {
+            CBFieldLabel(title: String(localized: "Space Name")) {
                 CBTextField(placeholder: String(localized: "e.g. Acme Corp"), text: $name, onSubmit: create)
             }
             CBFieldLabel(title: String(localized: "Color")) {
                 CBSwatchPicker(selection: $color, colors: Space.swatches)
-            }
-            CBFieldLabel(title: String(localized: "Icon")) {
-                IconPicker(selection: $icon, color: color)
             }
             Text("Folder: ~/Crewbase/\(slug)/").font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.faint)
         } footer: {
@@ -217,57 +213,9 @@ struct NewSpaceSheet: View {
 
     private func create() {
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty,
-              let space = model.createSpace(name: name, color: color, icon: icon) else { return }
+              let space = model.createSpace(name: name, color: color) else { return }
         close()
         created(space)
     }
 }
 
-struct IconPicker: View {
-    @Binding var selection: String
-    let color: String
-
-    /// A spoken name for each space icon (VoiceOver would otherwise read the symbol name).
-    static func name(_ symbol: String) -> String {
-        switch symbol {
-        case "building.2": String(localized: "Building")
-        case "briefcase": String(localized: "Briefcase")
-        case "cart": String(localized: "Cart")
-        case "hammer": String(localized: "Hammer")
-        case "leaf": String(localized: "Leaf")
-        case "heart": String(localized: "Heart")
-        case "globe": String(localized: "Globe")
-        case "star": String(localized: "Star")
-        case "bolt": String(localized: "Bolt")
-        case "paintbrush": String(localized: "Paintbrush")
-        case "graduationcap": String(localized: "Graduation Cap")
-        case "cross.case": String(localized: "First Aid Kit")
-        default: symbol.replacingOccurrences(of: ".", with: " ").capitalized
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(Space.icons, id: \.self) { symbol in
-                let on = symbol == selection
-                Button {
-                    selection = symbol
-                } label: {
-                    Image(systemName: symbol)
-                        .font(.system(size: 12))
-                        .foregroundStyle(on ? Color(hexString: color) : Theme.muted)
-                        .frame(width: 28, height: 28)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(on ? Color(hexString: color).opacity(0.15) : .clear))
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(on ? Color(hexString: color).opacity(0.5) : Theme.line))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(CBPlainFocusStyle(radius: 7))
-                .focusEffectDisabled()
-                .accessibilityLabel(Self.name(symbol))
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-    }
-}

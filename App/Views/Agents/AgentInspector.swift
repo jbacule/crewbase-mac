@@ -276,7 +276,7 @@ private struct ProfileHeader: View {
             Button {
                 model.inspectorPage = .profile
             } label: {
-                AgentAvatar(emoji: agent.avatar, color: agent.color, size: 56)
+                AgentAvatar(name: agent.name, color: agent.color, size: 56)
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: "pencil")
                             .font(.system(size: 9, weight: .bold))
@@ -407,34 +407,15 @@ private struct InspectorProfile: View {
     @Environment(AppModel.self) private var model
     let agent: Agent
 
-    static let emojis = ["🤖", "✨", "🔭", "🧪", "🗺️", "☀️", "🚀", "💬", "✏️", "📊", "🧭", "🛠️", "📚", "🎯", "🧠", "🦉"]
     static let colors = ["#2DD4BF", "#60A5FA", "#A78BFA", "#F472B6", "#FB923C", "#FBBF24", "#34D399", "#F87171"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                AgentAvatar(emoji: agent.avatar, color: agent.color, size: 52)
-                CBFieldLabel(title: String(localized: "Emoji")) {
-                    CBTextField(placeholder: String(localized: "Emoji"), text: Binding(get: { agent.avatar }, set: { value in
-                        let trimmed = String(value.prefix(2))
-                        if !trimmed.isEmpty { update { $0.avatar = trimmed } }
-                    }))
-                    .frame(width: 70)
-                }
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(28), spacing: 6), count: 8), spacing: 6) {
-                ForEach(Self.emojis, id: \.self) { emoji in
-                    Button {
-                        update { $0.avatar = emoji }
-                    } label: {
-                        Text(emoji).font(.system(size: 15)).frame(width: 28, height: 28)
-                            .background(RoundedRectangle(cornerRadius: 7)
-                                .fill(agent.avatar == emoji ? Theme.cardRaised : .clear))
-                    }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .accessibilityLabel("Avatar \(emoji)")
-                }
+                AgentAvatar(agent: agent, size: 52)
+                Text("The icon shows the first letter of the name in the agent's color.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             CBFieldLabel(title: String(localized: "Color")) {
                 CBSwatchPicker(selection: Binding(get: { agent.color }, set: { c in update { $0.color = c } }),
