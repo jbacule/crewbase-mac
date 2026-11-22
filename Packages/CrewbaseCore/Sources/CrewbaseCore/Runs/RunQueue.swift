@@ -216,7 +216,7 @@ public actor RunQueue {
             }
         }
         let settings = (try? database.providerSettings()) ?? ProviderSettings()
-        let mcpConfig = toolServerAvailable ? toolServer?.mcpConfig(agentId: agent.id) : nil
+        let mcpConfig = toolServerAvailable ? toolServer?.mcpConfig(agentId: agent.id, channelId: thread.channelId) : nil
         // Claude Code's own auto memory would compete with Crewbase's memory tools; keep it off unless the
         // person runs with their own Claude Code setup.
         if toolServerAvailable, !settings.useMyClaudeSetup { env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1" }

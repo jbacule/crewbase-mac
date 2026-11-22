@@ -254,19 +254,25 @@ extension AppDatabase {
         observeValue { try Memory.filter(Column("spaceId") == spaceId).order(Column("createdAt")).fetchAll($0) }
     }
 
-    /// Adds a memory to an agent or a space, refusing when that owner already has `memoryLimit()`.
-    public func addMemory(agentId: String? = nil, spaceId: String? = nil, text: String,
+    /// Adds a memory to an agent, a space or a channel, refusing when that owner already has `memoryLimit()`.
+    public func addMemory(agentId: String? = nil, spaceId: String? = nil, channelId: String? = nil, text: String,
                           savedBy: String? = nil) throws -> MemoryAddResult {
-        precondition((agentId == nil) != (spaceId == nil), "a memory belongs to an agent or a space")
+        precondition([agentId, spaceId, channelId].compactMap { $0 }.count == 1,
+                     "a memory belongs to an agent, a space or a channel")
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .empty }
         let limit = memoryLimit()
         return try writer.write { db in
-            let count = agentId != nil
-                ? try Memory.filter(Column("agentId") == agentId).fetchCount(db)
-                : try Memory.filter(Column("spaceId") == spaceId).fetchCount(db)
+            let count: Int
+            if let agentId {
+                count = try Memory.filter(Column("agentId") == agentId).fetchCount(db)
+            } else if let spaceId {
+                count = try Memory.filter(Column("spaceId") == spaceId).fetchCount(db)
+            } else {
+                count = try Memory.filter(Column("channelId") == channelId).fetchCount(db)
+            }
             guard count < limit else { return .full(limit) }
-            let memory = Memory(agentId: agentId, spaceId: spaceId, text: trimmed, savedBy: savedBy)
+            let memory = Memory(agentId: agentId, spaceId: spaceId, channelId: channelId, text: trimmed, savedBy: savedBy)
             try memory.insert(db)
             return .saved(memory)
         }

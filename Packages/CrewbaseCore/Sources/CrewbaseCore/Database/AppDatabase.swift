@@ -368,6 +368,83 @@ public final class AppDatabase: Sendable {
             try db.create(index: "workflowRun_on_workflowId", on: "workflowRun", columns: ["workflowId", "startedAt"])
             try db.create(index: "workflowRun_on_status", on: "workflowRun", columns: ["status"])
         }
+        // Phase 10 (PRD 6, 7.3.2, 7.3.3): channels, their members and messages, an agent's thread per
+        // channel, open thread tabs, and channel-scoped memories.
+        m.registerMigration("v7-channels") { db in
+            try db.create(table: "channel") { t in
+                t.primaryKey("id", .text)
+                t.column("spaceId", .text).indexed().references("space", onDelete: .setNull)
+                t.column("name", .text).notNull()
+                t.column("title", .text).notNull().defaults(to: "")
+                t.column("instructions", .text).notNull().defaults(to: "")
+                t.column("leadAgentId", .text).references("agent", onDelete: .setNull)
+                t.column("keepMemories", .boolean).notNull().defaults(to: false)
+                t.column("createdAt", .integer).notNull()
+                t.column("updatedAt", .integer).notNull()
+                t.column("lastReadAt", .integer).notNull().defaults(to: 0)
+            }
+            try db.create(table: "channelMember") { t in
+                t.column("channelId", .text).notNull().references("channel", onDelete: .cascade)
+                t.column("agentId", .text).notNull().indexed().references("agent", onDelete: .cascade)
+                t.column("addedAt", .integer).notNull()
+                t.primaryKey(["channelId", "agentId"])
+            }
+            // agentId is a plain value: a deleted agent's replies stay in the channel's history.
+            try db.create(table: "channelMessage") { t in
+                t.primaryKey("id", .text)
+                t.column("channelId", .text).notNull().references("channel", onDelete: .cascade)
+                t.column("role", .text).notNull()
+                t.column("agentId", .text)
+                t.column("content", .text).notNull().defaults(to: "")
+                t.column("meta", .text).notNull().defaults(to: "{}")
+                t.column("createdAt", .integer).notNull()
+            }
+            try db.create(index: "channelMessage_on_channelId_createdAt", on: "channelMessage",
+                          columns: ["channelId", "createdAt"])
+            try db.alter(table: "thread") { t in
+                t.add(column: "channelId", .text).references("channel", onDelete: .cascade)
+            }
+            try db.create(index: "thread_on_channelId", on: "thread", columns: ["channelId"])
+            try db.create(table: "openTab") { t in
+                t.column("agentId", .text).notNull().references("agent", onDelete: .cascade)
+                t.column("threadId", .text).notNull().indexed().references("thread", onDelete: .cascade)
+                t.column("position", .integer).notNull()
+                t.primaryKey(["agentId", "threadId"])
+            }
+            // memory gains channelId, and its check becomes "exactly one owner": a table rebuild. The old
+            // table's indexes still carry v3's "memory_new_on_…" names, so they are dropped with it first.
+            try db.create(table: "memory_v7") { t in
+                t.primaryKey("id", .text)
+                t.column("agentId", .text).references("agent", onDelete: .cascade)
+                t.column("spaceId", .text).references("space", onDelete: .cascade)
+                t.column("channelId", .text).references("channel", onDelete: .cascade)
+                t.column("text", .text).notNull()
+                t.column("savedBy", .text)
+                t.column("createdAt", .integer).notNull()
+                t.check(sql: "(agentId IS NOT NULL) + (spaceId IS NOT NULL) + (channelId IS NOT NULL) = 1")
+            }
+            try db.execute(sql: """
+                INSERT INTO memory_v7 (id, agentId, spaceId, text, savedBy, createdAt)
+                SELECT id, agentId, spaceId, text, savedBy, createdAt FROM memory
+                """)
+            try db.drop(table: "memory")
+            try db.rename(table: "memory_v7", to: "memory")
+            try db.create(index: "memory_on_agentId", on: "memory", columns: ["agentId"])
+            try db.create(index: "memory_on_spaceId", on: "memory", columns: ["spaceId"])
+            try db.create(index: "memory_on_channelId", on: "memory", columns: ["channelId"])
+        }
+        // Phase 10 (PRD 7.3.1): the chat list's row menu (pin, mark unread, mute, hide) and Manual order.
+        m.registerMigration("v8-chat-list-flags") { db in
+            for table in ["agent", "channel"] {
+                try db.alter(table: table) { t in
+                    t.add(column: "pinned", .boolean).notNull().defaults(to: false)
+                    t.add(column: "muted", .boolean).notNull().defaults(to: false)
+                    t.add(column: "hidden", .boolean).notNull().defaults(to: false)
+                    t.add(column: "markedUnread", .boolean).notNull().defaults(to: false)
+                    t.add(column: "listOrder", .integer)
+                }
+            }
+        }
         return m
     }
 }
@@ -504,9 +581,11 @@ extension AppDatabase {
         try writer.read { try ChatThread.fetchOne($0, key: id) }
     }
 
+    /// The agent's own threads, newest first. Channel threads stay out of its tabs and picker.
     public func threads(agentId: String) throws -> [ChatThread] {
         try writer.read { db in
-            try ChatThread.filter(Column("agentId") == agentId).order(Column("updatedAt").desc).fetchAll(db)
+            try ChatThread.filter(Column("agentId") == agentId && Column("channelId") == nil)
+                .order(Column("updatedAt").desc).fetchAll(db)
         }
     }
 
@@ -526,7 +605,7 @@ extension AppDatabase {
             try message.insert(db)
             if count == 0 {
                 let title = String(text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    .replacingOccurrences(of: "\n", with: " ").prefix(60))
+                    .replacingOccurrences(of: "\n", with: " ").prefix(ChatThread.titleLength))
                 try db.execute(sql: "UPDATE thread SET title = ? WHERE id = ? AND title = ?",
                                arguments: [title.isEmpty ? ChatThread.defaultTitle : title, threadId, ChatThread.defaultTitle])
             }
@@ -548,8 +627,8 @@ extension AppDatabase {
                   (SELECT m.content FROM message m WHERE m.threadId = t.id AND m.content LIKE :p ESCAPE '\\'
                    ORDER BY m.createdAt DESC LIMIT 1) AS snippet
                 FROM thread t JOIN agent a ON a.id = t.agentId
-                WHERE t.title LIKE :p ESCAPE '\\'
-                   OR EXISTS (SELECT 1 FROM message m WHERE m.threadId = t.id AND m.content LIKE :p ESCAPE '\\')
+                WHERE t.channelId IS NULL AND (t.title LIKE :p ESCAPE '\\'
+                   OR EXISTS (SELECT 1 FROM message m WHERE m.threadId = t.id AND m.content LIKE :p ESCAPE '\\'))
                 ORDER BY t.updatedAt DESC LIMIT :limit
                 """, arguments: ["p": pattern, "limit": limit])
             return try rows.map { row in
@@ -569,13 +648,31 @@ extension AppDatabase {
         return prefix + String(flat[start...].prefix(90))
     }
 
+    /// The agent's main chat: its first chat thread. Every other thread is a side thread (PRD 7.3.2).
+    public func mainThread(agentId: String) throws -> ChatThread? {
+        try writer.read { try Self.fetchMainThread($0, agentId: agentId) }
+    }
+
+    static func fetchMainThread(_ db: Database, agentId: String) throws -> ChatThread? {
+        try ChatThread.filter(Column("agentId") == agentId && Column("channelId") == nil
+                              && Column("source") == ThreadSource.chat.rawValue)
+            .order(Column("createdAt"), Column("rowid")).fetchOne(db)
+    }
+
+    /// Agents with the latest message of their main chat (side threads don't change the row).
     static func fetchAgentSummaries(_ db: Database) throws -> [AgentSummary] {
         let agents = try Agent.order(Column("createdAt")).fetchAll(db)
         let rows = try Row.fetchAll(db, sql: """
-            SELECT t.agentId AS agentId, m.content AS content, m.createdAt AS createdAt
-            FROM message m JOIN thread t ON t.id = m.threadId
-            WHERE m.createdAt = (SELECT MAX(m2.createdAt) FROM message m2 JOIN thread t2 ON t2.id = m2.threadId
-                                 WHERE t2.agentId = t.agentId)
+            WITH main AS (
+              SELECT t.agentId AS agentId, t.id AS threadId FROM thread t
+              WHERE t.source = 'chat' AND t.channelId IS NULL
+                AND t.rowid = (SELECT t2.rowid FROM thread t2 WHERE t2.agentId = t.agentId AND t2.source = 'chat'
+                               AND t2.channelId IS NULL ORDER BY t2.createdAt, t2.rowid LIMIT 1)
+            )
+            SELECT main.agentId AS agentId, m.content AS content, m.createdAt AS createdAt
+            FROM main JOIN message m ON m.threadId = main.threadId
+            WHERE m.rowid = (SELECT m2.rowid FROM message m2 WHERE m2.threadId = main.threadId
+                             ORDER BY m2.createdAt DESC, m2.rowid DESC LIMIT 1)
             """)
         var last: [String: (String, Int64)] = [:]
         for row in rows {
@@ -617,7 +714,8 @@ extension AppDatabase {
 
     public func observeThreads(agentId: String) -> AsyncThrowingStream<[ChatThread], Error> {
         observeValue { db in
-            try ChatThread.filter(Column("agentId") == agentId).order(Column("updatedAt").desc).fetchAll(db)
+            try ChatThread.filter(Column("agentId") == agentId && Column("channelId") == nil)
+                .order(Column("updatedAt").desc).fetchAll(db)
         }
     }
 

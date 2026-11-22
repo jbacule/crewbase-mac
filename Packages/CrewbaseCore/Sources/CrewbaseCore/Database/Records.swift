@@ -11,7 +11,7 @@ public enum Permission: String, Codable, Sendable, CaseIterable {
 }
 
 public enum ThreadSource: String, Codable, Sendable {
-    case chat, task, routine, workflow, test
+    case chat, task, routine, workflow, test, channel
 }
 
 public enum RunStatus: String, Codable, Sendable {
@@ -41,14 +41,28 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
     public var workspaceDir: String
     public var createdAt: Int64
     public var updatedAt: Int64
+    /// Chat list row menu (PRD 7.3.1): pinned tiles, Mark Unread, Mute (no notifications), Hide.
+    public var pinned: Bool
+    public var muted: Bool
+    public var hidden: Bool
+    public var markedUnread: Bool
+    /// Position in its space section when the list is sorted Manual; nil sorts after ordered rows.
+    public var listOrder: Int?
 
     public init(
         id: String = newID(), spaceId: String? = nil, name: String, title: String = "", summary: String = "",
         avatar: String = "🤖", color: String = "#2DD4BF", provider: ProviderID = .claude,
         model: String? = nil, effort: String? = "medium", accountId: String? = nil,
         instructions: String = "", permission: Permission = .standard, pinnedToDock: Bool = false,
-        workspaceDir: String, createdAt: Int64 = nowMillis(), updatedAt: Int64 = nowMillis()
+        workspaceDir: String, createdAt: Int64 = nowMillis(), updatedAt: Int64 = nowMillis(),
+        pinned: Bool = false, muted: Bool = false, hidden: Bool = false, markedUnread: Bool = false,
+        listOrder: Int? = nil
     ) {
+        self.pinned = pinned
+        self.muted = muted
+        self.hidden = hidden
+        self.markedUnread = markedUnread
+        self.listOrder = listOrder
         self.id = id
         self.spaceId = spaceId
         self.name = name
@@ -74,6 +88,8 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
 public struct ChatThread: Codable, Sendable, Hashable, Identifiable, FetchableRecord, PersistableRecord {
     public static let databaseTableName = "thread"
     public static let defaultTitle = "New Chat"
+    /// A new thread is named after its first message, cut to this many characters.
+    public static let titleLength = 40
 
     public var id: String
     public var agentId: String
@@ -81,18 +97,21 @@ public struct ChatThread: Codable, Sendable, Hashable, Identifiable, FetchableRe
     public var provider: ProviderID?
     public var sessionId: String?
     public var source: ThreadSource
+    /// Set on an agent's own thread inside a channel (source `channel`).
+    public var channelId: String?
     public var createdAt: Int64
     public var updatedAt: Int64
 
     public init(id: String = newID(), agentId: String, title: String = ChatThread.defaultTitle,
                 provider: ProviderID?, sessionId: String? = nil, source: ThreadSource = .chat,
-                createdAt: Int64 = nowMillis(), updatedAt: Int64 = nowMillis()) {
+                channelId: String? = nil, createdAt: Int64 = nowMillis(), updatedAt: Int64 = nowMillis()) {
         self.id = id
         self.agentId = agentId
         self.title = title
         self.provider = provider
         self.sessionId = sessionId
         self.source = source
+        self.channelId = channelId
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -267,23 +286,25 @@ public struct Account: Codable, Sendable, Hashable, Identifiable, FetchableRecor
 
 // MARK: - Memory
 
-/// A saved fact. Exactly one of `agentId` (private to the agent) or `spaceId` (shared by every agent in
-/// the space) is set.
+/// A saved fact. Exactly one of `agentId` (private to the agent), `spaceId` (shared by every agent in
+/// the space) or `channelId` (kept in a channel, loaded only into that channel's runs) is set.
 public struct Memory: Codable, Sendable, Hashable, Identifiable, FetchableRecord, PersistableRecord {
     public static let databaseTableName = "memory"
     public var id: String
     public var agentId: String?
     public var spaceId: String?
+    public var channelId: String?
     public var text: String
     /// Who saved it: an agent's name, or nil when the person added it.
     public var savedBy: String?
     public var createdAt: Int64
 
-    public init(id: String = newID(), agentId: String? = nil, spaceId: String? = nil, text: String,
-                savedBy: String? = nil, createdAt: Int64 = nowMillis()) {
+    public init(id: String = newID(), agentId: String? = nil, spaceId: String? = nil, channelId: String? = nil,
+                text: String, savedBy: String? = nil, createdAt: Int64 = nowMillis()) {
         self.id = id
         self.agentId = agentId
         self.spaceId = spaceId
+        self.channelId = channelId
         self.text = text
         self.savedBy = savedBy
         self.createdAt = createdAt
