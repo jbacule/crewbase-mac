@@ -5,7 +5,8 @@ import SwiftUI
 /// A field-styled control that records a key combination. Click it, press the keys; Esc cancels.
 /// While recording it shows "Type a shortcut" with the accent border.
 struct CBShortcutRecorder: View {
-    let shortcut: HotKeySpec
+    /// nil shows "Not Set".
+    let shortcut: HotKeySpec?
     /// Called with a recorded combination; return false to reject it (it then shows `rejectedMessage`).
     let record: (HotKeySpec) -> Bool
     var onRecordingChange: (Bool) -> Void = { _ in }
@@ -19,9 +20,9 @@ struct CBShortcutRecorder: View {
             Button(action: toggle) {
                 HStack(spacing: 8) {
                     Image(systemName: "keyboard").font(.system(size: 11)).foregroundStyle(Theme.faint)
-                    Text(recording ? String(localized: "Type a shortcut…") : shortcut.display)
+                    Text(recording ? String(localized: "Type a shortcut…") : (shortcut?.display ?? String(localized: "Not Set")))
                         .font(.system(size: 13, weight: recording ? .regular : .medium, design: .rounded))
-                        .foregroundStyle(recording ? Theme.faint : Theme.text)
+                        .foregroundStyle(recording || shortcut == nil ? Theme.faint : Theme.text)
                         .frame(minWidth: 96, alignment: .leading)
                     if recording {
                         Text("Esc").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
@@ -36,7 +37,7 @@ struct CBShortcutRecorder: View {
             .focusEffectDisabled()
             .onHover { hovering = $0 }
             .accessibilityLabel("Shortcut")
-            .accessibilityValue(recording ? "Recording" : shortcut.display)
+            .accessibilityValue(recording ? "Recording" : (shortcut?.display ?? "Not Set"))
             .accessibilityHint("Click, then press the new key combination")
             if let hint {
                 Text(hint).font(.system(size: 11)).foregroundStyle(Theme.waiting)

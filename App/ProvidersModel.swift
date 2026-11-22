@@ -4,13 +4,13 @@ import Foundation
 import Observation
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, providers, spaces, agentDefaults, memory, vault
+    case general, keyboardShortcuts, providers, spaces, agentDefaults, memory, vault
     // This Computer (PRD 7.16). Agent Dock replaces the old Dock page.
     case appBehavior, island, agentDock, computerUse
     var id: String { rawValue }
 
     /// The sections above the This Computer group, and the group itself.
-    static let main: [SettingsSection] = [.general, .providers, .spaces, .agentDefaults, .memory, .vault]
+    static let main: [SettingsSection] = [.general, .keyboardShortcuts, .providers, .spaces, .agentDefaults, .memory, .vault]
     static let thisComputer: [SettingsSection] = [.appBehavior, .island, .agentDock, .computerUse]
 
     /// Older names still open the page (debug arguments, saved state).
@@ -27,6 +27,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: String(localized: "General")
+        case .keyboardShortcuts: String(localized: "Shortcuts")
         case .providers: String(localized: "Providers")
         case .spaces: String(localized: "Spaces")
         case .agentDefaults: String(localized: "Agent Defaults")
@@ -42,6 +43,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
+        case .keyboardShortcuts: "keyboard"
         case .providers: "cpu"
         case .spaces: "square.stack.3d.up"
         case .agentDefaults: "person.crop.circle"

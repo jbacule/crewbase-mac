@@ -68,6 +68,7 @@ struct SettingsView: View {
                 case .appBehavior: AppBehaviorSettingsView()
                 case .island: IslandSettingsView()
                 case .agentDock: AgentDockSettingsView()
+                case .keyboardShortcuts: KeyboardShortcutsSettingsView()
                 case .computerUse: ComputerUseSettingsView()
                 case .vault: VaultSettingsView()
                 case .agentDefaults: AgentDefaultsSettingsView()

@@ -202,6 +202,34 @@ extension DebugAutomation {
             model.setComputerUse(true, agentId: agent.id)
             try? await Task.sleep(for: .milliseconds(500))
             log.info("debug: p15 computerUse \(model.agent(id: agent.id)?.computerUse == true)")
+        case "shortcut":
+            // shortcut:openCrewbase|opt+shift+cmd+o   (empty spec clears it)
+            guard let action = GlobalShortcutAction(rawValue: parts[0]) else { return }
+            let spec = parts.count > 1 ? KeyCombo.parse(parts[1]).map { combo in
+                HotKeySpec(keyCode: UInt32(combo.keyCode), key: parts[1].split(separator: "+").last.map { $0.uppercased() } ?? "",
+                           command: combo.command, option: combo.option, control: combo.control, shift: combo.shift)
+            } : nil
+            let ok = model.setGlobalShortcut(action, spec)
+            let state = action == .toggleDock ? model.hotKeyState : model.globalShortcutStates[action]
+            log.info("debug: p15 shortcut \(action.rawValue, privacy: .public) \(spec?.display ?? "none", privacy: .public) ok=\(ok) failure=\(state?.failure ?? "-", privacy: .public) warning=\(spec.flatMap(AppModel.shortcutWarning) ?? "-", privacy: .public)")
+        case "press":
+            // Posts the key combination as real key events (the global hotkey receives it).
+            guard let combo = KeyCombo.parse(arg) else { return }
+            let source = CGEventSource(stateID: .hidSystemState)
+            for down in [true, false] {
+                let event = CGEvent(keyboardEventSource: source, virtualKey: combo.keyCode, keyDown: down)
+                event?.flags = combo.flags
+                event?.post(tap: .cghidEventTap)
+            }
+            try? await Task.sleep(for: .milliseconds(1200))
+            log.info("debug: p15 pressed \(arg, privacy: .public) dock=\(model.dock?.isExpanded == true) dockAgent=\(model.dock?.agentId.flatMap { model.agent(id: $0)?.name } ?? "-", privacy: .public) mainVisible=\(model.mainWindow?.isVisible == true) active=\(NSApp.isActive) sheet=\(model.mainSheet.map { "\($0.id)" } ?? "-", privacy: .public) area=\(String(describing: model.area), privacy: .public) busy=\(model.busyThreads.count)")
+        case "hideMain":
+            model.mainWindow?.orderOut(nil)
+            NSApp.hide(nil)
+            try? await Task.sleep(for: .milliseconds(800))
+        case "settingsPage":
+            model.openSettings(.keyboardShortcuts)
+            try? await Task.sleep(for: .milliseconds(1000))
         case "thread":
             // thread:<id prefix>: makes that chat the current one.
             if let agentId = state.agentId ?? p15Agent("Sandbox Builder", model)?.id,

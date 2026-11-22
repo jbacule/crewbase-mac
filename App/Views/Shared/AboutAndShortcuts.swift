@@ -1,3 +1,4 @@
+import CrewbaseCore
 import AppKit
 import SwiftUI
 
@@ -93,7 +94,11 @@ struct KeyboardShortcutsSheet: View {
                 Shortcut(keys: model.dockSettings.hotKey.display, title: String(localized: "Show or Hide the Dock")),
                 Shortcut(keys: "⌘Return", title: String(localized: "Run as a Background Task")),
                 Shortcut(keys: "Esc", title: String(localized: "Collapse the Dock")),
-            ]),
+            ] + GlobalShortcutAction.allCases.compactMap { action in
+                // Shortcuts set in Settings › Shortcuts that work from any app.
+                guard action != .toggleDock, let spec = model.globalShortcuts[action] else { return nil }
+                return Shortcut(keys: spec.display, title: action.title)
+            }),
             (String(localized: "Workflows"), [
                 Shortcut(keys: "⌘R", title: String(localized: "Run Workflow")),
                 Shortcut(keys: "⌘0", title: String(localized: "Fit Canvas")),
