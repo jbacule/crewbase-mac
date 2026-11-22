@@ -2,9 +2,8 @@ import AppKit
 import SwiftUI
 
 extension View {
-    /// Centers the window's close, minimize and zoom buttons on the main window's header row, so they
-    /// line up with the search field and the chat header instead of sitting above them.
-    func centersWindowButtons(onRowHeight rowHeight: CGFloat = Theme.headerHeight) -> some View {
+    /// Centers the window's close, minimize and zoom buttons in the main window's title strip.
+    func centersWindowButtons(onRowHeight rowHeight: CGFloat = Theme.titleBarHeight) -> some View {
         background(WindowButtonsPositioner(rowHeight: rowHeight).frame(width: 0, height: 0))
     }
 }

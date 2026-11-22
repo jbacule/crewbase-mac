@@ -159,11 +159,30 @@ private struct AboutCommand: View {
     }
 }
 
+/// The strip across the top of the main window (design: 38 px, rail fill, bottom border): the window
+/// buttons on the left and the area's name in the middle. Empty space here drags the window.
+private struct TitleStrip: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Theme.muted)
+            .frame(maxWidth: .infinity)
+            .frame(height: Theme.titleBarHeight)
+            .background(Theme.rail)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        HStack(spacing: 0) {
+        VStack(spacing: 0) {
+            TitleStrip(title: model.area.title)
+            HStack(spacing: 0) {
             SidebarRail()
             Rectangle().fill(Theme.line).frame(width: 1)
             Group {
@@ -186,6 +205,7 @@ struct RootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.ground)
+            }
         }
         .background(Theme.ground)
         .ignoresSafeArea()

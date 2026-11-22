@@ -42,7 +42,6 @@ struct AgentsListView: View {
                 .help("New Agent")
                 .accessibilityLabel("New Agent")
             }
-            // The window's buttons share this row, inside the rail.
             .padding(.horizontal, 12)
             .frame(height: Theme.headerHeight)
             .padding(.bottom, 4)

@@ -1,13 +1,12 @@
 import SwiftUI
 
-/// The 78 pt icon rail on the left edge of the main window.
+/// The 60 pt icon rail on the left edge of the main window.
 struct SidebarRail: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         VStack(spacing: 6) {
-            // The header row holds the window's buttons; the mark starts below it.
-            Spacer().frame(height: Theme.headerHeight)
+            Spacer().frame(height: 12)
             BrandMark(size: 28).padding(.bottom, 10)
             ForEach(Area.top) { area in
                 RailButton(area: area, selected: model.area == area,
