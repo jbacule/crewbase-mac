@@ -554,6 +554,34 @@ Settings › **Shortcuts** (page title "Keyboard Shortcuts"), right under Genera
 - **Checks:** a shortcut another global action already uses is refused ("Couldn't use ⌥⇧⌘C: it's already used for Toggle Dock. ⌃⌥⌘O stays."); keys macOS uses (System Settings › Keyboard Shortcuts), keys Crewbase uses inside the app (⇧⌘N New Agent, ⌘1–⌘7…), and ⌘ or ⇧⌘ with a single key (most apps use those) are allowed with an orange warning. A failed registration keeps the old shortcut. Errors clear when a new recording starts; while recording, every global shortcut is paused so the recorder sees the keys.
 - **In Crewbase / Composer / Workflow Canvas:** the in-app shortcuts, read-only (`AppShortcut.inApp`). The ⌘/ sheet lists set global shortcuts under Dock.
 
+### 7.20 Crewbase Mobile (Phase 17): iPhone and iPad via TestFlight
+A companion app for iOS and iPadOS that connects to the Crewbase running on your Mac, on the same network or anywhere else, like other agent tools' remote control. The Mac stays the host: agents, runs, files and secrets live there. The phone manages and talks.
+
+**In scope on the phone**
+- **Spaces, agents, channels and threads:** browse by space (Personal, Veritrust, GUSI…); open an agent's main chat or a thread tab; start a new thread; rename, pin, mute, mark read or unread; move an agent to another space; create a channel and change its members and lead; add an agent from a template.
+- **Chat both ways:** send messages and photos to agents and channels and read replies as they stream, with Markdown, code, tables, steps, attached files and images, and reactions. Stop a run. Queue or Steer as set on the agent.
+- **Needs You:** Allow cards (coding commands, Computer Use) and finished background tasks; answer Allow or Deny from the phone.
+- **Coding chats:** read them with their branch and changes card; open the PR link.
+- **Notifications:** a push when an agent replies or needs you (Notify Me rules apply).
+- **iPad:** a split view (list on the left, chat on the right) and keyboard shortcuts for send and new thread.
+
+**Not on the phone:** running agents, providers and accounts, the vault and API keys, Computer Use itself, editing workflows, the Library beyond attached files, and Mac settings.
+
+**Connection (Cloudflare relay)**
+- A small relay on the person's Cloudflare account: a Worker plus one Durable Object per paired Mac. The Mac opens an outgoing WebSocket to it (no ports opened on the network), and so does each paired phone. The relay forwards frames and keeps only undelivered frames, briefly.
+- **End-to-end encrypted:** pairing swaps X25519 public keys; each phone and the Mac derive a shared key (HKDF) and seal every frame with ChaCha20-Poly1305 and a counter. The relay sees only room ids and ciphertext.
+- **Pairing:** Mac Settings › Mobile › **Pair iPhone or iPad** shows a QR code (relay URL, room id, the Mac's public key, a one-time code that expires in 5 minutes). The phone scans it, and the Mac asks "Allow <device name>?" before pairing. Settings › Mobile lists paired devices with when each was last seen; **Remove** revokes one at once.
+- **Same network:** the Mac also advertises itself with Bonjour; a phone on the same network connects straight to it with the same encryption, and falls back to the relay otherwise.
+- **Mac asleep or Crewbase closed:** the phone shows the last synced lists and chats read-only with "Your Mac is offline". Keep This Computer Awake (App Behavior) keeps it reachable on power.
+
+**Protocol (versioned JSON frames inside the encryption)**
+- `hello` (versions, device), `snapshot` (spaces, agents with status and last message, channels, Needs You), `subscribe` / `unsubscribe` (one chat at a time, with its last messages), run events (`started`, `delta`, `step`, `finished`), message, reaction and thread changes, and commands (`send`, `stop`, `newThread`, `rename`, `setFlags`, `moveAgent`, `createChannel`, `updateMembers`, `addAgentFromTemplate`, `answerAllow`). Photos go up in chunks and land in the agent's `uploads/` like a Mac attachment.
+- On the Mac, a **MobileBridge** service maps database observations and RunQueue events to frames and runs commands through the same model functions the Mac UI uses, so the rules (Allow cards, Queue or Steer, spaces) are identical.
+
+**Push notifications:** the relay sends APNs pushes with generic text ("Assistant replied", "Builder needs your OK"), never message content. The APNs key is set as Cloudflare secrets (`APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`).
+
+**App and distribution:** SwiftUI, universal (iPhone and iPad), iOS 18+, bundle `app.crewbase.ios`. The protocol and models live in a new `CrewbaseMobileKit` package used by both apps. Distributed through TestFlight (internal testing) from App Store Connect; the relay is deployed with `wrangler` from `relay/` in this repo.
+
 ## 8. Non-Functional Requirements
 - **Performance:** cold launch under 1 second to an interactive window on Apple silicon; streaming text renders without dropped frames; idle CPU near 0%.
 - **Reliability:** a crashed or killed CLI marks its run as error without affecting others; the database uses WAL mode.
@@ -586,6 +614,7 @@ Each phase ends with: every new or changed screen uses the shared components fro
 | 14 | Agent Dock Check and Fixes | Audit of the dock end to end and every fix in 7.17; plain-text previews and Mermaid pie labels (Phase 12) | Quick chat sends, streams, queues, steers and runs ⌘Return tasks on Claude and Codex; the limit card switches models in the dock; a channel opens and replies in the quick chat; no layouts or follow-pointer ticks while idle and the wash costs under 1% CPU; chat list rows show no Markdown; tiny pie slices don't overlap |
 | 15 | Coding Agents | Everything in 7.18: Project and Developer access, Allow cards, coding chats with worktrees, dev servers and previews, the changes card, the Builder template, and coding handoffs in channels | A coding agent fixes a bug in a worktree, runs the tests, checks the page with a preview, commits, and pushes and opens a PR after Allow; Deny stops it and it asks; in a channel the lead hands the work over, reviews the report and asks for a change, and the member fixes it |
 | 16 | Keyboard Shortcuts | Everything in 7.19 | Each global shortcut fires from another app with Crewbase hidden; a duplicate is refused and the old key kept; system, in-app and ⌘-letter keys warn; clearing works; the dock toggles open and closed on repeated presses |
+| 17 | Crewbase Mobile | Everything in 7.20: the Cloudflare relay with end-to-end encryption, QR pairing and device removal, Bonjour on the same network, MobileBridge on the Mac, the iPhone and iPad app (spaces, agents, channels, threads, chat, Needs You, coding chats), pushes, a TestFlight build | A paired iPhone on cellular data lists the Mac's spaces and agents, sends a message and watches the reply stream; a channel message is answered by its lead; an Allow card is answered from the phone; a removed device can't reconnect; the relay only ever sees ciphertext; with the Mac asleep the phone shows the last chats read-only; the build installs from TestFlight on iPhone and iPad |
 
 ## 11. Engineering Conventions
 - Swift 6 language mode with strict concurrency; no force-unwraps outside tests.
