@@ -359,6 +359,9 @@ extension AppDatabase {
             current.autoNewChat = agent.autoNewChat
             current.showPlanFirst = agent.showPlanFirst
             current.notifyLevel = agent.notifyLevel
+            current.worktreeByDefault = agent.worktreeByDefault
+            current.worktreeCopyFiles = agent.worktreeCopyFiles
+            current.allowedCommands = agent.allowedCommands
             // Mute and Notify Me › Nothing are the same switch.
             current.muted = agent.notifyLevel == .nothing
             current.updatedAt = nowMillis()

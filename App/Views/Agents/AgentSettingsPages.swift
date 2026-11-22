@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Help text under or above a group in the inspector.
-private struct HelpText: View {
+struct HelpText: View {
     let text: String
     var body: some View {
         Text(text).font(.system(size: 12)).foregroundStyle(Theme.muted).lineSpacing(2)
@@ -52,7 +52,7 @@ private struct ToggleRow: View {
     }
 }
 
-private struct PageSection: View {
+struct PageSection: View {
     let title: String
     var body: some View {
         CBSectionLabel(title, narrow: true).padding(.top, 8).padding(.bottom, -2)
@@ -352,12 +352,14 @@ struct PermissionsPage: View {
                 guard var next = model.agent(id: agent.id) else { return }
                 next.permission = value
                 model.updateAgent(next)
-            }), options: [(Permission.standard, String(localized: "Standard")),
-                          (Permission.full, String(localized: "Full Access"))])
-            HelpText(text: agent.permission == .full
-                     ? String(localized: "Full Access lets this agent run any command and change any file on your Mac without asking. Use it only for agents you trust.")
-                     : String(localized: "The agent can read files, search the web and edit files in its workspace and added folders. Other actions are blocked."))
+            }), options: [(Permission.standard, Permission.standard.title),
+                          (Permission.developer, Permission.developer.title),
+                          (Permission.full, Permission.full.title)], compact: true)
+            HelpText(text: agent.permission.help)
                 .foregroundStyle(agent.permission == .full ? Theme.waiting : Theme.muted)
+            if agent.permission == .developer {
+                DeveloperRulesList(agent: agent)
+            }
             Button(String(localized: "Folders")) { model.inspectorPage = .folders }
                 .buttonStyle(CBLinkButtonStyle())
             ComputerUseToggle(agent: agent).padding(.top, 8)
@@ -419,6 +421,8 @@ struct FoldersPage: View {
         VStack(alignment: .leading, spacing: 10) {
             HelpText(text: agent.permission == .full
                      ? String(localized: "Full Access: the agent can work anywhere on your Mac. Excluded folders stay off-limits.")
+                     : agent.permission == .developer
+                     ? String(localized: "Developer: the agent works in its project and these folders. Changes anywhere else ask you first. Excluded folders stay off-limits.")
                      : String(localized: "Standard: the agent reads files and changes them only in these folders. Excluded folders stay off-limits."))
             PageSection(title: String(localized: "Always Included"))
             CBCard {

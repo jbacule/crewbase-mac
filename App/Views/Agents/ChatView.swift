@@ -21,6 +21,9 @@ struct ChatView: View {
             VStack(spacing: 0) {
                 ChatHeader(agent: agent, threads: threads, openTabs: openTabs, extras: extras, messages: messages)
                 Rectangle().fill(Theme.line).frame(height: 1)
+                if let coding = threads.first(where: { $0.id == threadId && $0.isCoding }) {
+                    CodingBar(thread: coding)
+                }
                 // A fresh scroll view per thread: a short thread must not inherit a long one's offset.
                 MessagesList(agent: agent, messages: messages,
                              newAfter: model.newDividerAfter[agent.id], extras: extras)
@@ -291,12 +294,31 @@ private struct ThreadTabStrip: View {
                 ForEach(shown, id: \.self) { index in
                     ThreadTabView(agent: agent, tab: tabs[index], active: tabs[index].id == activeId)
                 }
-                Button { model.newThread(agentId: agent.id) } label: {
-                    Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
+                if agent.projectPath != nil {
+                    // A coding agent: + offers New Coding Chat beside New Thread (PRD 7.18).
+                    CBMenuButton(accessibilityLabel: String(localized: "New")) {
+                        Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    } menu: {
+                        CBMenu(width: 260) {
+                            CBMenuRow(title: String(localized: "New Thread"), subtitle: String(localized: "A side thread with \(agent.name)"),
+                                      symbol: "plus") { model.newThread(agentId: agent.id) }
+                            CBMenuRow(title: String(localized: "New Coding Chat…"),
+                                      subtitle: URL(fileURLWithPath: agent.projectPath ?? "").lastPathComponent
+                                        + " · " + (agent.worktreeByDefault ? String(localized: "New Worktree") : String(localized: "Checkout")),
+                                      symbol: "arrow.triangle.branch") { model.mainSheet = .newCodingChat(agentId: agent.id) }
+                        }
+                    }
+                    .help("New Thread or Coding Chat")
+                } else {
+                    Button { model.newThread(agentId: agent.id) } label: {
+                        Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
+                    }
+                    .buttonStyle(CBIconButtonStyle(size: 28))
+                    .help("New Thread (⌘T)")
+                    .accessibilityLabel("New Thread")
                 }
-                .buttonStyle(CBIconButtonStyle(size: 28))
-                .help("New Thread (⌘T)")
-                .accessibilityLabel("New Thread")
                 ThreadPickerButton(agent: agent, threads: threads)
             }
             .frame(maxHeight: .infinity, alignment: .center)

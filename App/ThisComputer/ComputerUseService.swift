@@ -68,6 +68,11 @@ final class ComputerUseService {
     func process() {
         guard let pending = try? database.pendingComputerRequests() else { return }
         for request in pending where !inFlight.contains(request.id) {
+            // Dev servers and page previews (PRD 7.18) share the queue.
+            if DevTool(rawValue: request.tool) != nil {
+                model.devServerManager?.handle(request)
+                continue
+            }
             guard (try? database.claimComputerRequest(id: request.id)) == true else { continue }
             inFlight.insert(request.id)
             Task { [weak self] in

@@ -484,13 +484,19 @@ public actor RunQueue {
         let shared = database.paths.sharedDir
         try? FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
         let fm = FileManager.default
-        let addedDirs = FolderAccess.addedDirectories(shared: shared.path, extra: agent.extraFolders, workspace: workspace)
+        // Coding chats start in their worktree or repo (PRD 7.18); the workspace stays writable beside it
+        // for uploads and files the agent shows with attach_file.
+        let runDir = database.runDirectory(agent: agent, thread: thread)
+        var addedDirs = FolderAccess.addedDirectories(shared: shared.path, extra: agent.extraFolders, workspace: workspace)
             .filter { fm.fileExists(atPath: $0) }
+        if runDir != workspace, !addedDirs.contains(workspace) { addedDirs.insert(workspace, at: 0) }
+        // The permission tool waits for the person's Allow, so its calls may take minutes.
+        if agent.permission == .developer { env["MCP_TOOL_TIMEOUT"] = String(AppDatabase.commandRequestTTL) }
         let excludedDirs = agent.excludedFolders.map(FolderAccess.normalized)
 
         var startError: String?
         let toolServerAvailable = provider == .claude && toolServer != nil
-        let assembled = database.assemblePrompt(for: agent, toolServerAvailable: toolServerAvailable)
+        let assembled = database.assemblePrompt(for: agent, toolServerAvailable: toolServerAvailable, thread: thread)
         if provider.info.nativeSkills {
             do {
                 try SkillSync.sync(workspace: URL(fileURLWithPath: workspace, isDirectory: true), skills: assembled.skills)
@@ -522,7 +528,7 @@ public actor RunQueue {
         func arguments(resume: String?) -> [String] {
             var input = RunCommandInput(
                 agent: agent, prompt: resume == nil ? ChatTranscript.seeded(prompt, seed: seed) : prompt,
-                systemPrompt: assembled.system, resumeId: resume, workspace: workspace,
+                systemPrompt: assembled.system, resumeId: resume, workspace: runDir,
                 history: history, useMyClaudeSetup: settings.useMyClaudeSetup, mcpConfig: mcpConfig,
                 addedDirs: addedDirs, excludedDirs: excludedDirs)
             input.images = images
@@ -548,7 +554,7 @@ public actor RunQueue {
         } else if !entry.stopped, let path = status.path {
             let flusher = Flusher(database: database, messageId: messageId, meta: meta)
             (result.state, result.exitCode, result.stderr) = await runProcess(
-                path: path, args: arguments(resume: resume), env: env, workspace: workspace, provider: provider,
+                path: path, args: arguments(resume: resume), env: env, workspace: runDir, provider: provider,
                 initial: result.state, threadId: thread.id, messageId: messageId, entry: entry, flusher: flusher)
             // A saved Claude session can disappear (e.g. its folder moved); start the chat fresh instead.
             if resume != nil, !entry.stopped, Self.trimmed(result.state.text) == Self.trimmed(carry?.text ?? ""),
@@ -557,7 +563,7 @@ public actor RunQueue {
                 var fresh = carry ?? RunState()
                 fresh.sessionId = nil
                 (result.state, result.exitCode, result.stderr) = await runProcess(
-                    path: path, args: arguments(resume: nil), env: env, workspace: workspace, provider: provider,
+                    path: path, args: arguments(resume: nil), env: env, workspace: runDir, provider: provider,
                     initial: fresh, threadId: thread.id, messageId: messageId, entry: entry, flusher: flusher)
             }
             await flusher.cancel()

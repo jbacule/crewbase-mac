@@ -94,7 +94,8 @@ struct DockTabView: View {
 
     private func status(for agent: Agent) -> DockAvatarButton.Status {
         if model.isAgentBusy(agent.id) { return .working }
-        if model.unseenReplies[agent.id] != nil || model.needsYouTasks.contains(where: { $0.agentId == agent.id }) {
+        if model.unseenReplies[agent.id] != nil || model.needsYouTasks.contains(where: { $0.agentId == agent.id })
+            || model.commandPrompts.contains(where: { $0.agentId == agent.id }) {
             return .replyWaiting
         }
         return .idle

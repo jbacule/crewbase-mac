@@ -77,6 +77,10 @@ extension AppModel {
         let service = ComputerUseService(model: self, database: db)
         service.start()
         computerUse = service
+        let approval = CommandApprovalService(model: self, database: db)
+        approval.start()
+        commandApproval = approval
+        devServerManager = DevServerManager(model: self, database: db)
         let island = IslandController(model: self)
         island.install()
         self.island = island
@@ -193,6 +197,10 @@ extension AppModel {
         }
         for approval in waitingApprovals {
             needsYou.append(IslandSignal(chatId: "workflow:\(approval.workflowId)", text: approval.message, at: approval.since))
+        }
+        for request in commandPrompts {
+            needsYou.append(IslandSignal(chatId: request.agentId, text: request.summary, at: request.createdAt,
+                                         threadId: request.threadId))
         }
         for prompt in computerAllowPrompts.values {
             needsYou.append(IslandSignal(chatId: prompt.agentId, text: String(localized: "Wants to use your computer"),

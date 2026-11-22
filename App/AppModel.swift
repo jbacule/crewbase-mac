@@ -282,6 +282,12 @@ final class AppModel {
     var computerPermissions = ComputerPermissions(screenRecording: false, accessibility: false)
     /// Allow prompts showing in chats (run reply message id → prompt).
     var computerAllowPrompts: [String: ComputerAllowPrompt] = [:]
+    /// Commands Developer agents wait to run until the person allows them (PRD 7.18), oldest first.
+    var commandPrompts: [CommandRequest] = []
+    @ObservationIgnored var commandApproval: CommandApprovalService?
+    /// Coding chats' dev servers (thread id → server).
+    var devServers: [String: DevServerInfo] = [:]
+    @ObservationIgnored var devServerManager: DevServerManager?
     /// Agents operating the computer right now (agent id → activity), for the island's pill.
     var computerActivity: [String: ComputerActivity] = [:]
     /// Replies that just finished, for the island and the dock's finished-work card (newest first).
@@ -680,6 +686,9 @@ final class AppModel {
     }
 
     func stop(threadId: String) {
+        // Commands waiting for an Allow in this chat are denied, so the run can end.
+        try? database?.denyCommandRequests(threadId: threadId)
+        commandApproval?.refresh()
         guard let queue else { return }
         Task { await queue.stop(threadId: threadId) }
     }

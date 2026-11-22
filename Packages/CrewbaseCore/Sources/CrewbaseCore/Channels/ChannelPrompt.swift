@@ -13,9 +13,13 @@ public struct ChannelPromptContext: Sendable, Hashable {
     /// Channel memories (Keep Memories in This Channel).
     public var memories: [String]
     public var keepMemories: Bool
+    /// Members that code (they have a project), as "Name (project)" (PRD 7.18).
+    public var coders: [String] = []
 
     public init(channelName: String, title: String = "", instructions: String = "", members: [ChannelMemberInfo],
-                selfId: String, asLead: Bool = false, memories: [String] = [], keepMemories: Bool = false) {
+                selfId: String, asLead: Bool = false, memories: [String] = [], keepMemories: Bool = false,
+                coders: [String] = []) {
+        self.coders = coders
         self.channelName = channelName
         self.title = title
         self.instructions = instructions
@@ -110,6 +114,9 @@ public enum ChannelPrompt {
                 every member's own answer, make your reply's FIRST line exactly `ASSIGN: Name, Name` (member names\
                 \(names.isEmpty ? "" : ", e.g. \(names)"), or `ASSIGN: everyone`) and write nothing else.
                 """)
+            if !context.coders.isEmpty {
+                parts.append("These members code in a project: \(context.coders.joined(separator: ", ")). When the message asks for a code change, a fix, a feature or a PR in their project, ASSIGN it to them even if they aren't named. They work in a coding chat of their own and report back here, and you review their work.")
+            }
         }
         if !unseen.isEmpty {
             parts.append("New in the channel since your last turn:\n"

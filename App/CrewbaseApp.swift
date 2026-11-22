@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        model.devServerManager?.stopAll()
         model.stopWebhookServer()
         model.commitPendingDeletes()
     }

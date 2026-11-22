@@ -178,6 +178,12 @@ struct NewChatMenuButton: View {
                 CBMenuRow(title: String(localized: "New Agent"), symbol: "person.crop.circle.badge.plus") {
                     _ = model.createAgent()
                 }
+                CBMenuRow(title: String(localized: "New Coding Agent"), symbol: "hammer") {
+                    if let entry = AgentCatalog.entry(key: "builder") { _ = model.addCatalogAgent(entry) }
+                }
+                CBMenuRow(title: String(localized: "Agent Templates…"), symbol: "square.grid.2x2") {
+                    model.openMarketplace(.agents)
+                }
             }
         }
         .help("New")

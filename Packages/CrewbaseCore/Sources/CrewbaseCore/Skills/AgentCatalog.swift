@@ -13,7 +13,10 @@ public struct CatalogAgent: Sendable, Hashable, Identifiable {
     public var instructions: String
     /// Catalog skill slugs installed and assigned when the agent is added.
     public var skills: [String]
+    /// Developer for the Coding Agent (PRD 7.18): it asks for a project when added.
+    public var permission: Permission = .standard
     public var id: String { key }
+    public var isCoding: Bool { permission == .developer }
 
     public var skillNames: [String] { skills.compactMap { SkillCatalog.entry(slug: $0)?.name } }
 }
@@ -27,6 +30,11 @@ public enum AgentCatalog {
     public static var featured: [CatalogAgent] { all.filter { $0.category == featuredCategory } }
 
     public static let all: [CatalogAgent] = [
+        CatalogAgent(key: "builder", name: "Builder", avatar: "🛠️", color: "#A78BFA", category: "Featured",
+                     title: "Codes in your repos",
+                     summary: "Edits code, runs the tests and the app, commits and opens pull requests.",
+                     instructions: "Your one job: make code changes that work. Keep changes small and focused, match the repo's style, and check your work by running the tests and the app before you report back.",
+                     skills: ["self-check"], permission: .developer),
         CatalogAgent(key: "researcher", name: "Researcher", avatar: "🔭", color: "#60A5FA", category: "Featured",
                      title: "Answers research questions with sources",
                      summary: "Searches the web, compares sources and writes cited briefs.",
@@ -74,6 +82,11 @@ extension AppDatabase {
         let agent = try createAgent(name: entry.name, provider: provider, model: model, avatar: entry.avatar, color: entry.color,
                                     title: entry.title, summary: entry.summary, instructions: entry.instructions,
                                     spaceId: space?.id)
+        if entry.permission != .standard {
+            var coding = agent
+            coding.permission = entry.permission
+            try updateAgentProfile(coding)
+        }
         for slug in entry.skills {
             if let skill = try installCatalogSkill(slug: slug) {
                 try setSkillAssigned(true, agentId: agent.id, skillId: skill.id)

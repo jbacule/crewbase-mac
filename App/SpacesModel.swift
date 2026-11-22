@@ -53,6 +53,8 @@ enum InspectorPage: Hashable {
     case main, profile, instructions, memories, skills
     // Phase 11 (PRD 7.3.4)
     case backupModels, chatColor, permissions, folders, advanced, notifyMe
+    // Phase 15 (PRD 7.18)
+    case code
 }
 
 enum MainSheet: Identifiable {
@@ -83,12 +85,15 @@ enum MainSheet: Identifiable {
     case viewer(ViewerItem)
     /// Send to Channel: an optional note, then Send.
     case sendToChannel(message: ChatMessage, agentId: String, channelId: String)
+    /// New Coding Chat (PRD 7.18): project, worktree or checkout, branch and the task.
+    case newCodingChat(agentId: String)
 
     var id: String {
         switch self {
         case let .moveAgent(a, s): "move-\(a)-\(s ?? "personal")"
         case .deleteAgent(let a): "delete-\(a)"
         case .newSpace: "new-space"
+        case .newCodingChat(let a): "new-coding-chat-\(a)"
         case .newChannel(let space): "new-channel-\(space ?? "personal")"
         case .deleteChannel(let id): "delete-channel-\(id)"
         case .deleteChannelHistory(let id): "delete-channel-history-\(id)"

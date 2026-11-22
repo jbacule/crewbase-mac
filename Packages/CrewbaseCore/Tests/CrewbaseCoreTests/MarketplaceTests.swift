@@ -124,9 +124,9 @@ final class MarketplaceTests: XCTestCase {
 
     // MARK: Agent catalog
 
-    func testCatalogHasSevenAgentsWithBundledSkills() {
-        XCTAssertEqual(AgentCatalog.all.count, 7)
-        XCTAssertEqual(AgentCatalog.featured.map(\.key), ["researcher", "reviewer", "planner"])
+    func testCatalogHasEightAgentsWithBundledSkills() {
+        XCTAssertEqual(AgentCatalog.all.count, 8)
+        XCTAssertEqual(AgentCatalog.featured.map(\.key), ["builder", "researcher", "reviewer", "planner"])
         XCTAssertEqual(Set(AgentCatalog.all.map(\.category)), Set([AgentCatalog.featuredCategory] + AgentCatalog.categories))
         for entry in AgentCatalog.all {
             XCTAssertEqual(entry.skillNames.count, entry.skills.count, "\(entry.key) uses only bundled skills")

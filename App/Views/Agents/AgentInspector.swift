@@ -53,6 +53,7 @@ struct AgentInspector: View {
                     case .folders: FoldersPage(agent: agent)
                     case .advanced: AdvancedPage(agent: agent)
                     case .notifyMe: NotifyMePage(agent: agent)
+                    case .code: CodePage(agent: agent)
                     }
                 }
                 .padding(16)
@@ -75,6 +76,7 @@ struct AgentInspector: View {
         case .folders: String(localized: "Folders")
         case .advanced: String(localized: "Advanced")
         case .notifyMe: String(localized: "Notify Me")
+        case .code: String(localized: "Code")
         }
     }
 }
@@ -174,10 +176,24 @@ private struct InspectorMain: View {
                 }
             }
 
+            CBSectionLabel(String(localized: "Code"), narrow: true).padding(.top, 16).padding(.bottom, 7)
+            CBCard {
+                InspectorRow(title: String(localized: "Project"),
+                             value: agent.projectPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? String(localized: "None")) {
+                    model.inspectorPage = .code
+                }
+                if agent.projectPath != nil {
+                    CBDivider()
+                    InspectorRow(title: String(localized: "New Chats Start In"),
+                                 value: agent.worktreeByDefault ? String(localized: "New Worktree") : String(localized: "Checkout")) {
+                        model.inspectorPage = .code
+                    }
+                }
+            }
+
             CBSectionLabel(String(localized: "Rules"), narrow: true).padding(.top, 16).padding(.bottom, 7)
             CBCard {
-                InspectorRow(title: String(localized: "Permissions"),
-                             value: agent.permission == .full ? String(localized: "Full Access") : String(localized: "Standard")) {
+                InspectorRow(title: String(localized: "Permissions"), value: agent.permission.title) {
                     model.inspectorPage = .permissions
                 }
                 CBDivider()

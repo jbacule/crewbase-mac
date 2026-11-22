@@ -137,6 +137,10 @@ public struct ChannelMessageMeta: Codable, Sendable, Hashable {
     public var reason: ChannelRouteReason?
     public var delivered: [String]?
     public var replyTo: ChannelReplyRef?
+    /// A coding handoff (PRD 7.18): the member's coding chat this row is about.
+    public var codingThreadId: String?
+    /// Which round of the lead's review this row belongs to.
+    public var handoffRound: Int?
 
     public init(runId: String? = nil, model: String? = nil, provider: ProviderID? = nil, status: RunStatus? = nil,
                 error: String? = nil, errorDetail: String? = nil, durationMs: Int64? = nil, steps: [Step]? = nil,
