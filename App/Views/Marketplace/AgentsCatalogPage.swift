@@ -20,7 +20,8 @@ struct AgentsCatalogPage: View {
                     .help("New agents go into the space chosen in the agents list.")
                 }
                 CBSectionLabel(String(localized: "Featured"))
-                HStack(alignment: .top, spacing: 14) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 14, alignment: .top)], alignment: .leading,
+                          spacing: 14) {
                     ForEach(AgentCatalog.featured) { entry in FeaturedAgentCard(entry: entry) }
                 }
                 ForEach(AgentCatalog.categories, id: \.self) { category in

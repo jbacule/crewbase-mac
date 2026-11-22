@@ -38,6 +38,7 @@ public struct RunCommandInput: Sendable {
 
 /// Builds CLI arguments per PRD 7.2, ported from reference/web/server/runner.js.
 public enum CommandBuilder {
+    public static let noAttributionSettings = #"{"includeCoAuthoredBy":false,"attribution":{"commit":"","pr":""}}"#
     public static let standardClaudeTools = ["mcp__crewbase", "Read", "Glob", "Grep", "WebSearch", "WebFetch",
                                              "Skill", "Write", "Edit"]
 
@@ -49,11 +50,19 @@ public enum CommandBuilder {
                         "--include-partial-messages", "--model", agent.model,
                         "--append-system-prompt", input.systemPrompt]
             if let effort = agent.effort, !effort.isEmpty { args += ["--effort", effort] }
+            // Claude Code signs commits and PRs by default; Crewbase's coding agents never add attribution.
+            if agent.permission != .standard { args += ["--settings", CommandBuilder.noAttributionSettings] }
             if let mcp = input.mcpConfig { args += ["--mcp-config", mcp] }
             if !input.useMyClaudeSetup { args += ["--setting-sources", "project,local", "--strict-mcp-config"] }
-            if agent.permission == .full {
+            switch agent.permission {
+            case .full:
                 args += ["--permission-mode", "bypassPermissions"]
-            } else {
+            case .developer:
+                // Commands and writes outside the allowed tools go through Crewbase's permission tool,
+                // which runs safe ones at once and asks the person about the rest (PRD 7.18).
+                args += ["--permission-mode", "acceptEdits", "--allowedTools"] + standardClaudeTools
+                if input.mcpConfig != nil { args += ["--permission-prompt-tool", CommandApprovalTools.claudeName] }
+            case .standard:
                 args += ["--permission-mode", "acceptEdits", "--allowedTools"] + standardClaudeTools
             }
             for dir in input.addedDirs { args += ["--add-dir", dir] }
@@ -77,6 +86,8 @@ public enum CommandBuilder {
             } else if first {
                 args += ["-s", "workspace-write"]
             }
+            // Developer: commands may reach the network (installs, git push), still inside the sandbox.
+            if agent.permission == .developer { args += ["-c", "sandbox_workspace_write.network_access=true"] }
             if first {
                 args += ["-C", input.workspace]
                 for dir in input.addedDirs { args += ["--add-dir", dir] }
@@ -107,6 +118,51 @@ public enum CommandBuilder {
     }
 }
 
+/// The repo a coding run works in, as the system prompt shows it (PRD 7.18).
+public struct CodingPromptContext: Sendable, Hashable {
+    public var workDir: String
+    public var projectName: String
+    public var branch: String?
+    public var baseBranch: String?
+    public var isWorktree: Bool
+    /// The channel a handed-off coding chat reports back to.
+    public var handoffChannel: String?
+
+    public init(workDir: String, projectName: String, branch: String? = nil, baseBranch: String? = nil,
+                isWorktree: Bool = false, handoffChannel: String? = nil) {
+        self.workDir = workDir
+        self.projectName = projectName
+        self.branch = branch
+        self.baseBranch = baseBranch
+        self.isWorktree = isWorktree
+        self.handoffChannel = handoffChannel
+    }
+
+    public var promptSection: String {
+        var place = "You code in the git repo \(projectName) at \(workDir)"
+        if isWorktree, let branch {
+            place += ", a worktree on branch `\(branch)`" + (baseBranch.map { " made from `\($0)`" } ?? "")
+                + ". Commit to this branch and don't switch branches."
+        } else if let branch {
+            place += ", the main checkout on `\(branch)`. Stay on this branch unless the person asks."
+        } else {
+            place += "."
+        }
+        var lines = ["\n## Coding", place, "How to work:",
+            "- Read the repo's CLAUDE.md, AGENTS.md or CONTRIBUTING first when there is one; its rules win over these.",
+            "- Make the change, then build and run the tests before you say it works. Say what you ran and the result.",
+            "- For a UI change, run the app and look at the result. For web, start the dev server with start_dev_server (not in the background yourself), check pages with preview_page, then show the screenshot with attach_file. For Mac or iOS apps, build and run them and use a screenshot.",
+            "- Commit with Conventional Commits: `type(scope): description`, imperative, lowercase, no trailing period, about 72 characters. Never add AI attribution or Co-Authored-By lines to commits or PRs.",
+            "- Push and open the PR with `gh pr create` when the task asks for it. Pushing, opening or merging PRs, deleting files and anything outside the project show the person an Allow card automatically: just run the command. If it's denied, stop and ask.",
+            "- Never read or change .env files; tell the person the variable to set instead.",
+            "- End with a short summary: what changed, what you checked, and the branch or PR link."]
+        if let handoffChannel {
+            lines.append("- The channel lead of \(handoffChannel) handed you this work. Your final message is posted there as your report, so keep it short and complete.")
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
 /// The client space an agent works in, as the system prompt shows it.
 public struct SpacePromptContext: Sendable, Hashable {
     public var name: String
@@ -128,7 +184,8 @@ public enum SystemPromptBuilder {
                              timeZone: TimeZone = .current, now: Date = Date(),
                              space: SpacePromptContext? = nil,
                              connectedApps: [String] = [], toolServerAvailable: Bool = false,
-                             skills: [(name: String, body: String)] = [], sharedFolder: String? = nil) -> String {
+                             skills: [(name: String, body: String)] = [], sharedFolder: String? = nil,
+                             coding: CodingPromptContext? = nil) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US")
         formatter.timeZone = timeZone
@@ -145,6 +202,7 @@ public enum SystemPromptBuilder {
             parts.append("\n## Client: \(space.name)\n"
                          + (brief.isEmpty ? "You work for \(space.name). Keep this client's work separate from other clients." : brief))
         }
+        if let coding { parts.append(coding.promptSection) }
         if !agent.instructions.isEmpty { parts.append("\n## Instructions from the user\n\(agent.instructions)") }
         if !memories.isEmpty {
             parts.append("\n## What you remember about the user\n" + memories.map { "- \($0)" }.joined(separator: "\n"))

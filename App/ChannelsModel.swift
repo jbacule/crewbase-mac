@@ -261,7 +261,12 @@ extension AppModel {
         channelError = nil
         let replyTo = channelReplyTo.removeValue(forKey: channelId)
         channelSending.insert(channelId)
-        let service = ChannelService(database: db, queue: queue)
+        var service = ChannelService(database: db, queue: queue)
+        // Coding handoffs (PRD 7.18) run on their own, so the channel stays free while a member codes.
+        let runner = ChannelService(database: db, queue: queue)
+        service.onHandoff = { started in
+            Task { await runner.runHandoff(started) }
+        }
         channelSendTasks[channelId] = Task { [weak self] in
             do {
                 let result = try await service.send(channelId: channelId, text: text, replyTo: replyTo) { threadId, _ in

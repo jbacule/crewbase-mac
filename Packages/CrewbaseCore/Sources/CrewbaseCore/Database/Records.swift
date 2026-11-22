@@ -7,6 +7,9 @@ public func newID() -> String { UUID().uuidString.lowercased() }
 
 public enum Permission: String, Codable, Sendable, CaseIterable {
     case standard
+    /// Runs commands in its project; risky ones (push, PRs, deleting, outside the project) ask first
+    /// (PRD 7.18).
+    case developer
     case full
 }
 
@@ -71,6 +74,15 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
     public var notifyLevel: NotifyLevel
     /// Computer Use (PRD 7.16): the tool server offers screenshot, click and type tools. Off by default.
     public var computerUse: Bool
+    // Coding (PRD 7.18)
+    /// The git repo the agent codes in; nil means no project (coding off).
+    public var projectPath: String?
+    /// New coding chats start in a new worktree (else in the checkout).
+    public var worktreeByDefault: Bool
+    /// Paths relative to the repo copied into each new worktree (never `.env` files).
+    public var worktreeCopyFiles: [String]
+    /// Command prefixes this agent may run without asking (Always Allow), e.g. "git push".
+    public var allowedCommands: [String]
 
     public init(
         id: String = newID(), spaceId: String? = nil, name: String, title: String = "", summary: String = "",
@@ -82,9 +94,14 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
         listOrder: Int? = nil, chatColor: String? = nil, backupModels: [BackupModel] = [],
         askBeforeSwitching: Bool = true, whileWorking: WhileWorking = .default, extraFolders: [String] = [],
         excludedFolders: [String] = [], autoNewChat: Bool = false, showPlanFirst: Bool = false,
-        notifyLevel: NotifyLevel = .all, computerUse: Bool = false
+        notifyLevel: NotifyLevel = .all, computerUse: Bool = false, projectPath: String? = nil,
+        worktreeByDefault: Bool = true, worktreeCopyFiles: [String] = [], allowedCommands: [String] = []
     ) {
         self.computerUse = computerUse
+        self.projectPath = projectPath
+        self.worktreeByDefault = worktreeByDefault
+        self.worktreeCopyFiles = worktreeCopyFiles
+        self.allowedCommands = allowedCommands
         self.chatColor = chatColor
         self.backupModels = backupModels
         self.askBeforeSwitching = askBeforeSwitching
@@ -140,12 +157,39 @@ public struct ChatThread: Codable, Sendable, Hashable, Identifiable, FetchableRe
     /// A transcript the next run without a session starts with (Branch from Here); cleared once the
     /// thread has a session.
     public var seedTranscript: String?
+    // Coding chats (PRD 7.18)
+    /// The folder runs start in: the worktree, or the repo for a coding chat in the checkout.
+    public var workDir: String?
+    /// The repo the coding chat belongs to.
+    public var projectPath: String?
+    public var branch: String?
+    public var baseBranch: String?
+    /// Set when Crewbase made a worktree for this chat (removed with Remove Worktree).
+    public var worktreePath: String?
+    /// The pull request opened from this chat, once known.
+    public var prURL: String?
+    /// A coding chat a channel lead handed work to: the channel it reports back to.
+    public var handoffChannelId: String?
+    /// Lead review rounds so far in a handoff (capped at `CodingHandoff.maxRounds`).
+    public var handoffRound: Int
+
+    public var isCoding: Bool { projectPath != nil }
 
     public init(id: String = newID(), agentId: String, title: String = ChatThread.defaultTitle,
                 provider: ProviderID?, sessionId: String? = nil, source: ThreadSource = .chat,
                 channelId: String? = nil, createdAt: Int64 = nowMillis(), updatedAt: Int64 = nowMillis(),
-                seedTranscript: String? = nil) {
+                seedTranscript: String? = nil, workDir: String? = nil, projectPath: String? = nil,
+                branch: String? = nil, baseBranch: String? = nil, worktreePath: String? = nil, prURL: String? = nil,
+                handoffChannelId: String? = nil, handoffRound: Int = 0) {
         self.seedTranscript = seedTranscript
+        self.workDir = workDir
+        self.projectPath = projectPath
+        self.branch = branch
+        self.baseBranch = baseBranch
+        self.worktreePath = worktreePath
+        self.prURL = prURL
+        self.handoffChannelId = handoffChannelId
+        self.handoffRound = handoffRound
         self.id = id
         self.agentId = agentId
         self.title = title

@@ -12,6 +12,8 @@ struct MainSheetView: View {
             MoveAgentSheet(agentId: agentId, spaceId: spaceId)
         case .deleteAgent(let agentId):
             DeleteAgentSheet(agentId: agentId)
+        case .newCodingChat(let agentId):
+            NewCodingChatSheet(agentId: agentId)
         case .newSpace:
             NewSpaceSheet { model.mainSheet = nil } created: { space in
                 model.spaceFilter = .space(space.id)

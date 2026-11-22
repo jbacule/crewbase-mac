@@ -526,6 +526,40 @@ public final class AppDatabase: Sendable {
                                arguments: [id, index])
             }
         }
+        // Phase 15 (PRD 7.18): coding agents. An agent's project and rules, coding chats' folders and
+        // branches, and the tool server's queue of commands waiting for the person's Allow.
+        m.registerMigration("v12-coding") { db in
+            try db.alter(table: "agent") { t in
+                t.add(column: "projectPath", .text)
+                t.add(column: "worktreeByDefault", .boolean).notNull().defaults(to: true)
+                t.add(column: "worktreeCopyFiles", .text).notNull().defaults(to: "[]")
+                t.add(column: "allowedCommands", .text).notNull().defaults(to: "[]")
+            }
+            try db.alter(table: "thread") { t in
+                t.add(column: "workDir", .text)
+                t.add(column: "projectPath", .text)
+                t.add(column: "branch", .text)
+                t.add(column: "baseBranch", .text)
+                t.add(column: "worktreePath", .text)
+                t.add(column: "prURL", .text)
+                t.add(column: "handoffChannelId", .text)
+                t.add(column: "handoffRound", .integer).notNull().defaults(to: 0)
+            }
+            try db.create(table: "commandRequest") { t in
+                t.primaryKey("id", .text)
+                t.column("agentId", .text).notNull()
+                t.column("threadId", .text)
+                t.column("messageId", .text)
+                t.column("toolName", .text).notNull()
+                t.column("input", .text).notNull().defaults(to: "{}")
+                t.column("summary", .text).notNull().defaults(to: "")
+                t.column("reason", .text)
+                t.column("rule", .text)
+                t.column("status", .text).notNull().indexed()
+                t.column("createdAt", .integer).notNull()
+                t.column("updatedAt", .integer).notNull()
+            }
+        }
         return m
     }
 }
@@ -738,8 +772,9 @@ extension AppDatabase {
     }
 
     static func fetchMainThread(_ db: Database, agentId: String) throws -> ChatThread? {
+        // Coding chats are always side threads (PRD 7.18).
         try ChatThread.filter(Column("agentId") == agentId && Column("channelId") == nil
-                              && Column("source") == ThreadSource.chat.rawValue)
+                              && Column("source") == ThreadSource.chat.rawValue && Column("projectPath") == nil)
             .order(Column("createdAt"), Column("rowid")).fetchOne(db)
     }
 

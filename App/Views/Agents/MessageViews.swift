@@ -61,6 +61,10 @@ struct MessagesList: View {
                         }
                         .id(message.id)
                     }
+                    if !compact, let last = messages.last, last.role == .assistant, !last.isStreaming,
+                       let thread = model.codingThread(last.threadId) {
+                        CodingChangesCard(thread: thread, token: last.id)
+                    }
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .frame(maxWidth: 760)
@@ -287,6 +291,9 @@ struct AgentReply: View {
             }
             if let prompt = model.computerAllowPrompts[message.id] {
                 ComputerAllowCard(prompt: prompt)
+            }
+            ForEach(model.commandPrompts.filter { $0.messageId == message.id }) { request in
+                CommandAllowCard(request: request)
             }
             if let notice = message.meta.limit, notice.choice == nil, !message.isStreaming {
                 LimitCard(message: message, notice: notice)

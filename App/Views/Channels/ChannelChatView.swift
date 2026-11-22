@@ -312,6 +312,9 @@ private struct ChannelAgentReply: View {
                             if hovering || menuOpen { actions.offset(x: 8, y: -14) }
                         }
                 }
+                if let threadId = message.meta.codingThreadId, let agentId = message.agentId {
+                    HandoffWorkCard(threadId: threadId, agentId: agentId, round: message.meta.handoffRound ?? 1)
+                }
                 if let error = message.meta.error, !error.isEmpty {
                     RunErrorCard(message: ChatMessage(threadId: "", role: .assistant, content: message.content,
                                                       meta: MessageMeta(provider: message.meta.provider, error: error,

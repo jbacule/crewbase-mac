@@ -145,6 +145,11 @@ extension AppModel {
             selectedThreadByAgent[agent.id] = nil
             area = .agents
             composerFocusToken += 1
+            if entry.isCoding {
+                // A coding agent needs its project first (PRD 7.18).
+                inspectorPage = .code
+                inspectorOpen = true
+            }
             log.info("Catalog agent added key=\(entry.key, privacy: .public) id=\(agent.id, privacy: .public)")
             return agent
         } catch {

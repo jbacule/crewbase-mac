@@ -65,10 +65,17 @@ public enum ToolServer {
         let computer = ComputerTools(database: database, agentId: agentId,
                                      threadId: environment["CREWBASE_THREAD_ID"].flatMap { $0.isEmpty ? nil : $0 },
                                      messageId: environment["CREWBASE_MESSAGE_ID"].flatMap { $0.isEmpty ? nil : $0 })
+        let approval = CommandApprovalTools(database: database, agentId: agentId,
+                                            threadId: environment["CREWBASE_THREAD_ID"].flatMap { $0.isEmpty ? nil : $0 },
+                                            messageId: environment["CREWBASE_MESSAGE_ID"].flatMap { $0.isEmpty ? nil : $0 })
+        let dev = DevTools(database: database, agentId: agentId,
+                           threadId: environment["CREWBASE_THREAD_ID"].flatMap { $0.isEmpty ? nil : $0 },
+                           messageId: environment["CREWBASE_MESSAGE_ID"].flatMap { $0.isEmpty ? nil : $0 })
         let server = Server(name: ToolServerLaunch.serverName, version: "0.1.0",
                             capabilities: .init(tools: .init(listChanged: false)))
         await server.withMethodHandler(ListTools.self) { _ in
-            .init(tools: (tools.tools() + threads.tools() + messages.tools() + apps.tools() + computer.tools())
+            .init(tools: (tools.tools() + threads.tools() + messages.tools() + apps.tools() + computer.tools()
+                           + approval.tools() + dev.tools())
                 .map(Self.mcpTool))
         }
         await server.withMethodHandler(CallTool.self) { params in
@@ -77,7 +84,11 @@ public enum ToolServer {
                 arguments[key] = value.stringValue ?? Self.describe(value)
             }
             let reply: ToolReply
-            if ComputerTools.handles(params.name) {
+            if DevTools.handles(params.name) {
+                reply = await dev.call(params.name, arguments: arguments)
+            } else if CommandApprovalTools.handles(params.name) {
+                reply = await approval.call(arguments: arguments)
+            } else if ComputerTools.handles(params.name) {
                 reply = await computer.call(params.name, arguments: arguments)
             } else if AppTools.handles(params.name) {
                 reply = await apps.call(params.name, arguments: arguments)
@@ -115,6 +126,8 @@ public enum ToolServer {
         if let int = value.intValue { return String(int) }
         if let double = value.doubleValue { return String(double) }
         if let bool = value.boolValue { return String(bool) }
+        // Objects and arrays (the permission tool's `input`) pass through as JSON.
+        if let data = try? JSONEncoder().encode(value) { return String(decoding: data, as: UTF8.self) }
         return ""
     }
 }

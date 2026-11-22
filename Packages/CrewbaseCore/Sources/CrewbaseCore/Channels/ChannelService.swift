@@ -6,6 +6,8 @@ import GRDB
 public struct ChannelService: Sendable {
     public let database: AppDatabase
     public let queue: RunQueue
+    /// Called with each coding handoff once its chat exists; the caller runs it (`runHandoff`).
+    public var onHandoff: @Sendable (CodingHandoff.Started) -> Void = { _ in }
 
     public init(database: AppDatabase, queue: RunQueue) {
         self.database = database
@@ -48,7 +50,15 @@ public struct ChannelService: Sendable {
                 channelId: channelId, role: .system, content: "",
                 meta: ChannelMessageMeta(kind: .assigned, assigned: ids, reason: .assigned)))
             try database.markChannelMessageDelivered(id: user.id, to: ids, reason: .assigned)
-            let replies = await runAll(ids, channel: channel, agents: agents, user: user, onThread: onThread)
+            // Coding members get a coding chat of their own and report back; the lead reviews (PRD 7.18).
+            let coders = ids.filter { id in agents.first { $0.id == id }.map(CodingHandoff.canCode) ?? false }
+            for coder in coders where coder != leadId {
+                if let started = try? startHandoff(coder, leadId: leadId, channel: channel, agents: agents, user: user) {
+                    onHandoff(started)
+                }
+            }
+            let others = ids.filter { !coders.contains($0) || $0 == leadId }
+            let replies = await runAll(others, channel: channel, agents: agents, user: user, onThread: onThread)
             return SendResult(userMessageId: user.id, route: ChannelRoute(agentIds: ids, reason: .assigned),
                               replies: replies)
         }
@@ -98,7 +108,9 @@ public struct ChannelService: Sendable {
             let memories = try database.channelMemories(channelId: channel.id).map(\.text)
             let context = ChannelPromptContext(channelName: channel.name, title: channel.title,
                                                instructions: channel.instructions, members: members, selfId: agentId,
-                                               asLead: asLead, memories: memories, keepMemories: channel.keepMemories)
+                                               asLead: asLead, memories: memories, keepMemories: channel.keepMemories,
+                                               coders: agents.filter { $0.id != agentId && CodingHandoff.canCode($0) }
+                                                .map { "\($0.name) (\(URL(fileURLWithPath: $0.projectPath ?? "").lastPathComponent))" })
             let prompt = ChannelPrompt.build(context, unseen: unseen, message: user.content, replyTo: user.meta.replyTo)
             try database.addUserMessage(threadId: thread.id, text: user.content)
             let result: RunResult

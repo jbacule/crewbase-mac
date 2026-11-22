@@ -126,6 +126,8 @@ extension AppModel {
                 out.append((.agent(agent), task.updatedAt))
             } else if computerAllowPrompts.values.contains(where: { $0.agentId == agent.id }) {
                 out.append((.agent(agent), nowMillis()))
+            } else if let request = commandPrompts.first(where: { $0.agentId == agent.id }) {
+                out.append((.agent(agent), request.createdAt))
             }
         }
         for summary in channels where summary.isUnread && !summary.channel.hidden && !summary.channel.muted
@@ -205,7 +207,7 @@ extension AppModel {
     var needsYouTasks: [TaskRecord] { tasks.filter { $0.status == .needsYou } }
 
     /// Needs You tasks plus agents with an unseen reply.
-    var needsYouCount: Int { needsYouTasks.count + unseenReplies.count + waitingApprovals.count }
+    var needsYouCount: Int { needsYouTasks.count + unseenReplies.count + waitingApprovals.count + commandPrompts.count }
 
     /// Agents with a run in progress, in agents-list order.
     var runningAgents: [Agent] {
