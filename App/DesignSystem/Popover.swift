@@ -377,3 +377,63 @@ extension View {
         }
     }
 }
+
+// MARK: - Toast
+
+/// A short message at the bottom of the window, with an optional action (e.g. Undo).
+struct CBToastMessage: Identifiable {
+    let id = UUID()
+    let text: String
+    var actionTitle: String?
+    var action: (@MainActor () -> Void)?
+    /// Seconds before it goes away on its own.
+    var duration: Double = 6
+    /// Runs when the toast goes away without its action (timed out, closed, or replaced).
+    var onExpire: (@MainActor () -> Void)?
+}
+
+struct CBToast: View {
+    let message: CBToastMessage
+    /// `expired` is false when the action was used.
+    let dismiss: (_ expired: Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(message.text).font(.system(size: 13)).foregroundStyle(Theme.text).lineLimit(1)
+            if let title = message.actionTitle, let action = message.action {
+                Button(title) {
+                    action()
+                    dismiss(false)
+                }
+                .buttonStyle(CBLinkButtonStyle())
+            }
+            Button { dismiss(true) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                .buttonStyle(CBIconButtonStyle(size: 22))
+                .accessibilityLabel("Dismiss")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: Theme.menuRadius, style: .continuous).fill(Theme.panel))
+        .overlay(RoundedRectangle(cornerRadius: Theme.menuRadius, style: .continuous).strokeBorder(Theme.lineStrong))
+        .shadow(color: .black.opacity(0.4), radius: 14, y: 8)
+        .task(id: message.id) {
+            try? await Task.sleep(for: .seconds(message.duration))
+            if !Task.isCancelled { dismiss(true) }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    /// Shows `message` as a toast at the bottom of this view.
+    func cbToast(_ message: CBToastMessage?, dismiss: @escaping (_ expired: Bool) -> Void) -> some View {
+        overlay(alignment: .bottom) {
+            if let message {
+                CBToast(message: message, dismiss: dismiss)
+                    .padding(.bottom, 22)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+}

@@ -10,15 +10,30 @@ struct AgentsView: View {
             AgentsListView()
                 .frame(width: Theme.listWidth)
             Rectangle().fill(Theme.line).frame(width: 1)
-            ChatView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Group {
+                if let channel = model.selectedChannel {
+                    ChannelChatView(channelId: channel.id)
+                } else if let agent = model.selectedAgent {
+                    ChatView(agentId: agent.id)
+                } else {
+                    ContentUnavailableView("No Chat Selected", systemImage: "bubble.left.and.bubble.right",
+                                           description: Text("Pick a chat on the left, or create one with +."))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if model.inspectorOpen, let agent = model.selectedAgent {
                 Rectangle().fill(Theme.line).frame(width: 1)
                 AgentInspector(agent: agent)
                     .frame(width: 300)
                     .transition(.move(edge: .trailing))
+            } else if model.channelInspectorOpen, let channel = model.selectedChannel {
+                Rectangle().fill(Theme.line).frame(width: 1)
+                ChannelInspector(channelId: channel.id)
+                    .frame(width: 300)
+                    .transition(.move(edge: .trailing))
             }
         }
+        .cbToast(model.toast) { model.dismissToast(expired: $0) }
     }
 }
 
@@ -33,14 +48,8 @@ struct AgentsListView: View {
                 CBSearchField(placeholder: String(localized: "Search chats"), text: $model.searchText,
                               focusToken: model.searchFocusToken)
                     .onExitCommand { model.searchText = "" }
-                Button {
-                    _ = model.createAgent()
-                } label: {
-                    Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
-                }
-                .buttonStyle(CBIconButtonStyle(size: 32))
-                .help("New Agent")
-                .accessibilityLabel("New Agent")
+                ChatFilterButton()
+                NewChatMenuButton()
             }
             .padding(.horizontal, 12)
             .frame(height: Theme.headerHeight)
@@ -70,26 +79,8 @@ struct AgentsListView: View {
                                     }
                             }
                         }
-                    } else if model.spaceFilter == .all {
-                        if model.agents.isEmpty, model.activeSpaces.isEmpty {
-                            BrandEmptyState(title: String(localized: "No Agents Yet"),
-                                            message: String(localized: "Create an agent to start chatting with Claude Code or Codex."),
-                                            markSize: 48) {
-                                Button(String(localized: "New Agent")) { _ = model.createAgent() }
-                                    .buttonStyle(.cb(.primary, .small))
-                            }
-                            .padding(.top, 12)
-                        }
-                        ForEach(model.activeSpaces) { space in
-                            SpaceSection(key: space.id, space: space, agents: model.agents(inSpace: space.id))
-                        }
-                        SpaceSection(key: "personal", space: nil, agents: model.agents(inSpace: nil))
                     } else {
-                        let list = model.visibleAgents.filter { model.spaceFilter.includes($0.agent) }
-                        if list.isEmpty {
-                            EmptySpaceHint(spaceId: model.spaceFilter.spaceId)
-                        }
-                        ForEach(list) { AgentListRow(summary: $0) }
+                        ChatListContent()
                     }
                 }
                 .padding(.horizontal, 8)
@@ -161,13 +152,13 @@ private struct SpaceSwitcher: View {
 
 // MARK: - Grouped sections
 
-/// A collapsible group of agents under a space header (or Personal). Dropping an agent on the header
-/// moves it here after a confirmation.
-private struct SpaceSection: View {
+/// A collapsible group of chats (agents and channels) under a space header (or Personal). Dropping an
+/// agent on the header moves it here after a confirmation.
+struct SpaceSection: View {
     @Environment(AppModel.self) private var model
     let key: String
     let space: Space?
-    let agents: [AgentSummary]
+    let entries: [ChatListEntry]
     @State private var targeted = false
     @State private var hovering = false
 
@@ -192,14 +183,14 @@ private struct SpaceSection: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Theme.text.opacity(0.85))
                             .lineLimit(1)
-                        Text("\(agents.count)").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.faint)
+                        Text("\(entries.count)").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.faint)
                         Spacer(minLength: 4)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(CBPlainFocusStyle(radius: 6))
                 .focusEffectDisabled()
-                .accessibilityLabel("\(name), \(agents.count) agents")
+                .accessibilityLabel("\(name), \(entries.count) chats")
                 .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
 
                 CBMenuButton(accessibilityLabel: String(localized: "\(name) Options")) {
@@ -214,6 +205,9 @@ private struct SpaceSection: View {
                         CBMenuRow(title: space == nil ? String(localized: "New Personal Agent")
                                   : String(localized: "New Agent in Space"), symbol: "plus") {
                             _ = model.createAgent(inSpace: .some(space?.id))
+                        }
+                        CBMenuRow(title: String(localized: "New Channel"), symbol: "number") {
+                            model.mainSheet = .newChannel(spaceId: space?.id)
                         }
                         if let space {
                             CBMenuRow(title: String(localized: "Space Settings"), symbol: "gearshape") {
@@ -239,22 +233,33 @@ private struct SpaceSection: View {
                 .strokeBorder(targeted ? Theme.accent.opacity(0.6) : .clear))
             .onHover { hovering = $0 }
             .dropDestination(for: String.self) { items, _ in
-                guard let id = items.compactMap(AgentDrag.agentId).first,
-                      let agent = model.agents.first(where: { $0.id == id })?.agent,
-                      agent.spaceId != space?.id else { return false }
-                model.mainSheet = .moveAgent(agentId: id, toSpace: space?.id)
-                return true
+                model.draggingChatId = nil
+                guard let payload = items.first else { return false }
+                if let id = AgentDrag.agentId(payload), let agent = model.agent(id: id) {
+                    guard agent.spaceId != space?.id else {
+                        model.moveChat(id, before: nil, inSection: space?.id)
+                        return true
+                    }
+                    model.mainSheet = .moveAgent(agentId: id, toSpace: space?.id)
+                    return true
+                }
+                if let id = AgentDrag.channelId(payload), var channel = model.channel(id: id)?.channel {
+                    channel.spaceId = space?.id
+                    model.updateChannel(channel)
+                    return true
+                }
+                return false
             } isTargeted: { targeted = $0 }
 
             if !collapsed {
-                if agents.isEmpty {
-                    Text(space == nil ? String(localized: "No personal agents.") : String(localized: "No agents yet. Drag one here."))
+                if entries.isEmpty {
+                    Text(space == nil ? String(localized: "No personal chats.") : String(localized: "No chats yet. Drag one here."))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.faint)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
                 }
-                ForEach(agents) { AgentListRow(summary: $0) }
+                ForEach(entries) { ChatRow(entry: $0, sectionSpaceId: space?.id) }
             }
         }
     }
@@ -262,10 +267,19 @@ private struct SpaceSection: View {
 
 enum AgentDrag {
     static let prefix = "crewbase-agent:"
+    static let channelPrefix = "crewbase-channel:"
     static func payload(_ id: String) -> String { prefix + id }
+    static func channelPayload(_ id: String) -> String { channelPrefix + id }
+    static func payload(_ entry: ChatListEntry) -> String {
+        entry.kind == .agent ? payload(entry.id) : channelPayload(entry.id)
+    }
     static func agentId(_ payload: String) -> String? {
         payload.hasPrefix(prefix) ? String(payload.dropFirst(prefix.count)) : nil
     }
+    static func channelId(_ payload: String) -> String? {
+        payload.hasPrefix(channelPrefix) ? String(payload.dropFirst(channelPrefix.count)) : nil
+    }
+    static func chatId(_ payload: String) -> String? { agentId(payload) ?? channelId(payload) }
 }
 
 private struct EmptySpaceHint: View {
@@ -284,74 +298,12 @@ private struct EmptySpaceHint: View {
 
 // MARK: - Rows
 
-/// An agent row with selection, drag to another space, and a ••• / right-click menu.
-struct AgentListRow: View {
-    @Environment(AppModel.self) private var model
-    let summary: AgentSummary
-    @State private var hovering = false
-    @State private var menuOpen = false
-
-    var body: some View {
-        let agent = summary.agent
-        AgentRow(summary: summary, selected: summary.id == model.selectedAgentId,
-                 working: model.isAgentBusy(summary.id), spaceColor: model.spaceColor(for: agent),
-                 showMenu: hovering || menuOpen) {
-            menuOpen.toggle()
-        }
-        .onTapGesture { model.selectAgent(summary.id) }
-        .cbKeyboardActivatable(radius: 10) { model.selectAgent(summary.id) }
-        .onHover { hovering = $0 }
-        .overlay(RightClickCatcher { menuOpen = true })
-        .cbPopover(isPresented: $menuOpen) {
-            AgentRowMenu(agent: agent)
-        }
-        .draggable(AgentDrag.payload(agent.id)) {
-            HStack(spacing: 8) {
-                AgentAvatar(emoji: agent.avatar, color: agent.color, size: 26)
-                Text(agent.name).font(.system(size: 13, weight: .semibold))
-            }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 9).fill(Theme.cardRaised))
-        }
-    }
-}
-
-private struct AgentRowMenu: View {
-    @Environment(AppModel.self) private var model
-    let agent: Agent
-
-    var body: some View {
-        CBMenu(width: 230) {
-            CBMenuRow(title: String(localized: "Agent Settings"), symbol: "slider.horizontal.3") {
-                model.selectAgent(agent.id)
-                model.inspectorPage = .main
-                model.inspectorOpen = true
-            }
-            CBMenuRow(title: String(localized: "Reveal Workspace in Finder"), symbol: "folder") {
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: agent.workspaceDir)])
-            }
-            CBMenuSeparator()
-            CBMenuGroupLabel(String(localized: "Move to Space"))
-            ForEach(model.activeSpaces) { space in
-                CBMenuRow(title: space.name, symbol: space.icon, checked: agent.spaceId == space.id) {
-                    if agent.spaceId != space.id { model.mainSheet = .moveAgent(agentId: agent.id, toSpace: space.id) }
-                }
-            }
-            CBMenuRow(title: String(localized: "Personal"), symbol: "person", checked: agent.spaceId == nil) {
-                if agent.spaceId != nil { model.mainSheet = .moveAgent(agentId: agent.id, toSpace: nil) }
-            }
-            CBMenuSeparator()
-            CBMenuRow(title: String(localized: "Delete Agent…"), symbol: "trash", destructive: true) {
-                model.mainSheet = .deleteAgent(agent.id)
-            }
-        }
-    }
-}
-
-private struct AgentRow: View {
+struct AgentRow: View {
     let summary: AgentSummary
     let selected: Bool
     let working: Bool
+    var unread = false
+    var windowOpen = false
     let spaceColor: String?
     let showMenu: Bool
     let openMenu: () -> Void
@@ -365,10 +317,14 @@ private struct AgentRow: View {
                     Text(summary.agent.name)
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
+                    if windowOpen {
+                        Image(systemName: "macwindow").font(.system(size: 10)).foregroundStyle(Theme.faint)
+                            .accessibilityLabel("Open in a window")
+                    }
                     Spacer(minLength: 4)
                     if showMenu {
                         Button(action: openMenu) {
-                            Image(systemName: "ellipsis").font(.system(size: 11, weight: .semibold))
+                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
                         }
                         .buttonStyle(CBIconButtonStyle(size: 20))
                         .accessibilityLabel("\(summary.agent.name) Options")
@@ -392,6 +348,9 @@ private struct AgentRow: View {
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                 }
+            }
+            if unread {
+                Circle().fill(Theme.accent).frame(width: 8, height: 8).accessibilityLabel("Unread")
             }
         }
         .padding(.horizontal, 8)

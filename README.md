@@ -121,11 +121,14 @@ Help › Keyboard Shortcuts (⌘/) shows them in the app.
 
 | Shortcut | Action |
 |---|---|
-| ⌘N / ⇧⌘N | New chat / new agent |
+| ⌘N / ⇧⌘N | New thread / new agent |
+| ⌘T | New thread tab |
+| ⌘W | Close the thread tab (on an agent's main chat, close the window) |
+| ⌃Tab / ⌃⇧Tab | Next / previous thread tab |
 | ⌘1 – ⌘7 | Agents, Tasks, Schedule, Workflows, Usage, Library, Marketplace |
 | ⌘F | Search chats |
 | ⌥⌘↓ / ⌥⌘↑ | Next / previous agent |
-| ⌘. | Stop the running reply |
+| ⌘. | Stop the running reply (in a channel, every member's run) |
 | ⌘, | Settings |
 | Return / ⇧Return | Send / new line |
 | ⌘Return | Run as a background task (dock and composer) |

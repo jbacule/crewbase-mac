@@ -1,0 +1,134 @@
+import Foundation
+import GRDB
+
+/// Sends a person's message to a channel and runs the members who answer (PRD 7.3.3). Each member runs as
+/// itself, through the run queue (so within the agents-at-once limit), in its own thread for the channel.
+public struct ChannelService: Sendable {
+    public let database: AppDatabase
+    public let queue: RunQueue
+
+    public init(database: AppDatabase, queue: RunQueue) {
+        self.database = database
+        self.queue = queue
+    }
+
+    public struct SendResult: Sendable {
+        public var userMessageId: String
+        public var route: ChannelRoute
+        /// Agent rows posted for this message, in the order they finished.
+        public var replies: [ChannelMessage]
+    }
+
+    /// `onThread` is called with each member's channel thread before its run starts.
+    @discardableResult
+    public func send(channelId: String, text raw: String, replyTo: ChannelReplyRef? = nil,
+                     onThread: @escaping @Sendable (_ threadId: String, _ agentId: String) async -> Void = { _, _ in })
+        async throws -> SendResult {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let channel = try database.channel(id: channelId) else { throw ChannelError.notFound }
+        let agents = try database.channelMembers(channelId: channelId)
+        guard agents.count >= Channel.memberRange.lowerBound else { throw ChannelError.memberCount }
+        let members = agents.map(ChannelMemberInfo.init)
+        let user = try database.addChannelMessage(ChannelMessage(channelId: channelId, role: .user, content: text,
+                                                                 meta: ChannelMessageMeta(replyTo: replyTo)))
+        try database.markChannelRead(id: channelId)
+        let route = ChannelRouting.decide(text: text, replyToAgentId: replyTo?.agentId, members: members,
+                                          leadId: channel.leadAgentId)
+        try database.markChannelMessageDelivered(id: user.id, to: route.agentIds, reason: route.reason)
+
+        guard route.reason == .lead, let leadId = route.agentIds.first else {
+            let replies = await runAll(route.agentIds, channel: channel, agents: agents, user: user, onThread: onThread)
+            return SendResult(userMessageId: user.id, route: route, replies: replies)
+        }
+
+        // The lead answers, or hands the message on with a first line `ASSIGN: …`.
+        let turn = await runMember(leadId, asLead: true, channel: channel, agents: agents, user: user, onThread: onThread)
+        if turn.status == .done, case .assign(let ids) = ChannelRouting.parseLeadReply(turn.text, members: members) {
+            try database.addChannelMessage(ChannelMessage(
+                channelId: channelId, role: .system, content: "",
+                meta: ChannelMessageMeta(kind: .assigned, assigned: ids, reason: .assigned)))
+            try database.markChannelMessageDelivered(id: user.id, to: ids, reason: .assigned)
+            let replies = await runAll(ids, channel: channel, agents: agents, user: user, onThread: onThread)
+            return SendResult(userMessageId: user.id, route: ChannelRoute(agentIds: ids, reason: .assigned),
+                              replies: replies)
+        }
+        var answer = turn
+        if turn.status == .done, case .answer(let shown) = ChannelRouting.parseLeadReply(turn.text, members: members) {
+            answer.text = shown
+        }
+        let posted = try post(answer, channelId: channelId, agent: agents.first { $0.id == leadId })
+        return SendResult(userMessageId: user.id, route: route, replies: [posted])
+    }
+
+    // MARK: Members
+
+    struct Turn: Sendable {
+        var agentId: String
+        var text: String
+        var status: RunStatus
+        var meta: MessageMeta
+    }
+
+    private func runAll(_ ids: [String], channel: Channel, agents: [Agent], user: ChannelMessage,
+                        onThread: @escaping @Sendable (String, String) async -> Void) async -> [ChannelMessage] {
+        await withTaskGroup(of: ChannelMessage?.self) { group in
+            for id in ids {
+                group.addTask {
+                    let turn = await runMember(id, asLead: false, channel: channel, agents: agents, user: user,
+                                               onThread: onThread)
+                    return try? post(turn, channelId: channel.id, agent: agents.first { $0.id == id })
+                }
+            }
+            var replies: [ChannelMessage] = []
+            for await reply in group { if let reply { replies.append(reply) } }
+            return replies
+        }
+    }
+
+    /// One member's turn in its channel thread, with the channel preamble and what it hasn't seen yet.
+    func runMember(_ agentId: String, asLead: Bool, channel: Channel, agents: [Agent], user: ChannelMessage,
+                   onThread: @escaping @Sendable (String, String) async -> Void) async -> Turn {
+        do {
+            let thread = try database.channelThread(channelId: channel.id, agentId: agentId)
+            await onThread(thread.id, agentId)
+            let members = agents.map(ChannelMemberInfo.init)
+            let history = try database.channelMessages(channelId: channel.id)
+            let unseen = ChannelPrompt.lines(ChannelPrompt.unseen(history, agentId: agentId, before: user.id),
+                                             members: members)
+            let memories = try database.channelMemories(channelId: channel.id).map(\.text)
+            let context = ChannelPromptContext(channelName: channel.name, title: channel.title,
+                                               instructions: channel.instructions, members: members, selfId: agentId,
+                                               asLead: asLead, memories: memories, keepMemories: channel.keepMemories)
+            let prompt = ChannelPrompt.build(context, unseen: unseen, message: user.content, replyTo: user.meta.replyTo)
+            try database.addUserMessage(threadId: thread.id, text: user.content)
+            let result: RunResult
+            do {
+                result = try await queue.enqueue(agentId: agentId, threadId: thread.id, prompt: prompt, source: .channel)
+            } catch RunQueueError.stopped {
+                return Turn(agentId: agentId, text: "_Stopped._", status: .stopped, meta: MessageMeta(status: .stopped))
+            }
+            let reply = try database.messages(threadId: thread.id).last { $0.role == .assistant }
+            return Turn(agentId: agentId, text: result.text, status: result.status, meta: reply?.meta ?? MessageMeta())
+        } catch {
+            return Turn(agentId: agentId, text: "", status: .error,
+                        meta: MessageMeta(status: .error, error: error.localizedDescription))
+        }
+    }
+
+    @discardableResult
+    func post(_ turn: Turn, channelId: String, agent: Agent?) throws -> ChannelMessage {
+        let meta = ChannelMessageMeta(runId: turn.meta.runId, model: turn.meta.model, provider: turn.meta.provider,
+                                      status: turn.status, error: turn.meta.error, errorDetail: turn.meta.errorDetail,
+                                      durationMs: turn.meta.durationMs, steps: turn.meta.steps,
+                                      agentName: agent?.name, agentAvatar: agent?.avatar, agentColor: agent?.color)
+        return try database.addChannelMessage(ChannelMessage(channelId: channelId, role: .agent, agentId: turn.agentId,
+                                                             content: turn.text, meta: meta))
+    }
+
+    /// Stops every run in the channel.
+    public func stopAll(channelId: String) async {
+        for id in (try? database.channelThreadIds(channelId: channelId)) ?? [] {
+            await queue.stop(threadId: id)
+        }
+    }
+}

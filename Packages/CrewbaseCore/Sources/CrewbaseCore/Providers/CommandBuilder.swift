@@ -132,6 +132,7 @@ public enum SystemPromptBuilder {
         }
         if agent.provider == .claude, toolServerAvailable {
             parts.append("\nWhen the user tells you a lasting preference or fact, or asks you to remember something, call the save_memory tool.")
+            parts.append("You can look through your own other chats with the user: list_threads, search_threads and read_thread. When the user refers to something from another chat or thread, search there instead of guessing.")
             if let space {
                 parts.append("For lasting facts about \(space.name) (their product, people, rules or preferences), call save_space_memory instead, so every agent working for \(space.name) knows them. Use save_memory for facts about the user.")
             }

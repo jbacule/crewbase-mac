@@ -69,6 +69,10 @@ enum MainSheet: Identifiable {
     case editSkill(id: String?)
     case deleteSkill(String)
     case deleteWorkflow(String)
+    /// New Channel; the space defaults to the one the list shows.
+    case newChannel(spaceId: String?)
+    case deleteChannel(String)
+    case deleteChannelHistory(String)
     /// Help › Keyboard Shortcuts.
     case keyboardShortcuts
 
@@ -77,6 +81,9 @@ enum MainSheet: Identifiable {
         case let .moveAgent(a, s): "move-\(a)-\(s ?? "personal")"
         case .deleteAgent(let a): "delete-\(a)"
         case .newSpace: "new-space"
+        case .newChannel(let space): "new-channel-\(space ?? "personal")"
+        case .deleteChannel(let id): "delete-channel-\(id)"
+        case .deleteChannelHistory(let id): "delete-channel-history-\(id)"
         case .deleteFile(let f): "delete-file-\(f.id)"
         case .routine(let id): "routine-\(id ?? "new")"
         case .deleteRoutine(let id): "delete-routine-\(id)"

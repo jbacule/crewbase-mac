@@ -39,10 +39,20 @@ public struct ToolReply: Sendable, Equatable {
 public struct MemoryTools: Sendable {
     public let database: AppDatabase
     public let agentId: String
+    /// Set when the run is a channel run (`CREWBASE_CHANNEL_ID`). With the channel's Keep Memories on,
+    /// `save_memory` stores the memory in the channel.
+    public let channelId: String?
 
-    public init(database: AppDatabase, agentId: String) {
+    public init(database: AppDatabase, agentId: String, channelId: String? = nil) {
         self.database = database
         self.agentId = agentId
+        self.channelId = channelId
+    }
+
+    /// The channel that keeps this run's memories, if any.
+    private func memoryChannel() -> Channel? {
+        guard let channelId, let channel = (try? database.channel(id: channelId)) ?? nil, channel.keepMemories else { return nil }
+        return channel
     }
 
     public static let saveMemory = ToolSpec(
@@ -89,6 +99,13 @@ public struct MemoryTools: Sendable {
 
     func save(_ text: String) throws -> ToolReply {
         let agent = try agent()
+        if let channel = memoryChannel() {
+            switch try database.addMemory(channelId: channel.id, text: text, savedBy: agent.name) {
+            case .saved: return ToolReply("Saved in #\(channel.name). Your other chats don't see it.")
+            case .full(let max): return ToolReply("#\(channel.name)'s memory is full (\(max)). Ask the user which memory to forget.")
+            case .empty: return ToolReply("Nothing to save: the text is empty.", isError: true)
+            }
+        }
         switch try database.addMemory(agentId: agent.id, text: text, savedBy: agent.name) {
         case .saved: return ToolReply("Saved.")
         case .full(let max): return ToolReply("Memory is full (\(max)). Ask the user which memory to forget.")
@@ -111,6 +128,14 @@ public struct MemoryTools: Sendable {
     func list() throws -> ToolReply {
         let agent = try agent()
         var lines = try database.memories(agentId: agent.id).map { "\($0.id): \($0.text)" }
+        if let channelId, let channel = try database.channel(id: channelId) {
+            let kept = try database.channelMemories(channelId: channelId)
+            if !kept.isEmpty {
+                lines.append("")
+                lines.append("Kept in #\(channel.name):")
+                lines += kept.map { "\($0.id): \($0.text)" }
+            }
+        }
         if let spaceId = agent.spaceId, let space = try database.space(id: spaceId) {
             let shared = try database.spaceMemories(spaceId: spaceId)
             if !shared.isEmpty {
@@ -125,7 +150,8 @@ public struct MemoryTools: Sendable {
 
     func forget(_ id: String) throws -> ToolReply {
         let agent = try agent()
-        let own = try database.memories(agentId: agent.id).contains { $0.id == id }
+        let channelOwn = try channelId.map { try database.channelMemories(channelId: $0).contains { $0.id == id } } ?? false
+        let own = try database.memories(agentId: agent.id).contains { $0.id == id } || channelOwn
         guard own else {
             return ToolReply("No memory of yours has that id. Shared client memories are removed in Space Settings.",
                              isError: true)

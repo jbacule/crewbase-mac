@@ -19,6 +19,13 @@ struct MessagesList: View {
     @Environment(\.compactChat) private var compact
     let agent: Agent
     let messages: [ChatMessage]
+    /// Shows a "NEW" divider above the first reply after this time.
+    var newAfter: Int64?
+
+    /// The first reply after `newAfter`, which gets the "NEW" divider.
+    private var firstNew: String? {
+        newAfter.flatMap { after in messages.first { $0.role == .assistant && $0.createdAt > after }?.id }
+    }
 
     private var liveLength: Int {
         messages.last.flatMap { model.live[$0.id]?.text.count } ?? 0
@@ -27,11 +34,14 @@ struct MessagesList: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                // A plain VStack: a LazyVStack with a bottom scroll anchor draws nothing when a chat is shorter
+                // than the window (empty and short threads came up blank).
+                VStack(alignment: .leading, spacing: 18) {
                     if messages.isEmpty {
                         ChatHello(agent: agent)
                     }
                     ForEach(messages) { message in
+                        if message.id == firstNew { NewDivider() }
                         switch message.role {
                         case .user: UserBubble(message: message)
                         case .assistant: AgentReply(message: message, live: message.isStreaming ? model.live[message.id] : nil)
@@ -45,10 +55,23 @@ struct MessagesList: View {
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
+            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: messages.count) { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: liveLength) { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: messages.last?.content.count) { proxy.scrollTo("bottom", anchor: .bottom) }
         }
+    }
+}
+
+/// A thin "NEW" line above the first reply that arrived while the chat was away.
+struct NewDivider: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1)
+            Text("NEW").font(.system(size: 10, weight: .bold)).tracking(0.6).foregroundStyle(Theme.accentText)
+            Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1)
+        }
+        .accessibilityLabel("New messages")
     }
 }
 
@@ -59,8 +82,8 @@ private struct ChatHello: View {
     var body: some View {
         VStack(spacing: 10) {
             AgentAvatar(emoji: agent.avatar, color: agent.color, size: compact ? 44 : 56)
-            Text(agent.name).font(compact ? .title3.weight(.semibold) : .title2.weight(.semibold))
-            Text(agent.title.isEmpty ? (agent.summary.isEmpty ? String(localized: "Ask anything, or hand off a job.") : agent.summary) : agent.title)
+            Text("\(agent.name) is ready.").font(compact ? .title3.weight(.semibold) : .title2.weight(.semibold))
+            Text(agent.summary.isEmpty ? (agent.title.isEmpty ? String(localized: "Ask anything, or hand off a job.") : agent.title) : agent.summary)
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
         }

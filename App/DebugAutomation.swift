@@ -81,6 +81,7 @@ import SwiftUI
 ///   -debugWorkflowReport /tmp/wf.json   write workflows, ids, webhook URLs and runs as JSON
 ///   -debugQuitWhenDone YES              quit after the automation finishes
 ///   Phase 9 arguments (About, shortcuts, Keychain check, canvas keyboard): see DebugPhase9.swift
+///   Phase 10 arguments (channels, thread tabs, chat list filter and row menus): see DebugPhase10.swift
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
 ///                                        shot-2.png, shot-3.png, …) when done
 @MainActor
@@ -107,7 +108,7 @@ enum DebugAutomation {
                       "debugRemoveApps", "debugFakeApp", "debugMarketplace", "debugConnectSheet", "debugAddCatalogAgent",
                       "debugCreateSkill", "debugDeleteSkills", "debugImportSkill", "debugSkillSearch", "debugSkillSheet",
                       "debugVaultItem", "debugDeleteVault", "debugVaultSheet", "debugFallbackOff", "debugAppsReport"]
-            + DebugAutomation.workflowKeys + DebugAutomation.phase9Keys)
+            + DebugAutomation.workflowKeys + DebugAutomation.phase9Keys + DebugAutomation.phase10Keys)
             .contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
                 || popover || snapshot != nil || phase3 else { return }
@@ -115,8 +116,9 @@ enum DebugAutomation {
             while model.selectedAgent == nil { try? await Task.sleep(for: .milliseconds(100)) }
             await runSpaces(model, defaults: defaults)
             await runMarketplaceSetup(model, defaults: defaults)
-            guard let agent = model.selectedAgent else { return }
-            if let modelArg {
+            await runPhase10Setup(model, defaults: defaults)
+            let agent = model.selectedAgent ?? model.agents.first?.agent
+            if let modelArg, let agent {
                 let parts = modelArg.split(separator: ":").map(String.init)
                 if parts.count >= 2, let provider = ProviderID(rawValue: parts[0]) {
                     let effort = parts.count >= 3 ? parts[2] : agent.effort
@@ -125,7 +127,7 @@ enum DebugAutomation {
                     try? await Task.sleep(for: .milliseconds(300))
                 }
             }
-            if let accountArg {
+            if let accountArg, let agent {
                 model.setAgentAccount(agentId: agent.id, accountId: accountArg == "default" ? nil : accountArg)
                 log.info("debug: account set to \(accountArg, privacy: .public)")
                 try? await Task.sleep(for: .milliseconds(300))
@@ -176,8 +178,11 @@ enum DebugAutomation {
             await runUsage(model, defaults: defaults)
             await runMarketplaceScreens(model, defaults: defaults)
             await runWorkflows(model, defaults: defaults)
+            await runPhase10(model, defaults: defaults)
             await runPhase9(model, defaults: defaults)
             if let snapshot {
+                // Another app's "Hide Others" can hide Crewbase mid-run; snapshots need its windows on screen.
+                if NSApp.isHidden { NSApp.unhide(nil) }
                 try? await Task.sleep(for: .seconds(2.5))
                 writeSnapshots(to: snapshot)
             }
@@ -804,6 +809,9 @@ enum DebugAutomation {
 
     static func writeSnapshots(to path: String) {
         let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && $0.frame.width > 40 }
+        if windows.isEmpty {
+            log.info("debug: hidden=\(NSApp.isHidden) active=\(NSApp.isActive) no visible windows to snapshot: \(NSApp.windows.map { "\(type(of: $0)) visible=\($0.isVisible) \(NSStringFromRect($0.frame))" }.joined(separator: "; "), privacy: .public)")
+        }
         let main = windows.first { $0.identifier?.rawValue.hasPrefix("main") == true } ?? windows.first
         let ordered = (main.map { [$0] } ?? []) + windows.filter { $0 !== main }
         let base = (path as NSString).deletingPathExtension

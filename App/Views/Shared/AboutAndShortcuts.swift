@@ -73,7 +73,9 @@ struct KeyboardShortcutsSheet: View {
     private var groups: [(title: String, items: [Shortcut])] {
         [
             (String(localized: "General"), [
-                Shortcut(keys: "⌘N", title: String(localized: "New Chat")),
+                Shortcut(keys: "⌘N  ⌘T", title: String(localized: "New Thread Tab")),
+                Shortcut(keys: "⌘W", title: String(localized: "Close Tab")),
+                Shortcut(keys: "⌃Tab  ⌃⇧Tab", title: String(localized: "Next or Previous Tab")),
                 Shortcut(keys: "⇧⌘N", title: String(localized: "New Agent")),
                 Shortcut(keys: "⌘1 – ⌘7", title: String(localized: "Switch Areas")),
                 Shortcut(keys: "⌘F", title: String(localized: "Search Chats")),

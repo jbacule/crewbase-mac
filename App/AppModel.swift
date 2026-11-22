@@ -68,6 +68,10 @@ final class AppModel {
     var settingsOpen = false
     /// The dialog shown inside Settings.
     var settingsSheet: SettingsSheet?
+    #if DEBUG
+    /// A chat row whose menu opens without a click (debug automation).
+    var debugRowMenuId: String?
+    #endif
     /// Usage area filter set by clicking a usage ring.
     var usageAccountId: String?
     #if DEBUG
@@ -110,9 +114,53 @@ final class AppModel {
     var librarySpaceFilter: SpaceFilter = .all
     var libraryFiles: [LibraryFile] = []
     var libraryPreview: LibraryFile?
-    var selectedAgentId: String?
-    /// The open thread per agent; nil means a new, unsaved chat.
-    var selectedThreadByAgent: [String: String] = [:]
+    var selectedAgentId: String? {
+        didSet { if selectedAgentId != nil { selectedChannelId = nil } }
+    }
+    /// The side thread shown per agent; nil shows the agent's main chat (or its draft thread). Saved, so
+    /// each agent reopens on the thread last viewed.
+    var selectedThreadByAgent: [String: String] = ChatSelectionStore.restoreThreads() {
+        didSet { ChatSelectionStore.saveThreads(selectedThreadByAgent) }
+    }
+    /// Agents showing a draft "New Thread" tab: nothing is saved until the first message is sent.
+    var draftThreadAgents: Set<String> = []
+    /// Each agent's main chat (its first chat thread), once known.
+    var mainThreadByAgent: [String: String] = [:]
+    /// Where the "NEW" divider goes when a chat opened with unseen replies: replies after this time.
+    var newDividerAfter: [String: Int64] = [:]
+    @ObservationIgnored var lastViewedAt: [String: Int64] = [:]
+
+    // Chat list (PRD 7.3.1) and channels (7.3.3)
+    var channels: [ChannelSummary] = []
+    var selectedChannelId: String? {
+        didSet { if selectedChannelId != nil { selectedAgentId = nil } }
+    }
+    var chatFilter: ChatListFilter = ChatSelectionStore.restoreFilter() {
+        didSet { ChatSelectionStore.saveFilter(chatFilter) }
+    }
+    var chatSort: ChatListSort = ChatSelectionStore.restoreSort() {
+        didSet { ChatSelectionStore.saveSort(chatSort) }
+    }
+    var filterPopoverOpen = false
+    var newMenuOpen = false
+    var hiddenSectionOpen = false
+    /// A chat row being dragged (Manual sort and Drag Here to Pin).
+    var draggingChatId: String?
+    var toast: CBToastMessage?
+    /// Agents and channels deleted but still undoable: hidden now, deleted when the toast ends or the app quits.
+    var pendingDeletes: [String: ChatListEntry.Kind] = [:]
+    /// Chats open in their own window (Open in New Window).
+    var openChatWindows: Set<ChatWindowTarget> = []
+    var channelInspectorOpen = false
+    var channelInspectorPage: ChannelInspectorPage = .main
+    /// Channel thread id → channel id, for the per-member "Working…" rows.
+    var channelThreads: [String: String] = [:]
+    /// Channels with a send in progress (routing through the lead, members running).
+    var channelSending: Set<String> = []
+    @ObservationIgnored var channelSendTasks: [String: Task<Void, Never>] = [:]
+    /// The agent message the channel composer replies to.
+    var channelReplyTo: [String: ChannelReplyRef] = [:]
+    var channelError: String?
     var providers: [ProviderID: ProviderStatus] = [:]
 
     var busyThreads: [String: String] = [:] // threadId -> agentId
@@ -139,6 +187,8 @@ final class AppModel {
     @ObservationIgnored var hotKey: GlobalHotKey?
     /// Opens (or brings back) the main window; set by the first scene that appears.
     @ObservationIgnored var openMainWindowAction: (() -> Void)?
+    /// Opens a chat in its own window (set with `openMainWindowAction`).
+    @ObservationIgnored var openChatWindowAction: ((ChatWindowTarget) -> Void)?
     /// Opens the About window (set with `openMainWindowAction`).
     @ObservationIgnored var openAboutAction: (() -> Void)?
     @ObservationIgnored var taskByThread: [String: String] = [:]
@@ -214,7 +264,18 @@ final class AppModel {
 
     var selectedThreadId: String? {
         guard let id = selectedAgentId else { return nil }
-        return selectedThreadByAgent[id]
+        return threadId(for: id)
+    }
+
+    /// The thread an agent's chat shows: nil for a draft (or a main chat not started yet).
+    func threadId(for agentId: String) -> String? {
+        if draftThreadAgents.contains(agentId) { return nil }
+        return selectedThreadByAgent[agentId] ?? mainThreadByAgent[agentId]
+    }
+
+    /// True while the agent shows a side thread or a draft (not its main chat).
+    func isOnSideThread(_ agentId: String) -> Bool {
+        draftThreadAgents.contains(agentId) || selectedThreadByAgent[agentId] != nil
     }
 
     func isAgentBusy(_ agentId: String) -> Bool {
@@ -241,6 +302,7 @@ final class AppModel {
             self.queue = queue
             log.info("Database open at \(db.paths.databaseURL.path, privacy: .public)")
             observeAgents(db)
+            observeChannels(db)
             observeSpaces(db)
             observeAccounts(db)
             observeMarketplace(db)
@@ -309,7 +371,7 @@ final class AppModel {
         case let .finished(threadId, agentId, messageId, status, error):
             busyThreads[threadId] = nil
             if status == .done, taskByThread[threadId] == nil, !routineThreads.contains(threadId),
-               !workflowThreads.contains(threadId),
+               !workflowThreads.contains(threadId), channelThreads[threadId] == nil,
                !isShowing(threadId: threadId, agentId: agentId) {
                 unseenReplies[agentId] = nowMillis()
             }
@@ -326,15 +388,24 @@ final class AppModel {
     // MARK: Selection
 
     func selectAgent(_ id: String?) {
+        if let previous = selectedAgentId, previous != id { lastViewedAt[previous] = nowMillis() }
+        if let id, isAgentUnread(id) { newDividerAfter[id] = lastViewedAt[id] ?? 0 } else if let id { newDividerAfter[id] = nil }
         selectedAgentId = id
         if let id { markSeen(id) }
         guard let id, let db = database else { return }
-        if selectedThreadByAgent[id] == nil, let latest = try? db.threads(agentId: id).first {
-            selectedThreadByAgent[id] = latest.id
+        refreshMainThread(id)
+        // A saved side thread that no longer exists falls back to the main chat.
+        if let side = selectedThreadByAgent[id], (try? db.thread(id: side)) == nil {
+            selectedThreadByAgent[id] = nil
         }
         composerFocusToken += 1
     }
 
+    func refreshMainThread(_ agentId: String) {
+        if let main = try? database?.mainThread(agentId: agentId) { mainThreadByAgent[agentId] = main.id }
+    }
+
+    /// Opens a thread: the main chat, or a side thread as a tab (focusing its tab if already open).
     func openThread(_ threadId: String?, agentId: String) {
         markSeen(agentId)
         // Opening a finished task's chat marks it done (PRD 7.5).
@@ -342,14 +413,28 @@ final class AppModel {
             try? database?.markTaskOpened(id: task.id)
         }
         area = .agents
-        selectedAgentId = agentId
-        selectedThreadByAgent[agentId] = threadId
+        if selectedAgentId != agentId { selectAgent(agentId) }
+        draftThreadAgents.remove(agentId)
+        refreshMainThread(agentId)
+        if let threadId, threadId != mainThreadByAgent[agentId] {
+            selectedThreadByAgent[agentId] = threadId
+            try? database?.addOpenTab(agentId: agentId, threadId: threadId)
+        } else {
+            selectedThreadByAgent[agentId] = nil
+        }
         composerFocusToken += 1
     }
 
+    /// ⌘T / "+": a draft "New Thread" tab. ⌘N does the same.
     func newChat() {
         guard let agentId = selectedAgentId else { return }
+        newThread(agentId: agentId)
+    }
+
+    func newThread(agentId: String) {
         area = .agents
+        if selectedAgentId != agentId { selectAgent(agentId) }
+        draftThreadAgents.insert(agentId)
         selectedThreadByAgent[agentId] = nil
         composerFocusToken += 1
     }
@@ -386,11 +471,25 @@ final class AppModel {
     /// Sends from the main window's composer to the selected agent and thread.
     func send(_ raw: String) {
         guard let agentId = selectedAgentId else { return }
+        send(raw, agentId: agentId)
+    }
+
+    /// Sends from a chat view to the thread the agent shows (a draft or unstarted main chat is created).
+    func send(_ raw: String, agentId: String) {
         sendError = nil
-        if let threadId = send(raw, agentId: agentId, threadId: selectedThreadId, onError: { [weak self] in
+        _ = send(raw, agentId: agentId, threadId: threadId(for: agentId), onError: { [weak self] in
             self?.sendError = $0
-        }) {
+        })
+    }
+
+    /// A thread was just created by a first send: the agent's main chat if it had none, else a side
+    /// thread that opens as a tab in place of the draft.
+    private func threadCreated(_ threadId: String, agentId: String) {
+        refreshMainThread(agentId)
+        draftThreadAgents.remove(agentId)
+        if mainThreadByAgent[agentId] != threadId {
             selectedThreadByAgent[agentId] = threadId
+            try? database?.addOpenTab(agentId: agentId, threadId: threadId)
         }
     }
 
@@ -409,6 +508,7 @@ final class AppModel {
             let attachments = try LibraryScanner.copyIntoUploads(files, workspace: URL(fileURLWithPath: agent.workspaceDir))
             pendingAttachments[agentId] = nil
             let target = try threadId ?? db.createThread(agentId: agentId).id
+            if threadId == nil { threadCreated(target, agentId: agentId) }
             if busyThreads[target] != nil { return target }
             busyThreads[target] = agentId
             markSeen(agentId)
@@ -467,6 +567,10 @@ final class AppModel {
     }
 
     func stop() {
+        if let channelId = selectedChannelId {
+            stopChannel(channelId)
+            return
+        }
         guard let threadId = selectedThreadId else { return }
         stop(threadId: threadId)
     }

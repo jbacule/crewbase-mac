@@ -199,7 +199,7 @@ extension AppModel {
 
     /// Posts the Needs You or Failed notification for a task that just ended.
     func taskEnded(_ task: TaskRecord, status: TaskStatus, summary: String) {
-        guard status == .needsYou || status == .failed, let agent = agent(id: task.agentId) else { return }
+        guard status == .needsYou || status == .failed, let agent = agent(id: task.agentId), !agent.muted else { return }
         let title = status == .needsYou ? String(localized: "\(agent.name) finished a task")
                                         : String(localized: "\(agent.name)'s task failed")
         let body = summary.isEmpty ? task.prompt : summary
