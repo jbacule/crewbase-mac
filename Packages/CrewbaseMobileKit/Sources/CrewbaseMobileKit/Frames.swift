@@ -78,6 +78,8 @@ public enum MFrame: Codable, Sendable, Hashable {
     case runStarted(chat: ChatRef, messageId: String, agentId: String)
     case runDelta(chat: ChatRef, messageId: String, text: String)
     case runStep(chat: ChatRef, messageId: String, step: MStep)
+    /// The run's whole plan checklist, sent each time it changes. Older phones drop it.
+    case runPlan(chat: ChatRef, messageId: String, items: [MPlanItem])
     case runFinished(chat: ChatRef, messageId: String, error: String?)
     case result(id: String, ok: Bool, message: String?, threadId: String?)
     case file(path: String, index: Int, count: Int, data: Data)

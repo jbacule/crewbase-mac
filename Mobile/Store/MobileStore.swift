@@ -20,6 +20,7 @@ struct LiveRun: Equatable {
     var agentId: String
     var text = ""
     var steps: [MStep] = []
+    var plan: [MPlanItem]?
     var done = false
 }
 
@@ -397,6 +398,8 @@ final class MobileStore {
             live[messageId, default: LiveRun(chatKey: ref.key, agentId: "")].text += text
         case let .runStep(ref, messageId, step):
             live[messageId, default: LiveRun(chatKey: ref.key, agentId: "")].steps.append(step)
+        case let .runPlan(ref, messageId, items):
+            live[messageId, default: LiveRun(chatKey: ref.key, agentId: "")].plan = items
         case let .runFinished(_, messageId, runError):
             live[messageId]?.done = true
             if let runError, !runError.isEmpty { error = runError }

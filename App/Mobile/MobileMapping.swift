@@ -95,8 +95,20 @@ extension AppModel {
         }
         let reactions = (extras?.summary(for: m.id) ?? []).map { MReaction(emoji: $0.emoji, count: $0.count, mine: $0.mine) }
         return MMessage(id: m.id, role: role, text: m.content,
-                        steps: (m.meta.steps ?? []).map { MStep(name: $0.name, detail: $0.detail) }, files: files,
+                        steps: (m.meta.steps ?? []).map { MStep(name: $0.name, detail: $0.detail) },
+                        plan: m.meta.plan.map(mobilePlan), files: files,
                         reactions: reactions, streaming: m.isStreaming, error: m.meta.error, createdAt: m.createdAt)
+    }
+
+    static func mobilePlan(_ items: [PlanItem]) -> [MPlanItem] {
+        items.map { item in
+            let status: MPlanItem.Status = switch item.status {
+            case .pending: .pending
+            case .inProgress: .inProgress
+            case .completed: .completed
+            }
+            return MPlanItem(text: item.text, activeForm: item.activeForm, status: status)
+        }
     }
 
     static func mobileMessage(_ m: ChannelMessage) -> MMessage {

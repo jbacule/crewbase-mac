@@ -352,6 +352,7 @@ struct MessageRow: View {
         if let live, live.steps.count > message.steps.count { return live.steps }
         return message.steps
     }
+    private var plan: [MPlanItem] { live?.plan ?? message.plan ?? [] }
     private var streaming: Bool { (live.map { !$0.done } ?? false) || message.streaming }
 
     var body: some View {
@@ -377,6 +378,7 @@ struct MessageRow: View {
                 if isChannel, let a = store.agent(message.agentId ?? live?.agentId) {
                     Text(a.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Color(hex: a.color)).padding(.leading, 4)
                 }
+                if !plan.isEmpty { PlanCard(items: plan, working: streaming) }
                 if !steps.isEmpty || streaming { stepsLine }
                 if showSteps { stepsList }
                 if !text.isEmpty {
