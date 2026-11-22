@@ -166,7 +166,12 @@ final class CodingTests: XCTestCase {
         let args = CommandBuilder.arguments(for: RunCommandInput(agent: agent, prompt: "hi", systemPrompt: "s", resumeId: nil,
                                                                  workspace: "/repo"))
         XCTAssertTrue(args.contains("sandbox_workspace_write.network_access=true"))
+        XCTAssertTrue(args.contains(CommandBuilder.codexPlanToolConfig))
         XCTAssertEqual(args[args.firstIndex(of: "-C")! + 1], "/repo")
+        let standard = Agent(name: "Writer", provider: .codex, model: "default", workspaceDir: "/ws")
+        XCTAssertFalse(CommandBuilder.arguments(for: RunCommandInput(agent: standard, prompt: "hi", systemPrompt: "s",
+                                                                     resumeId: nil, workspace: "/ws"))
+            .contains(CommandBuilder.codexPlanToolConfig))
     }
 
     // MARK: Coding chats

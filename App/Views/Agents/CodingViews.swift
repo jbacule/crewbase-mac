@@ -281,7 +281,8 @@ struct CodingBar: View {
                 Text(URL(fileURLWithPath: thread.projectPath ?? "").lastPathComponent)
             } icon: { Image(systemName: "folder") }
             if let branch = thread.branch {
-                Label { Text(branch).font(.system(size: 12, design: .monospaced)) } icon: { Image(systemName: "arrow.triangle.branch") }
+                Label { Text(branch).font(.system(size: 12, design: .monospaced)).lineLimit(1) } icon: { Image(systemName: "arrow.triangle.branch") }
+                    .fixedSize()
             }
             Text(thread.worktreePath != nil ? String(localized: "Worktree") : String(localized: "Checkout"))
                 .foregroundStyle(Theme.faint)
@@ -289,6 +290,14 @@ struct CodingBar: View {
                 Link(destination: link) {
                     Text("PR #\(link.lastPathComponent)").foregroundStyle(Theme.accentText)
                 }
+            }
+            if let step = model.currentPlanStep(threadId: thread.id) {
+                // The step gives way first: the project, branch and buttons keep their width.
+                Label { Text(step).lineLimit(1).truncationMode(.middle) } icon: { Image(systemName: "checklist") }
+                    .foregroundStyle(Theme.working)
+                    .layoutPriority(-1)
+                    .help(step)
+                    .accessibilityLabel("Plan Step: \(step)")
             }
             Spacer()
             if let server = model.devServers[thread.id] {

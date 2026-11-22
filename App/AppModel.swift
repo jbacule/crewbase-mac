@@ -38,10 +38,11 @@ enum Area: String, CaseIterable, Identifiable {
     static let bottom: [Area] = [.marketplace, .settings]
 }
 
-/// Text and steps received from the run queue but not yet flushed to the database.
+/// Text, steps and plan received from the run queue but not yet flushed to the database.
 struct LiveReply: Equatable {
     var text = ""
     var steps: [Step] = []
+    var plan: [PlanItem]?
 }
 
 let log = Logger(subsystem: "app.crewbase.mac", category: "app")
@@ -170,6 +171,8 @@ final class AppModel {
     /// Settings › Agent Defaults › While Working.
     var whileWorkingDefault: WhileWorking = .queue
     var live: [String: LiveReply] = [:] // messageId -> reply
+    /// The plan of each running thread, for the coding bar, the dock and the island.
+    var livePlans: [String: [PlanItem]] = [:] // threadId -> plan
 
     // Rich messages (PRD 7.3.6)
     /// The message the composer replies to, per agent (only while that thread shows).
@@ -353,6 +356,17 @@ final class AppModel {
         busyThreads.values.contains(agentId)
     }
 
+    /// The plan step a running thread is on, as "Running the tests · 2 of 5".
+    func currentPlanStep(threadId: String) -> String? {
+        guard busyThreads[threadId] != nil, let plan = livePlans[threadId], let item = plan.currentItem else { return nil }
+        return "\(item.label(working: true)) · \(plan.completedCount + 1) of \(plan.count)"
+    }
+
+    /// The plan step of the agent's running thread, if one keeps a plan.
+    func currentPlanStep(agentId: String) -> String? {
+        busyThreads.filter { $0.value == agentId }.keys.sorted().lazy.compactMap { self.currentPlanStep(threadId: $0) }.first
+    }
+
     func isThreadBusy(_ threadId: String?) -> Bool {
         guard let threadId else { return false }
         return busyThreads[threadId] != nil
@@ -440,15 +454,20 @@ final class AppModel {
             busyThreads[threadId] = agentId
             runStartedAt[threadId] = nowMillis()
             live[messageId] = LiveReply()
+            livePlans[threadId] = nil
             if let taskId = taskByThread[threadId] { try? database?.updateTask(id: taskId, status: .working) }
         case let .delta(_, messageId, text):
             live[messageId, default: LiveReply()].text += text
             deltaCounts[messageId, default: 0] += 1
         case let .step(_, messageId, step):
             live[messageId, default: LiveReply()].steps.append(step)
+        case let .plan(threadId, messageId, items):
+            live[messageId, default: LiveReply()].plan = items
+            livePlans[threadId] = items
         case let .finished(threadId, agentId, messageId, status, error):
             busyThreads[threadId] = nil
             runStartedAt[threadId] = nil
+            livePlans[threadId] = nil
             runEnded(threadId: threadId, agentId: agentId, messageId: messageId, status: status)
             if status == .done, taskByThread[threadId] == nil, !routineThreads.contains(threadId),
                !sideThreads.values.contains(threadId),

@@ -260,8 +260,15 @@ struct AgentReply: View {
         return stored
     }
 
+    private var plan: [PlanItem] {
+        live?.plan ?? message.meta.plan ?? []
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if !plan.isEmpty {
+                PlanCard(items: plan, working: message.isStreaming)
+            }
             if !text.isEmpty {
                 RichMarkdownView(text: text, context: RichContext(workspace: agent?.workspaceDir,
                                                                   shared: model.database?.paths.sharedDir.path,

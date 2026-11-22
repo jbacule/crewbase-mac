@@ -213,9 +213,49 @@ public struct Step: Codable, Sendable, Hashable {
     }
 }
 
+public enum PlanStatus: String, Codable, Sendable, Hashable {
+    case pending
+    case inProgress = "in_progress"
+    case completed
+}
+
+/// One item of the plan an agent keeps with its todo tool (Claude's TaskCreate/TaskUpdate or TodoWrite,
+/// Codex's `todo_list`), shown as the plan checklist above the reply.
+public struct PlanItem: Codable, Sendable, Hashable {
+    /// The CLI's own id (Claude's task id), used to apply updates; nil when the CLI has none.
+    public var id: String?
+    public var text: String
+    /// "Running the tests": what the item reads like while it is in progress.
+    public var activeForm: String?
+    public var status: PlanStatus
+
+    public init(id: String? = nil, text: String, activeForm: String? = nil, status: PlanStatus = .pending) {
+        self.id = id
+        self.text = text
+        self.activeForm = activeForm
+        self.status = status
+    }
+
+    /// The item's label: its active form while in progress (when the run is working), else its text.
+    public func label(working: Bool) -> String {
+        if working, status == .inProgress, let activeForm, !activeForm.isEmpty { return activeForm }
+        return text
+    }
+}
+
+extension Array where Element == PlanItem {
+    public var completedCount: Int { filter { $0.status == .completed }.count }
+    /// The item being worked on: the first one in progress.
+    public var currentItem: PlanItem? {
+        first { $0.status == .inProgress }
+    }
+}
+
 public struct MessageMeta: Codable, Sendable, Hashable {
     public var streaming: Bool?
     public var steps: [Step]?
+    /// The latest plan the run kept with its todo tool, if it kept one.
+    public var plan: [PlanItem]?
     public var attachments: [String]?
     public var runId: String?
     public var model: String?
@@ -239,7 +279,8 @@ public struct MessageMeta: Codable, Sendable, Hashable {
                 runId: String? = nil, model: String? = nil, provider: ProviderID? = nil,
                 status: RunStatus? = nil, error: String? = nil, errorDetail: String? = nil,
                 durationMs: Int64? = nil, limit: LimitNotice? = nil, switchedTo: String? = nil,
-                kind: MessageKind? = nil, replyTo: MessageReplyRef? = nil) {
+                kind: MessageKind? = nil, replyTo: MessageReplyRef? = nil, plan: [PlanItem]? = nil) {
+        self.plan = plan
         self.kind = kind
         self.replyTo = replyTo
         self.limit = limit

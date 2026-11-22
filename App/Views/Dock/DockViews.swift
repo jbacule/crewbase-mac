@@ -207,6 +207,8 @@ struct DockAvatarButton: View {
     let action: () -> Void
     @Environment(AppModel.self) private var model
 
+    private var planStep: String? { status == .working ? model.currentPlanStep(agentId: agent.id) : nil }
+
     var body: some View {
         Button(action: action) {
             AgentAvatar(name: agent.name, color: agent.color, size: size,
@@ -223,8 +225,8 @@ struct DockAvatarButton: View {
         }
         .buttonStyle(.plain)
         .focusEffectDisabled()
-        .help(agent.name)
-        .accessibilityLabel(DockStatusDot.label(agent.name, status))
+        .help(planStep.map { "\(agent.name) · \($0)" } ?? agent.name)
+        .accessibilityLabel(DockStatusDot.label(agent.name, status) + (planStep.map { ", \($0)" } ?? ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
