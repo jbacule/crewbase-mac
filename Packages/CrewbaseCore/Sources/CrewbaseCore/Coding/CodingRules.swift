@@ -190,6 +190,45 @@ public enum ApprovalDecision: Equatable, Sendable {
 }
 
 public enum ApprovalPolicy {
+    static let redirect = try! NSRegularExpression(pattern: #"(?:^|\s)\d?>>?\s*([^\s|;&<>]+)"#)
+
+    /// Paths a shell part writes to: redirect targets, `tee` files, the last `cp`/`mv` argument, and
+    /// `touch`/`mkdir` arguments.
+    static func writeTargets(_ part: String) -> [String] {
+        var out: [String] = []
+        let range = NSRange(part.startIndex..., in: part)
+        for match in redirect.matches(in: part, range: range) {
+            if let r = Range(match.range(at: 1), in: part) { out.append(String(part[r])) }
+        }
+        let words = part.split(separator: " ").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\"'")) }
+        guard let first = words.first else { return out }
+        let args = words.dropFirst().filter { !$0.hasPrefix("-") && !$0.contains(">") }
+        switch first {
+        case "tee", "touch", "mkdir": out += args
+        case "cp", "mv": if args.count >= 2, let last = args.last { out.append(last) }
+        default: break
+        }
+        return out.filter { !$0.hasPrefix("&") && !$0.isEmpty }
+    }
+
+    /// True for paths inside a root, or in a temporary or device folder. Relative paths resolve against
+    /// the work folder (the last root).
+    static func inside(_ raw: String, roots: [String]) -> Bool {
+        var path = raw.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+        if path.hasPrefix("$TMPDIR") || path.hasPrefix("${TMPDIR") || path.hasPrefix("/dev/") || path.hasPrefix("/tmp")
+            || path.hasPrefix("/private/tmp") || path.hasPrefix("/var/folders") || path.hasPrefix("/private/var/folders") {
+            return true
+        }
+        if path.hasPrefix("$") { return false }
+        if path.hasPrefix("~/") || path == "~" { path = NSHomeDirectory() + path.dropFirst(1) }
+        guard let base = roots.last else { return false }
+        let resolved = URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: base, isDirectory: true)).standardizedFileURL.path
+        return roots.contains { root in
+            let r = URL(fileURLWithPath: root).standardizedFileURL.path
+            return resolved == r || resolved.hasPrefix(r + "/")
+        }
+    }
+
     /// True when a `cd <dir>` or `git -C <dir>` part points outside every root. Relative paths resolve
     /// against the work folder, the last root.
     static func leavesRoots(_ part: String, roots: [String]) -> Bool {
@@ -222,6 +261,12 @@ public enum ApprovalPolicy {
             // Moving into another folder (`cd ../other-repo`, `git -C …`) asks: it may be another agent's worktree.
             if DeveloperRules.parts(command).contains(where: { leavesRoots($0, roots: roots) }) {
                 return .ask(summary: command, reason: String(localized: "Works in a folder outside the project."), rule: nil)
+            }
+            // Shell writes (`>`, `tee`, `cp`/`mv` targets, `touch`, `mkdir`) outside the project ask, like file writes.
+            if DeveloperRules.parts(command).contains(where: { part in
+                writeTargets(part).contains { !inside($0, roots: roots) }
+            }) {
+                return .ask(summary: command, reason: String(localized: "Writes a file outside the project."), rule: nil)
             }
             let asking = DeveloperRules.parts(command).filter { DeveloperRules.needsAsking($0, allowed: allowed) }
             guard let first = asking.first else { return .allow }

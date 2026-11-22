@@ -182,6 +182,18 @@ extension DebugAutomation {
                 state.agentId = agent.id
                 await p15Wait(model: model, state: state)
             }
+        case "removeRule":
+            guard let agent = p15Agent(parts[0], model), parts.count > 1 else { return }
+            model.changeAgentSettings(agent.id) { $0.allowedCommands.removeAll { $0 == parts[1] } }
+            try? await Task.sleep(for: .milliseconds(500))
+            log.info("debug: p15 rules now \(model.agent(id: agent.id)?.allowedCommands.joined(separator: ",") ?? "-", privacy: .public)")
+        case "sendQueued":
+            // While the chat runs: Queue keeps it until the reply is done.
+            guard let agentId = state.agentId, let threadId = state.threadId else { return }
+            for _ in 0..<100 where !model.isThreadBusy(threadId) { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(4))
+            model.send(arg, agentId: agentId, threadId: threadId) { log.error("debug: p15 send error \($0, privacy: .public)") }
+            log.info("debug: p15 queued=\(model.queuedMessages[threadId]?.count ?? 0) busy=\(model.isThreadBusy(threadId))")
         case "thread":
             // thread:<id prefix>: makes that chat the current one.
             if let agentId = state.agentId ?? p15Agent("Sandbox Builder", model)?.id,
