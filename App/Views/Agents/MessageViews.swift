@@ -120,7 +120,7 @@ private struct ChatHello: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            AgentAvatar(emoji: agent.avatar, color: agent.color, size: compact ? 44 : 56)
+            AgentAvatar(name: agent.name, color: agent.color, size: compact ? 44 : 56)
             Text("\(agent.name) is ready.").font(compact ? .title3.weight(.semibold) : .title2.weight(.semibold))
             Text(agent.summary.isEmpty ? (agent.title.isEmpty ? String(localized: "Ask anything, or hand off a job.") : agent.title) : agent.summary)
                 .foregroundStyle(Theme.muted)

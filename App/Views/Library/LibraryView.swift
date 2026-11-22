@@ -191,7 +191,7 @@ private struct ScopeRow: View {
         } label: {
             HStack(spacing: 9) {
                 if let agent {
-                    AgentAvatar(emoji: agent.avatar, color: agent.color, size: 22, spaceColor: model.spaceColor(for: agent))
+                    AgentAvatar(name: agent.name, color: agent.color, size: 22, spaceColor: model.spaceColor(for: agent))
                 } else if let symbol {
                     Image(systemName: symbol).frame(width: 22).foregroundStyle(selected ? Theme.accentText : Theme.muted)
                 }
@@ -235,7 +235,7 @@ private struct LibraryGridCell: View {
                 Text(file.name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.text)
                     .lineLimit(1).truncationMode(.middle)
                 HStack(spacing: 5) {
-                    if let agent { AgentAvatar(emoji: agent.avatar, color: agent.color, size: 16) }
+                    if let agent { AgentAvatar(name: agent.name, color: agent.color, size: 16) }
                     Text([agent?.name ?? "", RelativeTime.string(fromMillis: Int64(file.modified.timeIntervalSince1970 * 1000))]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.system(size: 11)).foregroundStyle(Theme.faint).lineLimit(1)

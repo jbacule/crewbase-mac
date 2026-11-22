@@ -50,7 +50,7 @@ private struct FeaturedAgentCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            AgentAvatar(emoji: entry.avatar, color: entry.color, size: 44)
+            AgentAvatar(name: entry.name, color: entry.color, size: 44)
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.name).font(.system(size: 15, weight: .semibold))
                 Text(entry.title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.text.opacity(0.85))
@@ -77,7 +77,7 @@ private struct CatalogAgentRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AgentAvatar(emoji: entry.avatar, color: entry.color, size: 36)
+            AgentAvatar(name: entry.name, color: entry.color, size: 36)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(entry.name).font(.system(size: 14, weight: .semibold))

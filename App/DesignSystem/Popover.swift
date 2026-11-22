@@ -1,3 +1,4 @@
+import CrewbaseCore
 import AppKit
 import SwiftUI
 
@@ -213,10 +214,23 @@ struct CBMenuSeparator: View {
 }
 
 /// A menu row: hover fill, check when selected; closes the menu after its action.
+/// The name and color a menu row draws as a space tile.
+struct SpaceTile {
+    let name: String
+    let color: String
+
+    init(_ space: Space?) {
+        name = space?.name ?? String(localized: "Personal")
+        color = space?.color ?? SpaceIcon.personalColor
+    }
+}
+
 struct CBMenuRow: View {
     let title: String
     var subtitle: String?
     var symbol: String?
+    /// A space tile drawn in place of `symbol`.
+    var space: SpaceTile?
     var checked = false
     var destructive = false
     let action: () -> Void
@@ -230,7 +244,9 @@ struct CBMenuRow: View {
             action()
         } label: {
             HStack(spacing: 8) {
-                if let symbol {
+                if let space {
+                    SpaceIcon(name: space.name, color: space.color, size: 16)
+                } else if let symbol {
                     Image(systemName: symbol).frame(width: 16).foregroundStyle(destructive ? Theme.error : Theme.muted)
                 }
                 // Rows never wrap: long titles shrink a little, then truncate (PRD 7.3.5).

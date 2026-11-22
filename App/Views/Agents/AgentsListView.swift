@@ -102,7 +102,11 @@ private struct SpaceSwitcher: View {
         let count = model.visibleAgents.filter { filter.includes($0.agent) }.count
         CBMenuButton(accessibilityLabel: String(localized: "Space: \(title(filter, current))")) {
             HStack(spacing: 8) {
-                Circle().fill(current.map { Color(hexString: $0.color) } ?? Theme.muted).frame(width: 8, height: 8)
+                if filter == .all {
+                    Image(systemName: "square.stack.3d.up").font(.system(size: 11)).foregroundStyle(Theme.muted).frame(width: 16)
+                } else {
+                    SpaceIcon(space: current, size: 16)
+                }
                 Text(title(filter, current)).font(.system(size: 13)).foregroundStyle(Theme.text).lineLimit(1)
                 Spacer(minLength: 4)
                 Text(count == 1 ? String(localized: "1 agent") : String(localized: "\(count) agents"))
@@ -121,15 +125,15 @@ private struct SpaceSwitcher: View {
                 }
                 if !model.activeSpaces.isEmpty {
                     CBMenuSeparator()
-                    CBMenuGroupLabel(String(localized: "Client Spaces"))
+                    CBMenuGroupLabel(String(localized: "Spaces"))
                     ForEach(model.activeSpaces) { space in
-                        CBMenuRow(title: space.name, symbol: space.icon, checked: filter == .space(space.id)) {
+                        CBMenuRow(title: space.name, space: SpaceTile(space), checked: filter == .space(space.id)) {
                             model.spaceFilter = .space(space.id)
                         }
                     }
                 }
                 CBMenuSeparator()
-                CBMenuRow(title: String(localized: "Personal"), symbol: "person", checked: filter == .personal) {
+                CBMenuRow(title: String(localized: "Personal"), space: SpaceTile(nil), checked: filter == .personal) {
                     model.spaceFilter = .personal
                 }
                 CBMenuSeparator()
@@ -178,7 +182,7 @@ struct SpaceSection: View {
                             .rotationEffect(.degrees(collapsed ? -90 : 0))
                             .foregroundStyle(Theme.muted)
                             .frame(width: 10)
-                        SpaceIcon(icon: space?.icon ?? "person", color: space?.color ?? "#9AA3AD", size: 16)
+                        SpaceIcon(space: space, size: 16)
                         Text(name)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Theme.text.opacity(0.85))
@@ -311,7 +315,7 @@ struct AgentRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            AgentAvatar(emoji: summary.agent.avatar, color: summary.agent.color, size: 34, spaceColor: spaceColor)
+            AgentAvatar(name: summary.agent.name, color: summary.agent.color, size: 34, spaceColor: spaceColor)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(summary.agent.name)
@@ -372,7 +376,7 @@ private struct SearchHitRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            AgentAvatar(emoji: hit.agentAvatar, color: hit.agentColor, size: 28)
+            AgentAvatar(name: hit.agentName, color: hit.agentColor, size: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(hit.thread.title)
                     .font(.system(size: 13, weight: .semibold))

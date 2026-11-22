@@ -454,7 +454,7 @@ struct ChatAvatar: View {
         switch entry.kind {
         case .agent:
             if let agent = model.agent(id: entry.id) {
-                AgentAvatar(emoji: agent.avatar, color: agent.color, size: size, spaceColor: model.spaceColor(for: agent))
+                AgentAvatar(name: agent.name, color: agent.color, size: size, spaceColor: model.spaceColor(for: agent))
             }
         case .channel:
             ChannelAvatarStack(members: model.channel(id: entry.id)?.members ?? [], size: size)
@@ -469,15 +469,15 @@ struct ChannelAvatarStack: View {
 
     var body: some View {
         let front = size * 0.7
-        let back = size * 0.65
+        let back = size * 0.6
         ZStack(alignment: .topLeading) {
             if let first = members.first {
-                AgentAvatar(emoji: first.avatar, color: first.color, size: front)
+                AgentAvatar(name: first.name, color: first.color, size: front)
             } else {
                 RoundedRectangle(cornerRadius: front * 0.28).fill(Theme.cardRaised).frame(width: front, height: front)
             }
             if members.count > 1 {
-                AgentAvatar(emoji: members[1].avatar, color: members[1].color, size: back)
+                AgentAvatar(name: members[1].name, color: members[1].color, size: back)
                     .background(RoundedRectangle(cornerRadius: back * 0.28 + 2, style: .continuous).fill(Theme.pane).padding(-2))
                     .offset(x: size - back, y: size - back)
             }
@@ -586,11 +586,11 @@ struct ChatRowMenu: View {
             CBMenuSeparator()
             CBMenuGroupLabel(String(localized: "Move To"))
             ForEach(model.activeSpaces) { space in
-                CBMenuRow(title: space.name, symbol: space.icon, checked: spaceId == space.id) {
+                CBMenuRow(title: space.name, space: SpaceTile(space), checked: spaceId == space.id) {
                     move(to: space.id, current: spaceId)
                 }
             }
-            CBMenuRow(title: String(localized: "Personal"), symbol: "person", checked: spaceId == nil) {
+            CBMenuRow(title: String(localized: "Personal"), space: SpaceTile(nil), checked: spaceId == nil) {
                 move(to: nil, current: spaceId)
             }
             CBMenuSeparator()

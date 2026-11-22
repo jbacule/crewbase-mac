@@ -256,7 +256,7 @@ private struct DockItemRow: View {
     @ViewBuilder private var avatar: some View {
         switch entry {
         case .agent(let agent):
-            AgentAvatar(emoji: agent.avatar, color: agent.color, size: 30, spaceColor: model.spaceColor(for: agent))
+            AgentAvatar(name: agent.name, color: agent.color, size: 30, spaceColor: model.spaceColor(for: agent))
         case .channel(let summary):
             ChannelAvatarStack(members: summary.members, size: 30)
         }

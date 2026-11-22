@@ -483,7 +483,7 @@ private struct NameCell: View {
             switch dimension {
             case .agent:
                 if let agent = model.agent(id: row.key) {
-                    AgentAvatar(emoji: agent.avatar, color: agent.color, size: 20, spaceColor: model.spaceColor(for: agent))
+                    AgentAvatar(name: agent.name, color: agent.color, size: 20, spaceColor: model.spaceColor(for: agent))
                 } else {
                     DeletedAgentAvatar(size: 20)
                 }

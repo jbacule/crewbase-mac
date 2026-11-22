@@ -56,7 +56,7 @@ struct NewChannelSheet: View {
                             }
                         })) {
                             HStack(spacing: 9) {
-                                AgentAvatar(emoji: agent.avatar, color: agent.color, size: 26,
+                                AgentAvatar(name: agent.name, color: agent.color, size: 26,
                                             spaceColor: model.spaceColor(for: agent))
                                 Text(agent.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
                                     .lineLimit(1).fixedSize()

@@ -251,7 +251,7 @@ private struct MemberRow: View {
         let isLead = summary.leadId == agent.id
         let canRemove = summary.members.count > Channel.memberRange.lowerBound
         HStack(spacing: 9) {
-            AgentAvatar(emoji: agent.avatar, color: agent.color, size: 26, spaceColor: model.spaceColor(for: agent))
+            AgentAvatar(name: agent.name, color: agent.color, size: 26, spaceColor: model.spaceColor(for: agent))
             VStack(alignment: .leading, spacing: 1) {
                 Text(agent.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 if isLead { Text("Channel Lead").font(.system(size: 11)).foregroundStyle(Theme.faint) }
@@ -357,7 +357,7 @@ private struct AddChannelMemberPage: View {
                             model.addChannelMember(summary.id, agentId: agent.id)
                         } label: {
                             HStack(spacing: 9) {
-                                AgentAvatar(emoji: agent.avatar, color: agent.color, size: 26,
+                                AgentAvatar(name: agent.name, color: agent.color, size: 26,
                                             spaceColor: model.spaceColor(for: agent))
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(agent.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)

@@ -59,7 +59,7 @@ private struct TaskBox: View {
                 } label: {
                     HStack(spacing: 6) {
                         if let agent {
-                            AgentAvatar(emoji: agent.avatar, color: agent.color, size: 20,
+                            AgentAvatar(name: agent.name, color: agent.color, size: 20,
                                         spaceColor: model.spaceColor(for: agent))
                             Text(agent.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
                         } else {
@@ -163,7 +163,7 @@ private struct AgentMenuRow: View {
             action()
         } label: {
             HStack(spacing: 8) {
-                AgentAvatar(emoji: agent.avatar, color: agent.color, size: 20)
+                AgentAvatar(name: agent.name, color: agent.color, size: 20)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(agent.name).font(.system(size: 13)).foregroundStyle(Theme.text).lineLimit(1)
                     Text(spaceName ?? String(localized: "Personal")).font(.system(size: 11)).foregroundStyle(Theme.faint)
@@ -247,7 +247,7 @@ private struct TaskRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text(meta).font(.system(size: 12)).foregroundStyle(metaColor).lineLimit(1)
                     if let agent {
-                        AgentAvatar(emoji: agent.avatar, color: agent.color, size: 24, spaceColor: model.spaceColor(for: agent))
+                        AgentAvatar(name: agent.name, color: agent.color, size: 24, spaceColor: model.spaceColor(for: agent))
                             .help(agent.name)
                     }
                 }

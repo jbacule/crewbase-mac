@@ -2,7 +2,7 @@ import AppKit
 import CrewbaseCore
 import SwiftUI
 
-/// Settings › Spaces: one client space's settings (PRD 7.13).
+/// Settings › Spaces: one space's settings (PRD 7.13).
 struct SpacesSettingsView: View {
     @Environment(AppModel.self) private var model
 
@@ -15,8 +15,8 @@ struct SpacesSettingsView: View {
                     .id(space.id)
             }
         } else {
-            BrandEmptyState(title: String(localized: "No Client Spaces Yet"),
-                            message: String(localized: "A space groups the agents for one client with their brief, shared memories, default accounts and folder."),
+            BrandEmptyState(title: String(localized: "No Spaces Yet"),
+                            message: String(localized: "A space groups related agents with their brief, shared memories, default accounts and folder."),
                             markSize: 52) {
                 Button(String(localized: "New Space")) { model.settingsSheet = .newSpace }
                     .buttonStyle(.cbPrimary)
@@ -37,7 +37,7 @@ private struct SpaceSettingsPage: View {
         let agentCount = model.agents(inSpace: space.id).count
         VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .center, spacing: 14) {
-                SpaceIcon(icon: space.icon, color: space.color, size: 48)
+                SpaceIcon(space: space, size: 48)
                 VStack(alignment: .leading, spacing: 4) {
                     TextField("", text: $name, prompt: Text("Space Name").foregroundStyle(Theme.faint))
                         .textFieldStyle(.plain)
@@ -56,17 +56,12 @@ private struct SpaceSettingsPage: View {
                     model.updateSpace(next)
                 }), colors: Space.swatches)
             }
-            IconPicker(selection: Binding(get: { space.icon }, set: { icon in
-                var next = space
-                next.icon = icon
-                model.updateSpace(next)
-            }), color: space.color)
 
             HStack(alignment: .top, spacing: 22) {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 6) {
-                        CBSectionLabel(String(localized: "Client Brief"))
-                        CBTextEditor(placeholder: String(localized: "What the client does, their people, rules and tone. Markdown is fine."),
+                        CBSectionLabel(String(localized: "Space Brief"))
+                        CBTextEditor(placeholder: String(localized: "What this space is about: the people, rules and tone. Markdown is fine."),
                                      text: $brief, minHeight: 150, maxHeight: 260)
                         Text("Every agent in this space reads this before its own instructions.")
                             .font(.system(size: 12)).foregroundStyle(Theme.faint)

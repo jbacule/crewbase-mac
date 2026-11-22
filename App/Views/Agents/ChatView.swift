@@ -195,7 +195,7 @@ private struct ChatHeader: View {
                 model.openThread(nil, agentId: agent.id)
             } label: {
                 HStack(spacing: 8) {
-                    AgentAvatar(emoji: agent.avatar, color: agent.color, size: 26, spaceColor: model.spaceColor(for: agent))
+                    AgentAvatar(name: agent.name, color: agent.color, size: 26, spaceColor: model.spaceColor(for: agent))
                     Text(agent.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
                         .lineLimit(1)
                         .truncationMode(.tail)

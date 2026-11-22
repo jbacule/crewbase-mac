@@ -123,7 +123,7 @@ private struct SpaceSidebarRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Circle().fill(Color(hexString: space.color)).frame(width: 8, height: 8)
+                SpaceIcon(space: space, size: 16)
                 Text(space.name).lineLimit(1)
                     .foregroundStyle(space.archived ? Theme.faint : (selected ? Theme.text : Theme.muted))
                 if space.archived {

@@ -209,7 +209,7 @@ struct DockAvatarButton: View {
 
     var body: some View {
         Button(action: action) {
-            AgentAvatar(emoji: agent.avatar, color: agent.color, size: size,
+            AgentAvatar(name: agent.name, color: agent.color, size: size,
                         spaceColor: model.spaceColor(for: agent))
                 .overlay {
                     if selected {
@@ -318,7 +318,7 @@ struct DockFinishedCardView: View {
         if work.isChannel, let summary = model.channel(id: work.chatId) {
             ChannelAvatarStack(members: summary.members, size: 32)
         } else if let agent = model.agent(id: work.chatId) {
-            AgentAvatar(emoji: agent.avatar, color: agent.color, size: 32, spaceColor: model.spaceColor(for: agent))
+            AgentAvatar(name: agent.name, color: agent.color, size: 32, spaceColor: model.spaceColor(for: agent))
         }
     }
 }
@@ -411,7 +411,7 @@ private struct DockChatHeader: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            AgentAvatar(emoji: agent.avatar, color: agent.color, size: 32, spaceColor: model.spaceColor(for: agent))
+            AgentAvatar(name: agent.name, color: agent.color, size: 32, spaceColor: model.spaceColor(for: agent))
             VStack(alignment: .leading, spacing: 1) {
                 Text(agent.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                 Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
@@ -706,7 +706,7 @@ private struct DockPickerRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                AgentAvatar(emoji: agent.avatar, color: agent.color, size: 30, spaceColor: model.spaceColor(for: agent))
+                AgentAvatar(name: agent.name, color: agent.color, size: 30, spaceColor: model.spaceColor(for: agent))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(agent.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
                     Text(detail).font(.system(size: 11.5)).foregroundStyle(Theme.faint).lineLimit(1)
