@@ -41,6 +41,8 @@ public enum CommandBuilder {
     public static let noAttributionSettings = #"{"includeCoAuthoredBy":false,"attribution":{"commit":"","pr":""}}"#
     public static let standardClaudeTools = ["mcp__crewbase", "Read", "Glob", "Grep", "WebSearch", "WebFetch",
                                              "Skill", "Write", "Edit"]
+    /// Claude's todo tools, which Developer runs turn on (`CLAUDE_CODE_ENABLE_TODO_TOOLS`) for the plan checklist.
+    public static let planClaudeTools = ["TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TodoWrite"]
 
     public static func arguments(for input: RunCommandInput) -> [String] {
         let agent = input.agent
@@ -60,7 +62,7 @@ public enum CommandBuilder {
             case .developer:
                 // Commands and writes outside the allowed tools go through Crewbase's permission tool,
                 // which runs safe ones at once and asks the person about the rest (PRD 7.18).
-                args += ["--permission-mode", "acceptEdits", "--allowedTools"] + standardClaudeTools
+                args += ["--permission-mode", "acceptEdits", "--allowedTools"] + standardClaudeTools + planClaudeTools
                 if input.mcpConfig != nil { args += ["--permission-prompt-tool", CommandApprovalTools.claudeName] }
             case .standard:
                 args += ["--permission-mode", "acceptEdits", "--allowedTools"] + standardClaudeTools
@@ -127,9 +129,12 @@ public struct CodingPromptContext: Sendable, Hashable {
     public var isWorktree: Bool
     /// The channel a handed-off coding chat reports back to.
     public var handoffChannel: String?
+    /// Developer agents are asked to keep a plan with their todo tool, shown as the chat's plan checklist.
+    public var keepsPlan: Bool
 
     public init(workDir: String, projectName: String, branch: String? = nil, baseBranch: String? = nil,
-                isWorktree: Bool = false, handoffChannel: String? = nil) {
+                isWorktree: Bool = false, handoffChannel: String? = nil, keepsPlan: Bool = false) {
+        self.keepsPlan = keepsPlan
         self.workDir = workDir
         self.projectName = projectName
         self.branch = branch
@@ -137,6 +142,8 @@ public struct CodingPromptContext: Sendable, Hashable {
         self.isWorktree = isWorktree
         self.handoffChannel = handoffChannel
     }
+
+    public static let planLine = "- Plan checklist: the person follows your progress on a live checklist built from your todo tool. When a task needs three or more steps (most coding tasks: read, change, test, commit), your first action is to create the plan: in Claude Code call TaskCreate once per step (load TaskCreate and TaskUpdate with ToolSearch `select:TaskCreate,TaskUpdate` if they're deferred; older versions have TodoWrite); in Codex call update_plan. Keep 3 to 7 short steps. Then mark each step in progress with TaskUpdate when you start it and completed when it's done. Skip the plan only for a quick answer or a one-line change."
 
     public var promptSection: String {
         var place = "You code in the git repo \(projectName) at \(workDir)"
@@ -151,12 +158,14 @@ public struct CodingPromptContext: Sendable, Hashable {
         var lines = ["\n## Coding", place, "How to work:",
             "- Work only in this repo. Don't read or change other repositories or worktrees, even beside this one; another agent may be working there.",
             "- Read the repo's CLAUDE.md, AGENTS.md or CONTRIBUTING first when there is one; its rules win over these.",
+            CodingPromptContext.planLine,
             "- Make the change, then build and run the tests before you say it works. Say what you ran and the result.",
             "- For a UI change, run the app and look at the result. For web, start the dev server with start_dev_server (not in the background yourself), check pages with preview_page, then show the screenshot with attach_file. For Mac or iOS apps, build and run them and use a screenshot.",
             "- Commit with Conventional Commits: `type(scope): description`, imperative, lowercase, no trailing period, about 72 characters. Never add AI attribution or Co-Authored-By lines to commits or PRs.",
             "- Push and open the PR with `gh pr create` when the task asks for it. Pushing, opening or merging PRs, deleting files and anything outside the project show the person an Allow card automatically: just run the command. If it's denied, stop and ask.",
             "- Never read or change .env files; tell the person the variable to set instead.",
             "- End with a short summary: what changed, what you checked, and the branch or PR link."]
+        if !keepsPlan { lines.removeAll { $0 == CodingPromptContext.planLine } }
         if let handoffChannel {
             lines.append("- The channel lead of \(handoffChannel) handed you this work. Your final message is posted there as your report, so keep it short and complete.")
         }

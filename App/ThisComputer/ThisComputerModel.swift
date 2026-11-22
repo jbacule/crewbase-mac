@@ -178,7 +178,8 @@ extension AppModel {
             if let channelId = channelThreads[threadId] {
                 if seenChannels.insert(channelId).inserted { working.append(IslandSignal(chatId: channelId, at: at)) }
             } else if !sideThreads.values.contains(threadId) {
-                working.append(IslandSignal(chatId: agentId, at: at, threadId: threadId))
+                working.append(IslandSignal(chatId: agentId, text: currentPlanStep(threadId: threadId) ?? "",
+                                            at: at, threadId: threadId))
             }
         }
         var needsYou: [IslandSignal] = []

@@ -11,6 +11,7 @@ import GRDB
 ///     coding:Name|worktree|<task>       New Coding Chat (worktree or checkout), sends the task, waits for the run
 ///     send:<text>                       sends in the current coding chat and waits
 ///     log | snap:<png> | wait:<ms> | open:Name
+///     plan                              logs each running thread's live plan and the coding bar's step
 extension DebugAutomation {
     static let phase15Keys = ["debugP15Steps"]
 
@@ -279,6 +280,12 @@ extension DebugAutomation {
             model.dock?.collapse()
         case "log":
             p15Log(model: model, state: state)
+        case "plan":
+            for (threadId, plan) in model.livePlans {
+                let items = plan.map { "\($0.status.rawValue):\($0.label(working: true))" }.joined(separator: " | ")
+                log.info("debug: p15 plan thread=\(threadId.prefix(8), privacy: .public) step=\(model.currentPlanStep(threadId: threadId) ?? "-", privacy: .public) items=\(items, privacy: .public)")
+            }
+            if model.livePlans.isEmpty { log.info("debug: p15 plan none busy=\(model.busyThreads.count)") }
         case "snap":
             if NSApp.isHidden { NSApp.unhide(nil) }
             try? await Task.sleep(for: .milliseconds(1200))
@@ -350,6 +357,9 @@ extension DebugAutomation {
         for message in (try? model.database?.messages(threadId: threadId)) ?? [] {
             let steps = message.meta.steps?.map { "\($0.name)(\($0.detail.prefix(60)))" }.joined(separator: " | ") ?? ""
             log.info("debug: p15 msg \(message.role.rawValue, privacy: .public) status=\(message.meta.status?.rawValue ?? "-", privacy: .public) steps=\(steps.prefix(900), privacy: .public)")
+            if let plan = message.meta.plan {
+                log.info("debug: p15 msg plan=\(plan.map { "\($0.status.rawValue):\($0.text)" }.joined(separator: " | "), privacy: .public)")
+            }
             log.info("debug: p15 text \(message.content.suffix(700), privacy: .public)")
         }
         if let dir = thread.workDir {

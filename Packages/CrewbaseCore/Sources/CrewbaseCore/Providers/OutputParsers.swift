@@ -72,7 +72,11 @@ public struct RunState: Sendable {
     public var costUsd: Double = 0
     public var error: String?
     public var rateLimit: RateLimitSnapshot?
+    /// The latest plan the agent keeps with its todo tool.
+    public var plan: [PlanItem]?
     var seenToolIds = Set<String>()
+    /// Claude TaskCreate calls waiting for their result, which carries the new task's id: tool use id → plan index.
+    var pendingTaskCreates: [String: Int] = [:]
 
     public init(sessionId: String? = nil) {
         self.sessionId = sessionId
@@ -82,6 +86,8 @@ public struct RunState: Sendable {
 public enum ParserOutput: Sendable, Equatable {
     case delta(String)
     case step(Step)
+    /// The whole plan after a change.
+    case plan([PlanItem])
 }
 
 /// Turns CLI stdout lines into text deltas, steps, usage and session ids.
@@ -131,6 +137,87 @@ private extension RunState {
         steps.append(step)
         outputs.append(.step(step))
     }
+
+    mutating func setPlan(_ plan: [PlanItem], _ outputs: inout [ParserOutput]) {
+        guard plan != self.plan else { return }
+        self.plan = plan
+        outputs.removeAll { if case .plan = $0 { true } else { false } }
+        outputs.append(.plan(plan))
+    }
+}
+
+private func planStatus(_ value: Any?) -> PlanStatus? {
+    switch value as? String {
+    case "pending": .pending
+    case "in_progress": .inProgress
+    case "completed": .completed
+    default: nil
+    }
+}
+
+private func nonEmpty(_ value: Any?) -> String? {
+    guard let s = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+    return s
+}
+
+// MARK: - Claude plans (TaskCreate/TaskUpdate, or TodoWrite on older CLIs)
+
+enum ClaudePlanTools {
+    /// Plan tools are kept out of the steps list: the plan card shows them.
+    static let names: Set<String> = ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"]
+
+    /// Applies one plan tool call to the plan. Returns nil when the call doesn't change it.
+    static func apply(name: String, toolUseId: String, input: JSONObject, to state: inout RunState) -> [PlanItem]? {
+        var plan = state.plan ?? []
+        switch name {
+        case "TodoWrite":
+            guard let todos = input["todos"] as? [JSONObject] else { return nil }
+            return todos.compactMap { todo in
+                guard let text = nonEmpty(todo["content"]) else { return nil }
+                return PlanItem(text: text, activeForm: nonEmpty(todo["activeForm"]),
+                                status: planStatus(todo["status"]) ?? .pending)
+            }
+        case "TaskCreate":
+            guard let text = nonEmpty(input["subject"]) else { return nil }
+            state.pendingTaskCreates[toolUseId] = plan.count
+            plan.append(PlanItem(text: text, activeForm: nonEmpty(input["activeForm"]), status: .pending))
+            return plan
+        case "TaskUpdate":
+            guard let id = (input["taskId"] as? String) ?? (input["taskId"] as? NSNumber)?.stringValue,
+                  let index = plan.firstIndex(where: { $0.id == id }) else { return nil }
+            if input["status"] as? String == "deleted" {
+                plan.remove(at: index)
+                return plan
+            }
+            if let status = planStatus(input["status"]) { plan[index].status = status }
+            if let subject = nonEmpty(input["subject"]) { plan[index].text = subject }
+            if let active = nonEmpty(input["activeForm"]) { plan[index].activeForm = active }
+            return plan
+        default:
+            return nil
+        }
+    }
+
+    /// A TaskCreate result names the new task's id ("Task #3 created successfully: …"), which later
+    /// TaskUpdate calls use.
+    static func applyResult(event: JSONObject, to state: inout RunState) {
+        guard !state.pendingTaskCreates.isEmpty, let message = event["message"] as? JSONObject,
+              let content = message["content"] as? [JSONObject] else { return }
+        for block in content where block["type"] as? String == "tool_result" {
+            guard let useId = block["tool_use_id"] as? String,
+                  let index = state.pendingTaskCreates.removeValue(forKey: useId),
+                  var plan = state.plan, plan.indices.contains(index) else { continue }
+            var id = ((event["tool_use_result"] as? JSONObject)?["task"] as? JSONObject)?["id"] as? String
+            if id == nil {
+                let text = (block["content"] as? String)
+                    ?? (block["content"] as? [JSONObject])?.compactMap { $0["text"] as? String }.joined() ?? ""
+                if let match = text.firstMatch(of: #/Task #(\w+) created/#) { id = String(match.1) }
+            }
+            guard let id else { continue }
+            plan[index].id = id
+            state.plan = plan
+        }
+    }
 }
 
 /// One-line summary of a tool call's input, as shown under "N steps".
@@ -179,9 +266,19 @@ public struct ClaudeStreamParser: OutputParser {
                 let id = block["id"] as? String ?? UUID().uuidString
                 guard state.seenToolIds.insert(id).inserted else { continue }
                 var name = block["name"] as? String ?? "tool"
+                if ClaudePlanTools.names.contains(name) {
+                    if let plan = ClaudePlanTools.apply(name: name, toolUseId: id,
+                                                        input: block["input"] as? JSONObject ?? [:], to: &state) {
+                        state.setPlan(plan, &out)
+                    }
+                    continue
+                }
                 if name.hasPrefix("mcp__crewbase__") { name.removeFirst("mcp__crewbase__".count) }
                 state.addStep(Step(name: name, detail: summarizeToolInput(block["input"])), &out)
             }
+        case "user":
+            guard !isSubAgent else { break }
+            ClaudePlanTools.applyResult(event: ev, to: &state)
         case "rate_limit_event":
             guard let info = ev["rate_limit_info"] as? JSONObject,
                   let windows = info["unifiedWindows"] as? JSONObject else { break }
@@ -227,8 +324,13 @@ public struct CodexEventParser: OutputParser {
         switch type {
         case "thread.started":
             if let tid = ev["thread_id"] as? String { state.sessionId = tid }
-        case "item.started", "item.completed":
+        case "item.started", "item.updated", "item.completed":
             guard let item = ev["item"] as? JSONObject, let itype = item["type"] as? String else { break }
+            if itype == "todo_list" {
+                if let plan = Self.plan(from: item) { state.setPlan(plan, &out) }
+                break
+            }
+            guard type != "item.updated" else { break }
             let completed = type == "item.completed"
             switch (completed, itype) {
             case (true, "agent_message"):
@@ -262,6 +364,20 @@ public struct CodexEventParser: OutputParser {
             break
         }
         return out
+    }
+}
+
+extension CodexEventParser {
+    /// A `todo_list` item (`items: [{text, completed}]`) as a plan. Codex has no in-progress state, so the
+    /// first item not yet done is the one being worked on.
+    static func plan(from item: JSONObject) -> [PlanItem]? {
+        guard let items = item["items"] as? [JSONObject] else { return nil }
+        var plan = items.compactMap { entry -> PlanItem? in
+            guard let text = nonEmpty(entry["text"]) else { return nil }
+            return PlanItem(text: text, status: entry["completed"] as? Bool == true ? .completed : .pending)
+        }
+        if let next = plan.firstIndex(where: { $0.status == .pending }) { plan[next].status = .inProgress }
+        return plan
     }
 }
 

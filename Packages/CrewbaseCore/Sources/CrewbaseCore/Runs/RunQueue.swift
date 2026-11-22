@@ -9,11 +9,14 @@ public enum RunEvent: Sendable, Equatable {
     case started(threadId: String, agentId: String, messageId: String, runId: String)
     case delta(threadId: String, messageId: String, text: String)
     case step(threadId: String, messageId: String, step: Step)
+    /// The run's plan changed; `items` is the whole plan, in order.
+    case plan(threadId: String, messageId: String, items: [PlanItem])
     case finished(threadId: String, agentId: String, messageId: String, status: RunStatus, error: String?)
 
     public var threadId: String {
         switch self {
         case let .queued(t, _), let .started(t, _, _, _), let .delta(t, _, _), let .step(t, _, _),
+             let .plan(t, _, _),
              let .finished(t, _, _, _, _): t
         }
     }
@@ -403,7 +406,8 @@ public actor RunQueue {
                                     status: finalStatus,
                                     error: errorText.map { RunErrorSummary.summarize(provider: runAgent.provider, error: $0) },
                                     errorDetail: finalStatus == .error ? detail : nil,
-                                    durationMs: finished - run.startedAt, limit: limitNotice, switchedTo: switchedTo)
+                                    durationMs: finished - run.startedAt, limit: limitNotice, switchedTo: switchedTo,
+                                    plan: state.plan)
         let finalResume = attempt.resumeUsed
         let onBackup = backupState
         let usedAccount = attempt.account
@@ -492,6 +496,9 @@ public actor RunQueue {
         if runDir != workspace, !addedDirs.contains(workspace) { addedDirs.insert(workspace, at: 0) }
         // The permission tool waits for the person's Allow, so its calls may take minutes.
         if agent.permission == .developer { env["MCP_TOOL_TIMEOUT"] = String(AppDatabase.commandRequestTTL) }
+        // Claude Code keeps its todo tools (TaskCreate/TaskUpdate) off in `-p` runs; coding agents use them
+        // for the plan checklist.
+        if provider == .claude, agent.permission != .standard { env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1" }
         let excludedDirs = agent.excludedFolders.map(FolderAccess.normalized)
 
         var startError: String?
@@ -620,9 +627,11 @@ extension RunQueue {
                         emit(.delta(threadId: threadId, messageId: messageId, text: text))
                     case .step(let step):
                         emit(.step(threadId: threadId, messageId: messageId, step: step))
+                    case .plan(let items):
+                        emit(.plan(threadId: threadId, messageId: messageId, items: items))
                     }
                 }
-                await flusher.update(text: state.text, steps: state.steps)
+                await flusher.update(text: state.text, steps: state.steps, plan: state.plan)
             }
             let code = await process.waitForExit()
             return (state, code, await stderrTask.value)
@@ -647,7 +656,7 @@ actor Flusher {
     private let database: AppDatabase
     private let messageId: String
     private let meta: MessageMeta
-    private var pending: (String, [Step])?
+    private var pending: (String, [Step], [PlanItem]?)?
     private var timer: Task<Void, Never>?
     private var lastWrite: ContinuousClock.Instant?
 
@@ -657,8 +666,8 @@ actor Flusher {
         self.meta = meta
     }
 
-    func update(text: String, steps: [Step]) {
-        pending = (text, steps)
+    func update(text: String, steps: [Step], plan: [PlanItem]?) {
+        pending = (text, steps, plan)
         guard timer == nil else { return }
         let now = ContinuousClock.now
         let wait: Duration
@@ -675,11 +684,12 @@ actor Flusher {
 
     private func write() {
         timer = nil
-        guard let (text, steps) = pending, !Task.isCancelled else { return }
+        guard let (text, steps, plan) = pending, !Task.isCancelled else { return }
         pending = nil
         lastWrite = ContinuousClock.now
         var meta = self.meta
         meta.steps = steps
+        meta.plan = plan
         let id = messageId
         let m = meta
         try? database.writer.write { db in

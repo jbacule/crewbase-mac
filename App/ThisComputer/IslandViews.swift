@@ -169,7 +169,8 @@ private struct IslandRow: View {
                 .accessibilityLabel("Stop \(item.name) Using Your Computer")
             } else {
                 Text(item.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1).layoutPriority(1)
-                if !item.detail.isEmpty, item.kind != .working {
+                // A working row's detail is its plan step, when the run keeps a plan.
+                if !item.detail.isEmpty {
                     Text(item.detail).font(.system(size: 12)).foregroundStyle(IslandStyle.faint).lineLimit(1)
                 }
                 Spacer(minLength: 6)

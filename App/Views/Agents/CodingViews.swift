@@ -290,6 +290,12 @@ struct CodingBar: View {
                     Text("PR #\(link.lastPathComponent)").foregroundStyle(Theme.accentText)
                 }
             }
+            if let step = model.currentPlanStep(threadId: thread.id) {
+                Label { Text(step).lineLimit(1).truncationMode(.tail) } icon: { Image(systemName: "checklist") }
+                    .foregroundStyle(Theme.working)
+                    .help(step)
+                    .accessibilityLabel("Plan Step: \(step)")
+            }
             Spacer()
             if let server = model.devServers[thread.id] {
                 HStack(spacing: 6) {

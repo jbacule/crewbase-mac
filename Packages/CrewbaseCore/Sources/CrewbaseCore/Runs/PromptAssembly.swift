@@ -36,12 +36,13 @@ extension AppDatabase {
             let channel = (try? thread.handoffChannelId.flatMap { try self.channel(id: $0) }) ?? nil
             return CodingPromptContext(workDir: dir, projectName: URL(fileURLWithPath: project).lastPathComponent,
                                        branch: thread.branch, baseBranch: thread.baseBranch,
-                                       isWorktree: thread.worktreePath != nil, handoffChannel: channel?.name)
+                                       isWorktree: thread.worktreePath != nil, handoffChannel: channel?.name,
+                                       keepsPlan: agent.permission == .developer)
         }
         guard agent.permission != .standard, let project = agent.projectPath,
               FileManager.default.fileExists(atPath: project) else { return nil }
         return CodingPromptContext(workDir: project, projectName: URL(fileURLWithPath: project).lastPathComponent,
-                                   branch: Worktree.currentBranch(project))
+                                   branch: Worktree.currentBranch(project), keepsPlan: agent.permission == .developer)
     }
 
     /// The folder a run starts in: a coding chat's worktree or repo, else the agent's project (Developer
