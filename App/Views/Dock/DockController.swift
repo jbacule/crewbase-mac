@@ -620,6 +620,7 @@ final class DockController {
 
     func collapse() {
         guard isExpanded else { return }
+        log.info("Dock collapse")
         isExpanded = false
         // Closed from outside the tab: auto-hide slides it away; with the pointer on it, it stays.
         revealed = hovering
@@ -631,6 +632,7 @@ final class DockController {
     /// The hotkey: collapse when open, otherwise open the last chat (agent or channel), else the first agent
     /// on the dock, else "+".
     func toggle() {
+        log.info("Dock toggle expanded=\(self.isExpanded) agent=\(self.agentId ?? "-", privacy: .public) channel=\(self.channelId ?? "-", privacy: .public)")
         if isExpanded {
             collapse()
         } else if let id = channelId, model.channel(id: id) != nil {

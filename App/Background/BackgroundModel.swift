@@ -35,6 +35,7 @@ extension AppModel {
         self.dock = dock
         dock.install()
         registerHotKey(dockSettings.hotKey)
+        registerGlobalShortcuts()
         startScheduler(db)
         startWorkflows(db)
         startThisComputer(db)
@@ -83,9 +84,15 @@ extension AppModel {
     /// Lets the shortcut recorder see the current combination instead of the dock toggling.
     func suspendHotKey(_ suspended: Bool) {
         if suspended {
+            // A new recording starts fresh: the last attempt's error goes.
+            hotKeyState.failure = nil
+            for action in globalShortcutStates.keys { globalShortcutStates[action]?.failure = nil }
             hotKey?.unregister()
-        } else if hotKey?.isRegistered != true {
-            registerHotKey(dockSettings.hotKey)
+            for key in globalHotKeys.values { key.unregister() }
+            globalHotKeys = [:]
+        } else {
+            if hotKey?.isRegistered != true { registerHotKey(dockSettings.hotKey) }
+            registerGlobalShortcuts()
         }
     }
 

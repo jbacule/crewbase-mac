@@ -285,6 +285,10 @@ final class AppModel {
     /// Commands Developer agents wait to run until the person allows them (PRD 7.18), oldest first.
     var commandPrompts: [CommandRequest] = []
     @ObservationIgnored var commandApproval: CommandApprovalService?
+    /// Shortcuts that work from any app besides Toggle Dock (Settings › Keyboard Shortcuts).
+    var globalShortcuts = GlobalShortcuts()
+    var globalShortcutStates: [GlobalShortcutAction: HotKeyState] = [:]
+    @ObservationIgnored var globalHotKeys: [GlobalShortcutAction: GlobalHotKey] = [:]
     /// Coding chats' dev servers (thread id → server).
     var devServers: [String: DevServerInfo] = [:]
     @ObservationIgnored var devServerManager: DevServerManager?
