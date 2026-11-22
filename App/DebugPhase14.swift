@@ -142,7 +142,7 @@ extension DebugAutomation {
         case "state":
             // What the dock dots and the island show.
             let tasks = model.needsYouTasks.map { "\($0.agentId.prefix(6))/\($0.threadId?.prefix(6) ?? "-")" }
-            log.info("debug: p14 state [\(arg, privacy: .public)] needsYouTasks=\(tasks.joined(separator: ","), privacy: .public) unseen=\(model.unseenReplies.count) island=\(model.islandItems.map { "\($0.kind)" }.joined(separator: ","), privacy: .public) dockThread=\(dock.threadId?.prefix(6) ?? "-", privacy: .public) busy=\(model.busyThreads.count)")
+            log.info("debug: p14 state [\(arg, privacy: .public)] needsYouTasks=\(tasks.joined(separator: ","), privacy: .public) unseen=\(model.unseenReplies.count) island=\(model.islandItems.map { "\($0.kind)" }.joined(separator: ","), privacy: .public) expanded=\(dock.isExpanded) dockThread=\(dock.threadId?.prefix(6) ?? "-", privacy: .public) busy=\(model.busyThreads.count)")
         case "taskLog":
             // After ⌘Return: the pending files, then the newest task's thread once its run ends.
             let pending = dock.agentId.flatMap { model.pendingAttachments[$0] }?.count ?? 0
