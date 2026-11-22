@@ -4,8 +4,25 @@ import Foundation
 import Observation
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, providers, spaces, agentDefaults, memory, vault, dock
+    case general, providers, spaces, agentDefaults, memory, vault
+    // This Computer (PRD 7.16). Agent Dock replaces the old Dock page.
+    case appBehavior, island, agentDock, computerUse
     var id: String { rawValue }
+
+    /// The sections above the This Computer group, and the group itself.
+    static let main: [SettingsSection] = [.general, .providers, .spaces, .agentDefaults, .memory, .vault]
+    static let thisComputer: [SettingsSection] = [.appBehavior, .island, .agentDock, .computerUse]
+
+    /// Older names still open the page (debug arguments, saved state).
+    init?(name: String) {
+        if name == "dock" {
+            self = .agentDock
+        } else if let section = SettingsSection(rawValue: name) {
+            self = section
+        } else {
+            return nil
+        }
+    }
 
     var title: String {
         switch self {
@@ -15,7 +32,10 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .agentDefaults: String(localized: "Agent Defaults")
         case .memory: String(localized: "Memory")
         case .vault: String(localized: "Vault")
-        case .dock: String(localized: "Dock")
+        case .appBehavior: String(localized: "App Behavior")
+        case .island: String(localized: "Dynamic Island")
+        case .agentDock: String(localized: "Agent Dock")
+        case .computerUse: String(localized: "Computer Use")
         }
     }
 
@@ -27,7 +47,10 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .agentDefaults: "person.crop.circle"
         case .memory: "brain"
         case .vault: "key"
-        case .dock: "dock.rectangle"
+        case .appBehavior: "power"
+        case .island: "capsule.portrait"
+        case .agentDock: "dock.rectangle"
+        case .computerUse: "cursorarrow.rays"
         }
     }
 }

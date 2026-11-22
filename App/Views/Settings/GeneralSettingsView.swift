@@ -27,18 +27,15 @@ struct SettingsPage<Content: View>: View {
     }
 }
 
-/// Settings › General: workspace name, data folders, launch at login and the menu bar icon.
+/// Settings › General: workspace name, data folders, notifications and webhooks. Launch at login and
+/// the menu bar icon moved to This Computer › App Behavior (Phase 13).
 struct GeneralSettingsView: View {
     @Environment(AppModel.self) private var model
-    @AppStorage(MenuBarIcon.defaultsKey) private var showMenuBarIcon = true
     @AppStorage(Notifier.desktopKey) private var desktopNotifications = true
     @AppStorage(Notifier.previewKey) private var messagePreview = true
     @AppStorage(Notifier.taskSoundKey) private var taskSound = ""
     @State private var testSent = false
     @State private var name = ""
-    @State private var loginOn = LoginItem.isOn
-    @State private var loginNeedsApproval = LoginItem.needsApproval
-    @State private var loginError: String?
 
     var body: some View {
         SettingsPage(title: String(localized: "General")) {
@@ -60,30 +57,6 @@ struct GeneralSettingsView: View {
                 folderRow(title: String(localized: "Agent Folders"),
                           url: model.database?.paths.workspaceRoot,
                           detail: String(localized: "Each agent's workspace, grouped by space."))
-            }
-
-            CBSectionLabel(String(localized: "Background")).padding(.top, 4)
-            CBCard {
-                CBSettingsRow(title: String(localized: "Launch at Login"), subtitle: loginSubtitle) {
-                    Toggle(String(localized: "Launch at Login"), isOn: Binding(get: { loginOn }, set: setLogin))
-                        .toggleStyle(.cb)
-                        .labelsHidden()
-                }
-                CBDivider()
-                CBSettingsRow(title: String(localized: "Show Menu Bar Icon"),
-                              subtitle: String(localized: "Running agents, what needs you and quick actions, from the menu bar.")) {
-                    Toggle(String(localized: "Show Menu Bar Icon"), isOn: $showMenuBarIcon)
-                        .toggleStyle(.cb)
-                        .labelsHidden()
-                }
-                CBDivider()
-                CBSettingsRow(title: String(localized: "Keep Running with the Window Closed"),
-                              subtitle: String(localized: "Closing the main window keeps the dock, the menu bar and running agents going. Quit with ⌘Q or from the menu bar.")) {
-                    CBBadge(text: String(localized: "Always On"), tone: .neutral)
-                }
-            }
-            if let loginError {
-                Text(loginError).font(.system(size: 12)).foregroundStyle(Theme.error)
             }
 
             CBSectionLabel(String(localized: "Notifications")).padding(.top, 4)
@@ -133,25 +106,7 @@ struct GeneralSettingsView: View {
         }
         .onAppear {
             name = model.workspaceName
-            refreshLogin()
         }
-    }
-
-    private var loginSubtitle: String {
-        if loginNeedsApproval {
-            return String(localized: "Waiting for approval in System Settings › General › Login Items.")
-        }
-        return String(localized: "Start Crewbase when you log in, so the dock and menu bar are ready.")
-    }
-
-    private func setLogin(_ on: Bool) {
-        loginError = LoginItem.set(on)
-        refreshLogin()
-    }
-
-    private func refreshLogin() {
-        loginOn = LoginItem.isOn
-        loginNeedsApproval = LoginItem.needsApproval
     }
 
     private func folderRow(title: String, url: URL?, detail: String) -> some View {

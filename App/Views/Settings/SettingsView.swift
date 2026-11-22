@@ -9,7 +9,7 @@ struct SettingsView: View {
         @Bindable var model = model
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(SettingsSection.allCases) { section in
+                ForEach(SettingsSection.main) { section in
                     SettingsSidebarRow(section: section, selected: model.settingsSection == section) {
                         model.settingsSection = section
                         if section == .spaces, model.settingsSpaceId == nil { model.settingsSpaceId = model.spaces.first?.id }
@@ -37,6 +37,19 @@ struct SettingsView: View {
                         .focusEffectDisabled()
                     }
                 }
+                Text("This Computer".uppercased())
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(11 * 0.06)
+                    .foregroundStyle(Theme.faint)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 12)
+                    .padding(.bottom, 4)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(SettingsSection.thisComputer) { section in
+                    SettingsSidebarRow(section: section, selected: model.settingsSection == section) {
+                        model.settingsSection = section
+                    }
+                }
                 Spacer()
             }
             .padding(.horizontal, 10)
@@ -52,7 +65,10 @@ struct SettingsView: View {
                 case .general: GeneralSettingsView()
                 case .providers: ProvidersSettingsView()
                 case .spaces: SpacesSettingsView()
-                case .dock: DockSettingsView()
+                case .appBehavior: AppBehaviorSettingsView()
+                case .island: IslandSettingsView()
+                case .agentDock: AgentDockSettingsView()
+                case .computerUse: ComputerUseSettingsView()
                 case .vault: VaultSettingsView()
                 case .agentDefaults: AgentDefaultsSettingsView()
                 case .memory: MemorySettingsView()

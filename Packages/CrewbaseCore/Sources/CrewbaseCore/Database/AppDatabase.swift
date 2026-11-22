@@ -493,6 +493,39 @@ public final class AppDatabase: Sendable {
                 t.add(column: "seedTranscript", .text)
             }
         }
+        // Phase 13 (PRD 7.16): Computer Use per agent, the tool server's request queue, and the Agents on
+        // the Dock list (agents and channels), seeded from Pin to Dock in the dock's saved order.
+        m.registerMigration("v11-this-computer") { db in
+            try db.alter(table: "agent") { t in
+                t.add(column: "computerUse", .boolean).notNull().defaults(to: false)
+            }
+            try db.create(table: "dockItem") { t in
+                t.column("kind", .text).notNull()
+                t.column("itemId", .text).notNull()
+                t.column("position", .integer).notNull()
+                t.primaryKey(["kind", "itemId"])
+            }
+            try db.create(table: "computerRequest") { t in
+                t.primaryKey("id", .text)
+                t.column("agentId", .text).notNull()
+                t.column("threadId", .text)
+                t.column("messageId", .text)
+                t.column("tool", .text).notNull()
+                t.column("arguments", .text).notNull().defaults(to: "{}")
+                t.column("status", .text).notNull().indexed()
+                t.column("result", .text)
+                t.column("imagePath", .text)
+                t.column("createdAt", .integer).notNull()
+                t.column("updatedAt", .integer).notNull()
+            }
+            let pinned = try String.fetchAll(db, sql: "SELECT id FROM agent WHERE pinnedToDock = 1 ORDER BY createdAt, rowid")
+            let raw = try String.fetchOne(db, sql: "SELECT value FROM setting WHERE key = ?", arguments: [DockSettings.key])
+            let order = raw.flatMap { try? JSONDecoder().decode(DockSettings.self, from: Data($0.utf8)) }?.order ?? []
+            for (index, id) in DockOrder.ordered(pinned: pinned, order: order).enumerated() {
+                try db.execute(sql: "INSERT INTO dockItem (kind, itemId, position) VALUES ('agent', ?, ?)",
+                               arguments: [id, index])
+            }
+        }
         return m
     }
 }

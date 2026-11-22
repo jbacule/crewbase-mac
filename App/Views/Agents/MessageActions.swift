@@ -293,6 +293,7 @@ struct PinnedMessagesButton: View {
                             if let message = messages.first(where: { $0.id == pin.messageId }) {
                                 PinnedRow(message: message, sender: message.role == .user ? String(localized: "You") : agent.name) {
                                     open = false
+                                    model.scrollAnchor = .center
                                     model.scrollTarget = (message.id, (model.scrollTarget?.token ?? 0) + 1)
                                 } unpin: {
                                     model.togglePin(message)

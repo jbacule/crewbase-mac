@@ -62,10 +62,14 @@ public enum ToolServer {
                                     messageId: environment["CREWBASE_MESSAGE_ID"].flatMap { $0.isEmpty ? nil : $0 })
         let apps = AppTools(database: database, secrets: KeychainStore(), agentId: agentId,
                             gmailTokens: KeychainGmailTokenCache())
+        let computer = ComputerTools(database: database, agentId: agentId,
+                                     threadId: environment["CREWBASE_THREAD_ID"].flatMap { $0.isEmpty ? nil : $0 },
+                                     messageId: environment["CREWBASE_MESSAGE_ID"].flatMap { $0.isEmpty ? nil : $0 })
         let server = Server(name: ToolServerLaunch.serverName, version: "0.1.0",
                             capabilities: .init(tools: .init(listChanged: false)))
         await server.withMethodHandler(ListTools.self) { _ in
-            .init(tools: (tools.tools() + threads.tools() + messages.tools() + apps.tools()).map(Self.mcpTool))
+            .init(tools: (tools.tools() + threads.tools() + messages.tools() + apps.tools() + computer.tools())
+                .map(Self.mcpTool))
         }
         await server.withMethodHandler(CallTool.self) { params in
             var arguments: [String: String] = [:]
@@ -73,7 +77,9 @@ public enum ToolServer {
                 arguments[key] = value.stringValue ?? Self.describe(value)
             }
             let reply: ToolReply
-            if AppTools.handles(params.name) {
+            if ComputerTools.handles(params.name) {
+                reply = await computer.call(params.name, arguments: arguments)
+            } else if AppTools.handles(params.name) {
                 reply = await apps.call(params.name, arguments: arguments)
             } else if MessageTools.handles(params.name) {
                 reply = messages.call(params.name, arguments: arguments)
@@ -82,7 +88,11 @@ public enum ToolServer {
             } else {
                 reply = tools.call(params.name, arguments: arguments)
             }
-            return .init(content: [.text(text: reply.text, annotations: nil, _meta: nil)], isError: reply.isError)
+            var content: [Tool.Content] = [.text(text: reply.text, annotations: nil, _meta: nil)]
+            if let image = reply.imageBase64 {
+                content.append(.image(data: image, mimeType: reply.imageMimeType ?? "image/jpeg", annotations: nil, _meta: nil))
+            }
+            return .init(content: content, isError: reply.isError)
         }
         try await server.start(transport: LineStdioTransport())
         await server.waitUntilCompleted()

@@ -62,15 +62,42 @@ public struct DockSettings: Codable, Sendable, Equatable {
     public var position: Double
     /// The shortcut that toggles the dock from any app.
     public var hotKey: HotKeySpec
+    // Settings › This Computer › Agent Dock (PRD 7.16, Phase 13)
+    /// Above Other Apps (a floating panel) or In the Crewbase Window.
+    public var placement: DockPlacementMode
+    public var display: DockDisplayChoice
+    /// Dock Size, 60–120%.
+    public var sizeScale: Double
+    /// Show a Strip at the Edge: the hidden dock leaves a thin strip (with a teal wash when an agent asks).
+    public var showStrip: Bool
+    /// Show Finished Work: a card beside the dock for a few seconds when an agent finishes.
+    public var showFinished: Bool
+    /// Show Agents with New Messages: chats not on the dock join it while they have news.
+    public var showAttention: Bool
+
+    public static let sizeRange: ClosedRange<Double> = 0.6...1.2
 
     public init(showDock: Bool = true, autoHide: Bool = true, edge: DockEdge = .right, order: [String] = [],
-                position: Double = 0.5, hotKey: HotKeySpec = .default) {
+                position: Double = 0.5, hotKey: HotKeySpec = .default, placement: DockPlacementMode = .aboveOtherApps,
+                display: DockDisplayChoice = .withWindow, sizeScale: Double = 1, showStrip: Bool = true,
+                showFinished: Bool = true, showAttention: Bool = true) {
         self.showDock = showDock
         self.autoHide = autoHide
         self.edge = edge
         self.order = order
         self.position = DockLayout.clamp(position)
         self.hotKey = hotKey
+        self.placement = placement
+        self.display = display
+        self.sizeScale = Self.clampSize(sizeScale)
+        self.showStrip = showStrip
+        self.showFinished = showFinished
+        self.showAttention = showAttention
+    }
+
+    public static func clampSize(_ value: Double) -> Double {
+        guard value.isFinite else { return 1 }
+        return min(max(value, sizeRange.lowerBound), sizeRange.upperBound)
     }
 
     // Missing keys fall back to defaults, so older stored values keep decoding.
@@ -83,6 +110,12 @@ public struct DockSettings: Codable, Sendable, Equatable {
         position = DockLayout.clamp(try c.decodeIfPresent(Double.self, forKey: .position) ?? 0.5)
         hotKey = (try? c.decodeIfPresent(HotKeySpec.self, forKey: .hotKey)).flatMap { $0 }.flatMap { $0.isValid ? $0 : nil }
             ?? .default
+        placement = (try? c.decodeIfPresent(DockPlacementMode.self, forKey: .placement)).flatMap { $0 } ?? .aboveOtherApps
+        display = (try? c.decodeIfPresent(DockDisplayChoice.self, forKey: .display)).flatMap { $0 } ?? .withWindow
+        sizeScale = Self.clampSize(try c.decodeIfPresent(Double.self, forKey: .sizeScale) ?? 1)
+        showStrip = try c.decodeIfPresent(Bool.self, forKey: .showStrip) ?? true
+        showFinished = try c.decodeIfPresent(Bool.self, forKey: .showFinished) ?? true
+        showAttention = try c.decodeIfPresent(Bool.self, forKey: .showAttention) ?? true
     }
 }
 

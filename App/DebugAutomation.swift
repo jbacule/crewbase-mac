@@ -84,6 +84,8 @@ import SwiftUI
 ///   Phase 10 arguments (channels, thread tabs, chat list filter and row menus): see DebugPhase10.swift
 ///   Phase 11 arguments (agent settings, forced usage limits, Queue and Steer, Notify Me): see DebugPhase11.swift
 ///   Phase 12 arguments (rich messages, attachments, message actions, Side Question): see DebugPhase12.swift
+///   Phase 13 arguments (This Computer: island, dock, Hold ⌘Q, keep awake, Computer Use): see DebugPhase13.swift
+///   -debugSettings appBehavior|island|agentDock|computerUse  opens a This Computer page
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
 ///                                        shot-2.png, shot-3.png, …) when done
 @MainActor
@@ -114,6 +116,7 @@ enum DebugAutomation {
             + DebugAutomation.phase11Keys)
             .contains { defaults.string(forKey: $0) != nil }
             || DebugAutomation.phase12Keys.contains { defaults.string(forKey: $0) != nil }
+            || DebugAutomation.phase13Keys.contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
                 || popover || snapshot != nil || phase3 else { return }
         Task {
@@ -123,6 +126,7 @@ enum DebugAutomation {
             await runPhase10Setup(model, defaults: defaults)
             await runPhase11Setup(model, defaults: defaults)
             await runPhase12Setup(model, defaults: defaults)
+            await runPhase13Setup(model, defaults: defaults)
             let agent = model.selectedAgent ?? model.agents.first?.agent
             if let modelArg, let agent {
                 let parts = modelArg.split(separator: ":").map(String.init)
@@ -164,7 +168,7 @@ enum DebugAutomation {
             }
             if let settingsArg {
                 let parts = settingsArg.split(separator: ":").map(String.init)
-                let section = SettingsSection(rawValue: parts[0]) ?? .providers
+                let section = SettingsSection(name: parts[0]) ?? .providers
                 model.openSettings(section, provider: parts.count > 1 ? ProviderID(rawValue: parts[1]) : nil)
                 log.info("debug: settings opened at \(settingsArg, privacy: .public)")
             }
@@ -187,6 +191,7 @@ enum DebugAutomation {
             await runPhase10(model, defaults: defaults)
             await runPhase11(model, defaults: defaults)
             await runPhase12(model, defaults: defaults)
+            await runPhase13(model, defaults: defaults)
             await runPhase9(model, defaults: defaults)
             if let snapshot {
                 // Another app's "Hide Others" can hide Crewbase mid-run; snapshots need its windows on screen.

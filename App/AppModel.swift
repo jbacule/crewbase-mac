@@ -274,6 +274,38 @@ final class AppModel {
     /// Agent-step threads: their replies show in the run log, not as unseen replies.
     @ObservationIgnored var workflowThreads: Set<String> = []
 
+    // This Computer (Phase 13, PRD 7.16)
+    var appBehavior = AppBehaviorSettings()
+    var islandSettings = IslandSettings()
+    /// Agents on the Dock, in order (agents and channels).
+    var dockItems: [DockItemRef] = []
+    var computerPermissions = ComputerPermissions(screenRecording: false, accessibility: false)
+    /// Allow prompts showing in chats (run reply message id → prompt).
+    var computerAllowPrompts: [String: ComputerAllowPrompt] = [:]
+    /// Agents operating the computer right now (agent id → activity), for the island's pill.
+    var computerActivity: [String: ComputerActivity] = [:]
+    /// Replies that just finished, for the island and the dock's finished-work card (newest first).
+    var finishedWork: [FinishedWork] = []
+    /// The latest reply text per agent with an unseen reply, to tell questions from plain replies.
+    var unseenReplyText: [String: String] = [:]
+    /// When each running thread started.
+    var runStartedAt: [String: Int64] = [:]
+    var keepAwakeReason: KeepAwakePolicy.Reason?
+    #if DEBUG
+    /// Island items forced by debug automation (shown instead of the derived ones).
+    var debugIslandItems: [IslandItem]?
+    var debugIslandExpanded = false
+    /// Forces the dock's hidden strip and its wash.
+    var debugDockWash = false
+    #endif
+    @ObservationIgnored var computerUse: ComputerUseService?
+    @ObservationIgnored var island: IslandController?
+    @ObservationIgnored var quitController: QuitController?
+    @ObservationIgnored var keepAwake: KeepAwakeController?
+    @ObservationIgnored var computerLedger = ComputerAllowLedger()
+    /// Restore the Last Workspace has run (until then nothing is saved over the last snapshot).
+    @ObservationIgnored var workspaceRestored = false
+
     private var searchTask: Task<Void, Never>?
     private var started = false
 
@@ -390,6 +422,7 @@ final class AppModel {
             busyThreads[threadId] = agentId
         case let .started(threadId, agentId, messageId, _):
             busyThreads[threadId] = agentId
+            runStartedAt[threadId] = nowMillis()
             live[messageId] = LiveReply()
             if let taskId = taskByThread[threadId] { try? database?.updateTask(id: taskId, status: .working) }
         case let .delta(_, messageId, text):
@@ -399,11 +432,15 @@ final class AppModel {
             live[messageId, default: LiveReply()].steps.append(step)
         case let .finished(threadId, agentId, messageId, status, error):
             busyThreads[threadId] = nil
+            runStartedAt[threadId] = nil
+            runEnded(threadId: threadId, agentId: agentId, messageId: messageId, status: status)
             if status == .done, taskByThread[threadId] == nil, !routineThreads.contains(threadId),
                !sideThreads.values.contains(threadId),
                !workflowThreads.contains(threadId), channelThreads[threadId] == nil,
                !isShowing(threadId: threadId, agentId: agentId) {
                 unseenReplies[agentId] = nowMillis()
+                unseenReplyText[agentId] = (try? database?.messages(threadId: threadId))?
+                    .first(where: { $0.id == messageId })?.content ?? ""
                 // The reply is flushed by now; Notify Me decides whether it posts.
                 notifyReply(threadId: threadId, agentId: agentId, messageId: messageId)
             }

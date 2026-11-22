@@ -196,13 +196,10 @@ private struct InspectorMain: View {
 
             CBCard {
                 HStack {
-                    Text("Pin to Dock").font(.system(size: 13.5))
+                    Text("Show on the Agent Dock").font(.system(size: 13.5))
                     Spacer()
-                    Toggle(String(localized: "Pin to Dock"), isOn: Binding(get: { agent.pinnedToDock }, set: { value in
-                        var next = agent
-                        next.pinnedToDock = value
-                        model.updateAgent(next)
-                    }))
+                    Toggle(String(localized: "Show on the Agent Dock"), isOn: Binding(get: { model.isOnDock(.agent(agent.id)) },
+                                                                                set: { model.setOnDock(.agent(agent.id), $0) }))
                     .toggleStyle(.cb)
                     .labelsHidden()
                 }

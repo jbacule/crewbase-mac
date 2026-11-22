@@ -114,6 +114,14 @@ final class DockController {
     /// A one-line confirmation, e.g. after ⌘Return started a background task.
     var notice: String?
     var focusToken = 0
+    /// What the tab's hidden edge shows: nothing, a plain strip, or the teal wash while an agent asks.
+    private(set) var strip: DockPlacement.Strip = .none
+    /// In the Crewbase Window and hidden: the tab draws only its strip (it can't slide past the window).
+    private(set) var stripOnly = false
+    /// Hide When Not in Use has the tab tucked away right now.
+    private(set) var isHidden = false
+    /// Show Finished Work: the card beside the dock.
+    private(set) var finishedCard: FinishedWork?
 
     @ObservationIgnored private var tabPanel: DockPanel?
     @ObservationIgnored private var chatPanel: DockPanel?
@@ -129,6 +137,12 @@ final class DockController {
     @ObservationIgnored private var hideWork: DispatchWorkItem?
     /// Whether the last layout pushed the tab off the edge, to animate the change.
     @ObservationIgnored private var laidOutHidden: Bool?
+    @ObservationIgnored private var cardPanel: DockPanel?
+    @ObservationIgnored private var cardWork: DispatchWorkItem?
+    /// The window the panels are attached to (In the Crewbase Window).
+    @ObservationIgnored private weak var parentWindow: NSWindow?
+    /// The tab's frame when shown (also while hidden), for placing the panels beside it.
+    @ObservationIgnored private var shownFrame: CGRect?
 
     init(model: AppModel) {
         self.model = model
@@ -158,6 +172,27 @@ final class DockController {
         chat.onCancel = { [weak self] in self?.collapse() }
         chatPanel = chat
 
+        let card = DockPanel(keyOnlyIfNeeded: true)
+        let cardHost = DockHostingView(rootView: AnyView(DockFinishedCardView(dock: self).environment(model)))
+        cardHost.sizingOptions = []
+        card.contentView = cardHost
+        cardPanel = card
+
+        // In the Crewbase Window follows the main window as it moves, resizes, closes or minimizes.
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification, NSWindow.willCloseNotification,
+                     NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
+                     NSWindow.didBecomeKeyNotification, NSWindow.didChangeScreenNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                // Delivered on the main queue.
+                nonisolated(unsafe) let object = note.object
+                MainActor.assumeIsolated {
+                    guard let self, let window = object as? NSWindow, AppModel.isMainWindow(window) else { return }
+                    // willClose fires before the window is gone; look again on the next turn.
+                    DispatchQueue.main.async { MainActor.assumeIsolated { self.layout() } }
+                }
+            }
+        }
+
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.layout() }
@@ -175,9 +210,12 @@ final class DockController {
     /// Re-lays out the tab whenever what it shows changes.
     private func track() {
         withObservationTracking {
-            _ = model.dockAgents
+            _ = model.dockEntries.pinned.map(\.id)
+            _ = model.dockEntries.extra.map(\.id)
             _ = model.dockSettings
+            _ = model.agentAsks
             _ = isExpanded
+            _ = stripOnly
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.layout()
@@ -189,16 +227,69 @@ final class DockController {
 
     private var edge: DockEdge { model.dockSettings.edge }
 
-    /// The usable area of the screen with the pointer.
+    /// The usable area of the display the dock uses (Agent Dock › Display).
     private func currentScreen() -> NSScreen? {
         let screens = NSScreen.screens
-        let index = DockLayout.screenIndex(containing: NSEvent.mouseLocation, frames: screens.map(\.frame))
+        let pointer = DockLayout.screenIndex(containing: NSEvent.mouseLocation, frames: screens.map(\.frame))
+        let window = model.mainWindow.flatMap { w in w.isVisible && !w.isMiniaturized ? w.screen : nil }
+            .flatMap { screen in screens.firstIndex { $0 === screen } }
+        let index = DockPlacement.screenIndex(for: model.dockSettings.display,
+                                              screens: screens.map { DockScreen(name: $0.localizedName, visibleFrame: $0.visibleFrame) },
+                                              windowScreen: window, pointerScreen: pointer)
         return index.map { screens[$0] } ?? NSScreen.main
     }
 
+    /// The main window's content below its title strip, when it's open (In the Crewbase Window).
+    private func windowContent() -> (NSWindow, CGRect)? {
+        guard let window = model.mainWindow, window.isVisible, !window.isMiniaturized else { return nil }
+        var frame = window.frame
+        frame.size.height -= Theme.titleBarHeight
+        return (window, frame)
+    }
+
+    private var inWindow: Bool { model.dockSettings.placement == .inWindow }
+
+    /// The area the tab hugs, and the window to attach to when it's in the Crewbase window.
+    private func container() -> (frame: CGRect, window: NSWindow?)? {
+        if inWindow {
+            guard let (window, content) = windowContent(),
+                  let frame = DockPlacement.container(placement: .inWindow, screen: nil, windowContent: content) else { return nil }
+            return (frame, window)
+        }
+        return currentScreen().map { ($0.visibleFrame, nil) }
+    }
+
     private func followPointer() {
-        guard !isExpanded, dragStart == nil, let frame = currentScreen()?.visibleFrame, frame != screenFrame else { return }
+        guard !inWindow, model.dockSettings.display == .all, !isExpanded, dragStart == nil,
+              let frame = currentScreen()?.visibleFrame, frame != screenFrame else { return }
         layout()
+    }
+
+    /// Puts the dock's panels in the main window (child windows at its level) or above other apps.
+    private func attach(to window: NSWindow?) {
+        let panels = [tabPanel, chatPanel, cardPanel].compactMap { $0 }
+        if let window {
+            for panel in panels {
+                panel.level = .normal
+                panel.collectionBehavior = [.ignoresCycle, .fullScreenAuxiliary]
+                if panel.parent !== window {
+                    panel.parent?.removeChildWindow(panel)
+                    if panel.isVisible { window.addChildWindow(panel, ordered: .above) }
+                }
+            }
+        } else {
+            for panel in panels {
+                panel.parent?.removeChildWindow(panel)
+                panel.level = .floating
+                panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            }
+        }
+        parentWindow = window
+    }
+
+    private func orderFront(_ panel: NSPanel, key: Bool = false) {
+        if let parentWindow, panel.parent !== parentWindow { parentWindow.addChildWindow(panel, ordered: .above) }
+        if key { panel.makeKeyAndOrderFront(nil) } else { panel.orderFrontRegardless() }
     }
 
     // MARK: Auto-hide
@@ -236,11 +327,23 @@ final class DockController {
     func layout() {
         guard let tab = tabPanel, let host = tabHost else { return }
         let visible = model.dockSettings.showDock || isExpanded
-        guard visible, let screen = currentScreen()?.visibleFrame else {
+        guard visible, let (screen, window) = container() else {
             tab.orderOut(nil)
+            if inWindow {
+                // The window closed: the in-window dock goes with it.
+                if isExpanded { collapse() }
+                cardPanel?.orderOut(nil)
+            }
             return
         }
+        if parentWindow !== window || (window == nil && tab.level != .floating) { attach(to: window) }
         screenFrame = screen
+        let hideNow = shouldHide
+        let nextStrip = DockPlacement.strip(showStrip: model.dockSettings.showStrip, hidden: hideNow, agentAsks: model.agentAsks)
+        if strip != nextStrip { strip = nextStrip }
+        let nextStripOnly = hideNow && window != nil
+        if stripOnly != nextStripOnly { stripOnly = nextStripOnly }
+        if isHidden != hideNow { isHidden = hideNow }
         host.layoutSubtreeIfNeeded()
         let size = host.intrinsicContentSize
         guard size.width >= 1, size.height >= 1, size.width < 400, size.height < 2000 else {
@@ -248,8 +351,16 @@ final class DockController {
             return
         }
         var frame = DockLayout.tabFrame(size: size, in: screen, edge: edge, position: model.dockSettings.position)
-        let hide = shouldHide
-        if hide { frame = DockLayout.hiddenTabFrame(frame, edge: edge, innerInset: DockStyle.innerInset) }
+        let hide = hideNow
+        if !hide || window == nil {
+            shownFrame = frame
+        } else {
+            // The strip is narrower than the tab; place the panels as if the tab were out.
+            shownFrame = DockLayout.tabFrame(size: CGSize(width: 64, height: size.height), in: screen, edge: edge,
+                                             position: model.dockSettings.position)
+        }
+        // A hidden tab slides past the screen edge; in the window it draws only its strip instead.
+        if hide, window == nil { frame = DockLayout.hiddenTabFrame(frame, edge: edge, innerInset: DockStyle.innerInset) }
         if lastLayout?.frame != frame || tab.frame != frame {
             let slide = laidOutHidden != nil && laidOutHidden != hide && tab.isVisible
                 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -265,8 +376,9 @@ final class DockController {
             lastLayout = (size, frame)
         }
         laidOutHidden = hide
-        if !tab.isVisible { tab.orderFrontRegardless() }
+        if !tab.isVisible || (parentWindow != nil && tab.parent !== parentWindow) { orderFront(tab) }
         if isExpanded { placeChatPanel(animated: false) }
+        if finishedCard != nil { placeCard() }
     }
 
     private func chatFrame() -> CGRect? {
@@ -281,7 +393,7 @@ final class DockController {
         if animated, !reduceMotion, !panel.isVisible {
             panel.setFrame(DockLayout.slideStart(for: frame, edge: edge), display: false)
             panel.alphaValue = 0
-            panel.makeKeyAndOrderFront(nil)
+            orderFront(panel, key: true)
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.18
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -295,16 +407,64 @@ final class DockController {
                 panel.animator().setFrame(frame, display: true)
                 panel.animator().alphaValue = 1
             }
-            if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
+            if !panel.isVisible { orderFront(panel, key: true) }
+        }
+    }
+
+    // MARK: Finished work card
+
+    static let cardSize = CGSize(width: 290, height: 84)
+    /// Show Finished Work keeps the card up this long.
+    static let cardDuration: TimeInterval = 6
+
+    /// A small card beside the dock when an agent finishes (Show Finished Work).
+    func showFinished(_ work: FinishedWork) {
+        guard model.dockSettings.showDock, model.dockSettings.showFinished, !isExpanded else { return }
+        if inWindow, windowContent() == nil { return }
+        finishedCard = work
+        placeCard()
+        cardWork?.cancel()
+        let item = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.hideFinished() } }
+        cardWork = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.cardDuration, execute: item)
+    }
+
+    func hideFinished() {
+        cardWork?.cancel()
+        cardWork = nil
+        finishedCard = nil
+        cardPanel?.orderOut(nil)
+    }
+
+    private func placeCard() {
+        guard let panel = cardPanel, let tab = shownFrame ?? lastLayout?.frame, let screen = screenFrame else { return }
+        let frame = DockLayout.panelFrame(size: Self.cardSize, beside: tab, in: screen, edge: edge)
+        panel.setFrame(frame, display: true)
+        if !panel.isVisible { orderFront(panel) }
+    }
+
+    func openFinished() {
+        guard let work = finishedCard else { return }
+        hideFinished()
+        if work.isChannel {
+            model.selectChannel(work.chatId)
+            model.area = .agents
+            model.showMainWindow()
+        } else {
+            open(agentId: work.chatId, threadId: work.threadId)
         }
     }
 
     // MARK: Expand and collapse
 
     /// Opens the quick chat on an agent's most recent chat.
-    func open(agentId id: String) {
+    func open(agentId id: String, threadId thread: String? = nil) {
         guard model.agent(id: id) != nil else { return }
-        if agentId != id || threadId == nil || picking {
+        if let thread {
+            agentId = id
+            threadId = thread
+            draft = ""
+        } else if agentId != id || threadId == nil || picking {
             agentId = id
             threadId = model.database.flatMap { try? $0.threads(agentId: id).first { $0.source == .chat }?.id }
                 ?? model.database.flatMap { try? $0.threads(agentId: id).first?.id }
@@ -382,6 +542,15 @@ final class DockController {
         }
     }
 
+    /// A channel on the dock opens in the main window (the quick chat is for agents).
+    func tapChannel(_ id: String) {
+        guard Date() >= suppressTapUntil else { return }
+        collapse()
+        model.selectChannel(id)
+        model.area = .agents
+        model.showMainWindow()
+    }
+
     func tapPlus() {
         guard Date() >= suppressTapUntil else { return }
         if isExpanded, picking { collapse() } else { openPicker() }
@@ -396,7 +565,7 @@ final class DockController {
         let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             guard let self else { return event }
             let window = event.window
-            let inDock = window === self.tabPanel || window === self.chatPanel
+            let inDock = window === self.tabPanel || window === self.chatPanel || window === self.cardPanel
                 || (window != nil && window?.parent === self.chatPanel)
             if !inDock { self.collapse() }
             return event
@@ -472,6 +641,13 @@ final class DockController {
 
     #if DEBUG
     /// The dock's windows, for debug snapshots.
-    var debugWindows: [NSWindow] { [tabPanel, chatPanel].compactMap { $0 }.filter(\.isVisible) }
+    var debugWindows: [NSWindow] { [tabPanel, chatPanel, cardPanel].compactMap { $0 }.filter(\.isVisible) }
+
+    /// Debug automation: keeps the tab hidden (as if the pointer left), to show the strip.
+    func debugHide() {
+        revealed = false
+        hovering = false
+        layout()
+    }
     #endif
 }

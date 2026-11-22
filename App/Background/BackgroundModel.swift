@@ -37,6 +37,7 @@ extension AppModel {
         registerHotKey(dockSettings.hotKey)
         startScheduler(db)
         startWorkflows(db)
+        startThisComputer(db)
     }
 
     // MARK: Dock hotkey
@@ -90,14 +91,53 @@ extension AppModel {
 
     // MARK: Dock data
 
-    /// Pinned agents in dock order (hidden spaces excluded), all of them; the tab shows the first six.
-    var pinnedAgents: [Agent] {
-        let pinned = visibleAgents.map(\.agent).filter(\.pinnedToDock)
-        let byId = Dictionary(uniqueKeysWithValues: pinned.map { ($0.id, $0) })
-        return DockOrder.ordered(pinned: pinned.map(\.id), order: dockSettings.order).compactMap { byId[$0] }
+    /// The chats on the dock in order, resolved (hidden and deleted ones dropped).
+    var onDockEntries: [DockEntry] {
+        let agentsById = Dictionary(uniqueKeysWithValues: visibleAgents.map { ($0.id, $0.agent) })
+        let channelsById = Dictionary(uniqueKeysWithValues: channels.map { ($0.id, $0) })
+        return dockItems.compactMap { ref in
+            switch ref.kind {
+            case .agent: agentsById[ref.id].map(DockEntry.agent)
+            case .channel: channelsById[ref.id].flatMap { $0.channel.hidden || pendingDeletes[$0.id] != nil ? nil : .channel($0) }
+            }
+        }
     }
 
-    var dockAgents: [Agent] { Array(pinnedAgents.prefix(DockSettings.maxPinned)) }
+    /// What the tab shows: the first six chats on the dock, then chats with news (Show Agents with New
+    /// Messages).
+    var dockEntries: (pinned: [DockEntry], extra: [DockEntry]) {
+        let all = onDockEntries
+        let byRef = Dictionary(all.map { ($0.ref, $0) }, uniquingKeysWith: { first, _ in first })
+        let attention = dockAttention
+        let roster = DockRoster.visible(onDock: all.map(\.ref), attention: attention.map(\.ref),
+                                        showAttention: dockSettings.showAttention)
+        let attentionByRef = Dictionary(attention.map { ($0.ref, $0) }, uniquingKeysWith: { first, _ in first })
+        return (roster.pinned.compactMap { byRef[$0] }, roster.extra.compactMap { attentionByRef[$0] })
+    }
+
+    /// Chats with an unread reply or waiting for the person, newest first.
+    var dockAttention: [DockEntry] {
+        var out: [(DockEntry, Int64)] = []
+        for summary in visibleAgents {
+            let agent = summary.agent
+            if let at = unseenReplies[agent.id] { out.append((.agent(agent), at)) } else if agent.markedUnread {
+                out.append((.agent(agent), summary.lastAt ?? 0))
+            } else if let task = needsYouTasks.first(where: { $0.agentId == agent.id }) {
+                out.append((.agent(agent), task.updatedAt))
+            } else if computerAllowPrompts.values.contains(where: { $0.agentId == agent.id }) {
+                out.append((.agent(agent), nowMillis()))
+            }
+        }
+        for summary in channels where summary.isUnread && !summary.channel.hidden && pendingDeletes[summary.id] == nil {
+            out.append((.channel(summary), summary.lastReplyAt ?? 0))
+        }
+        return out.sorted { $0.1 > $1.1 }.map(\.0)
+    }
+
+    /// Agents on the dock (channels left out), for the hotkey's default.
+    var dockAgents: [Agent] {
+        dockEntries.pinned.compactMap { if case .agent(let agent) = $0 { agent } else { nil } }
+    }
 
     /// Agents the dock's "+" offers: those in the agents list's current space filter.
     var dockPickerAgents: [Agent] {
@@ -112,21 +152,38 @@ extension AppModel {
         setSetting(DockSettings.key, next)
     }
 
-    func moveDockAgent(_ id: String, to index: Int) {
-        let ids = DockOrder.move(id, to: index, in: pinnedAgents.map(\.id))
-        updateDockSettings { $0.order = ids }
+    func isOnDock(_ ref: DockItemRef) -> Bool { dockItems.contains(ref) }
+
+    /// Agents on the Dock's toggle (and the inspector's Show on the Dock).
+    func setOnDock(_ ref: DockItemRef, _ on: Bool) {
+        var next = dockItems
+        if on { if !next.contains(ref) { next.append(ref) } } else { next.removeAll { $0 == ref } }
+        saveDockItems(next)
+    }
+
+    func moveDockItem(_ ref: DockItemRef, to index: Int) {
+        saveDockItems(DockRoster.move(ref, to: index, in: dockItems))
+    }
+
+    func saveDockItems(_ items: [DockItemRef]) {
+        guard items != dockItems else { return }
+        dockItems = items
+        do {
+            try database?.setDockItems(items)
+        } catch {
+            log.error("Saving the dock list failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     func setPinned(_ pinned: Bool, agentId: String) {
-        guard var agent = agents.first(where: { $0.id == agentId })?.agent else { return }
-        agent.pinnedToDock = pinned
-        updateAgent(agent)
+        setOnDock(.agent(agentId), pinned)
     }
 
     // MARK: Replies waiting
 
     func markSeen(_ agentId: String) {
         if unseenReplies[agentId] != nil { unseenReplies[agentId] = nil }
+        if unseenReplyText[agentId] != nil { unseenReplyText[agentId] = nil }
         // Opening the chat clears Mark Unread.
         if agent(id: agentId)?.markedUnread == true {
             try? database?.setChatFlag(.markedUnread, false, id: agentId, kind: .agent)

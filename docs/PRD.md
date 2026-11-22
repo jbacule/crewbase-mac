@@ -492,7 +492,18 @@ Settings gains a **This Computer** group with four pages.
     - Every action shows a "<Agent> is using your computer" pill in the island with **Stop**.
     - The agent never types into password fields (AX secure text field check).
     - Each run asks once, inline in the chat, before its first click or keystroke: Allow for This Run, or Deny.
-    - Available to Claude and Codex agents through the tool server.
+    - Available to Claude agents through the tool server (Codex has no tool server; see As built).
+
+**As built in Phase 13 (deviations and details):**
+- **Computer Use is Claude-only**, like the rest of the tool server (7.3.6): Codex runs don't get the Crewbase MCP server, so the toggle is offered only on Claude agents. The tool server only queues each call in a `computerRequest` table and posts a distributed notification; the app (which holds the permissions) checks the gate, performs the action with ScreenCaptureKit or `CGEvent`, and writes the answer back. A call waits up to 80 seconds (the 60-second allow prompt plus the action).
+- Extra safeguards found while testing: keystrokes and clicks go only to the app the run opened (`open_app`) or screenshotted, and only while it is frontmost; nothing is posted while the screen is locked; Crewbase never operates its own windows; a full-screen screenshot leaves Crewbase's windows out. `open_app` opens through Launch Services (a plain `activate()` can be ignored). When macOS lists no displays to ScreenCaptureKit, `screenshot(app:)` captures that app's main window instead.
+- The island's "<Agent> is using your computer" pill stays for 8 seconds after the last action and shows even for a muted agent (it is a safeguard). Notify Me › Needs Me shows working and needs-you items only; Nothing and Mute hide everything else.
+- **Display › All Displays** means the dock follows the pointer to whichever display it's on (one dock, as before Phase 13), not a copy on every display.
+- **In the Crewbase Window** attaches the dock's panels to the main window as child windows on its trailing (or leading) edge, below the title strip; hidden, it leaves a 4 pt strip inside the window.
+- Channels on the dock open in the main window; the quick chat stays agent-only. The inspector's Pin to Dock became **Show on the Agent Dock**, the same switch as the Agents on the Dock list. `pinnedToDock` is still written for older builds sharing the database.
+- **Show Status in the MacBook Notch** governs the built-in display; on a Mac without one it governs the menu bar display's pill. Esc collapses the island only while Crewbase is active (a global key monitor would need Accessibility).
+- Hold ⌘Q is a local key monitor in front of the menu: Quit from the menu bar, the app menu clicked with the mouse, and restart or shutdown quit at once.
+- Keep This Computer Awake is on by default and uses `PreventUserIdleSystemSleep`. General lost its Background card (Launch at Login and the menu bar icon moved to App Behavior).
 
 ## 8. Non-Functional Requirements
 - **Performance:** cold launch under 1 second to an interactive window on Apple silicon; streaming text renders without dropped frames; idle CPU near 0%.

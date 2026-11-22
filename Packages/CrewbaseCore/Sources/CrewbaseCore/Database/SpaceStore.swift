@@ -164,6 +164,7 @@ extension AppDatabase {
         let removed: Agent? = try writer.write { db in
             guard let agent = try Agent.fetchOne(db, key: id) else { return nil }
             _ = try agent.delete(db)
+            try db.execute(sql: "DELETE FROM dockItem WHERE kind = 'agent' AND itemId = ?", arguments: [id])
             return agent
         }
         guard let dir = removed?.workspaceDir, dir.hasPrefix(paths.workspaceRoot.path + "/") else { return }
