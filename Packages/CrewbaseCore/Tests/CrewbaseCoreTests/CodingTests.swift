@@ -93,6 +93,12 @@ final class CodingTests: XCTestCase {
         XCTAssertEqual(decide("cd /ws && ls"), .allow)
         if case .allow = decide("cd ../ios-fix && git status") { XCTFail("another worktree should ask") }
         if case .allow = decide("git -C /repos/ios-fix commit -am x") { XCTFail("git -C elsewhere should ask") }
+        if case .allow = decide("echo Hi > ~/Desktop/note.txt") { XCTFail("a redirect outside should ask") }
+        if case .allow = decide("printf hi | tee -a /etc/x") { XCTFail("tee outside should ask") }
+        if case .allow = decide("cp public/app.js /Users/someone/Desktop/") { XCTFail("cp outside should ask") }
+        XCTAssertEqual(decide("npm test > test.log 2>&1"), .allow)
+        XCTAssertEqual(decide("npm run dev > /tmp/dev.log 2>&1 &"), .allow)
+        XCTAssertEqual(decide("cp public/app.js \"$TMPDIR/app.bak\" && mkdir -p build/out && touch build/out/x"), .allow)
     }
 
     func testTheLeadGivesEachCoderItsOwnTask() {
