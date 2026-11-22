@@ -164,6 +164,10 @@ final class AppModel {
     var providers: [ProviderID: ProviderStatus] = [:]
 
     var busyThreads: [String: String] = [:] // threadId -> agentId
+    /// Messages sent during a run in Queue mode, waiting for the thread (thread id → texts, in order).
+    var queuedMessages: [String: [String]] = [:]
+    /// Settings › Agent Defaults › While Working.
+    var whileWorkingDefault: WhileWorking = .queue
     var live: [String: LiveReply] = [:] // messageId -> reply
     var sendError: String?
     private var deltaCounts: [String: Int] = [:]
@@ -309,6 +313,7 @@ final class AppModel {
             listen(queue)
             loadAPIKeyState()
             startBackground(db)
+            loadWhileWorkingDefault()
             Task {
                 await refreshProviders()
                 await refreshSignIns()
@@ -374,6 +379,8 @@ final class AppModel {
                !workflowThreads.contains(threadId), channelThreads[threadId] == nil,
                !isShowing(threadId: threadId, agentId: agentId) {
                 unseenReplies[agentId] = nowMillis()
+                // The reply is flushed by now; Notify Me decides whether it posts.
+                notifyReply(threadId: threadId, agentId: agentId, messageId: messageId)
             }
             let deltas = deltaCounts.removeValue(forKey: messageId) ?? 0
             log.info("Run finished thread=\(threadId, privacy: .public) status=\(status.rawValue, privacy: .public) deltas=\(deltas) error=\(error ?? "-", privacy: .public)")
@@ -509,18 +516,30 @@ final class AppModel {
             pendingAttachments[agentId] = nil
             let target = try threadId ?? db.createThread(agentId: agentId).id
             if threadId == nil { threadCreated(target, agentId: agentId) }
-            if busyThreads[target] != nil { return target }
+            // A message sent while the agent works: Steer stops and resumes now, Queue waits (PRD 7.3.4).
+            let steer = busyThreads[target] != nil && agent.whileWorking.resolved(appDefault: whileWorkingDefault) == .steer
+            if busyThreads[target] != nil, !steer {
+                queuedMessages[target, default: []].append(text)
+                if !attachments.isEmpty { log.info("Queued message keeps no attachments") }
+                return target
+            }
             busyThreads[target] = agentId
             markSeen(agentId)
             Task { [weak self] in
                 do {
-                    try await queue.send(agentId: agentId, threadId: target, text: text, attachments: attachments)
+                    if steer {
+                        log.info("Steer thread=\(target, privacy: .public)")
+                        try await queue.steer(agentId: agentId, threadId: target, text: text, attachments: attachments)
+                    } else {
+                        try await queue.send(agentId: agentId, threadId: target, text: text, attachments: attachments)
+                    }
                 } catch RunQueueError.stopped {
                     // Stopped while queued.
                 } catch {
                     onError(error.localizedDescription)
                     self?.busyThreads[target] = nil
                 }
+                self?.sendNextQueued(threadId: target, agentId: agentId, onError: onError)
             }
             return target
         } catch {

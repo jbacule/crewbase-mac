@@ -192,10 +192,12 @@ extension ButtonStyle where Self == CBIconButtonStyle {
 
 /// A plain link-like text button in accent color.
 struct CBLinkButtonStyle: ButtonStyle {
+    var color: Color = Theme.accentText
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Theme.accentText)
+            .foregroundStyle(color)
             .opacity(configuration.isPressed ? 0.7 : 1)
             .contentShape(Rectangle())
             .focusEffectDisabled()
@@ -356,6 +358,8 @@ extension ToggleStyle where Self == CBCheckboxStyle {
 struct CBSegmented<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(value: Value, label: String)]
+    /// Tighter segments for narrow panels (the inspector).
+    var compact = false
 
     var body: some View {
         HStack(spacing: 2) {
@@ -367,8 +371,10 @@ struct CBSegmented<Value: Hashable>: View {
                     Text(option.label)
                         .font(.system(size: 12, weight: active ? .semibold : .medium))
                         .foregroundStyle(active ? Theme.text : Theme.muted)
-                        .padding(.horizontal, 12)
-                        .frame(height: 26)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, compact ? 9 : 12)
+                        .frame(height: compact ? 24 : 26)
                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .fill(active ? Theme.cardRaised : .clear))
                         .contentShape(Rectangle())

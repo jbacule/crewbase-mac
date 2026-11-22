@@ -2,37 +2,41 @@ import AppKit
 import CrewbaseCore
 import SwiftUI
 
-/// Agent settings, in a panel on the right of the chat (PRD 7.3). Sub-pages slide in for the profile,
-/// instructions, memories and skills.
+/// Agent settings, in a panel on the right of the chat (PRD 7.3.4): Header, Brain, Knows, Does, Rules and
+/// Notify Me. Rows with "›" push a sub-page (back arrow, centered title).
 struct AgentInspector: View {
     @Environment(AppModel.self) private var model
     let agent: Agent
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                if model.inspectorPage != .main {
-                    Button {
-                        model.inspectorPage = .main
-                    } label: {
-                        Image(systemName: "chevron.left")
+            ZStack {
+                Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    .padding(.horizontal, 44)
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 6) {
+                    if model.inspectorPage != .main {
+                        Button {
+                            model.inspectorPage = .main
+                        } label: {
+                            Image(systemName: "chevron.left")
+                        }
+                        .buttonStyle(CBIconButtonStyle(size: 30))
+                        .help("Back")
+                        .accessibilityLabel("Back")
                     }
-                    .buttonStyle(CBIconButtonStyle(size: 28))
-                    .accessibilityLabel("Back")
+                    Spacer()
+                    Button {
+                        model.inspectorOpen = false
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(CBIconButtonStyle(size: 30))
+                    .help("Close")
+                    .accessibilityLabel("Close Agent Settings")
                 }
-                Text(title).font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button {
-                    model.inspectorOpen = false
-                } label: {
-                    Image(systemName: "xmark")
-                }
-                .buttonStyle(CBIconButtonStyle(size: 28))
-                .help("Close")
-                .accessibilityLabel("Close Agent Settings")
             }
-            .padding(.leading, model.inspectorPage == .main ? 16 : 8)
-            .padding(.trailing, 10)
+            .padding(.horizontal, 10)
             .frame(height: 52)
             CBDivider()
             ScrollView {
@@ -43,6 +47,12 @@ struct AgentInspector: View {
                     case .instructions: InspectorInstructions(agent: agent)
                     case .memories: InspectorMemories(agent: agent)
                     case .skills: InspectorSkills(agent: agent)
+                    case .backupModels: BackupModelsPage(agent: agent)
+                    case .chatColor: ChatColorPage(agent: agent)
+                    case .permissions: PermissionsPage(agent: agent)
+                    case .folders: FoldersPage(agent: agent)
+                    case .advanced: AdvancedPage(agent: agent)
+                    case .notifyMe: NotifyMePage(agent: agent)
                     }
                 }
                 .padding(16)
@@ -55,10 +65,47 @@ struct AgentInspector: View {
     private var title: String {
         switch model.inspectorPage {
         case .main: String(localized: "Agent Settings")
-        case .profile: String(localized: "Profile")
+        case .profile: String(localized: "Avatar")
         case .instructions: String(localized: "Instructions")
         case .memories: String(localized: "Memories")
         case .skills: String(localized: "Skills")
+        case .backupModels: String(localized: "Backup Models")
+        case .chatColor: String(localized: "Chat Color")
+        case .permissions: String(localized: "Permissions")
+        case .folders: String(localized: "Folders")
+        case .advanced: String(localized: "Advanced")
+        case .notifyMe: String(localized: "Notify Me")
+        }
+    }
+}
+
+extension ProviderID {
+    /// The small provider square on model rows (design board).
+    var tint: Color {
+        switch self {
+        case .claude: Color(hexString: "#D97757")
+        case .codex: Color(hexString: "#10A37F")
+        case .gemini: Color(hexString: "#60A5FA")
+        case .opencode: Theme.muted
+        }
+    }
+}
+
+/// A 14 pt rounded square in the provider's tint.
+struct ProviderSquare: View {
+    let provider: ProviderID
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(provider.tint).frame(width: 14, height: 14)
+            .accessibilityHidden(true)
+    }
+}
+
+extension NotifyLevel {
+    var title: String {
+        switch self {
+        case .all: String(localized: "All Activity")
+        case .needsMe: String(localized: "Needs Me")
+        case .nothing: String(localized: "Nothing")
         }
     }
 }
@@ -73,33 +120,27 @@ private struct InspectorMain: View {
 
     var body: some View {
         let files = model.libraryFiles.filter { $0.agentId == agent.id }.count
-        VStack(alignment: .leading, spacing: 12) {
-            Button {
-                model.inspectorPage = .profile
-            } label: {
-                HStack(spacing: 12) {
-                    AgentAvatar(emoji: agent.avatar, color: agent.color, size: 52, spaceColor: model.spaceColor(for: agent))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(agent.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
-                        Text(agent.title.isEmpty ? String(localized: "Add a title and summary") : agent.title)
-                            .font(.system(size: 12.5)).foregroundStyle(Theme.muted).lineLimit(2)
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
+        VStack(alignment: .leading, spacing: 0) {
+            ProfileHeader(agent: agent)
+
+            CBSectionLabel(String(localized: "Brain"), narrow: true).padding(.top, 16).padding(.bottom, 7)
+            CBCard {
+                ModelRow(agent: agent)
+                CBDivider()
+                InspectorRow(title: String(localized: "Backup Models"), value: backupValue) {
+                    model.inspectorPage = .backupModels
                 }
-                .contentShape(Rectangle())
+                CBDivider()
+                InspectorRow(title: String(localized: "Chat Color"), value: ChatColor.name(agent.chatColor),
+                             swatch: agent.chatColor) {
+                    model.inspectorPage = .chatColor
+                }
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .accessibilityLabel("Edit Profile, \(agent.name)")
 
-            CBSectionLabel(String(localized: "Brain"), narrow: true).padding(.top, 6)
-            BrainGrid(agent: agent)
-
-            CBSectionLabel(String(localized: "Knows"), narrow: true).padding(.top, 6)
+            CBSectionLabel(String(localized: "Knows"), narrow: true).padding(.top, 16).padding(.bottom, 7)
             CBCard {
                 InspectorRow(title: String(localized: "Instructions"),
-                             value: agent.instructions.isEmpty ? String(localized: "Add") : String(localized: "Edit")) {
+                             value: agent.instructions.isEmpty ? String(localized: "Add") : "") {
                     model.inspectorPage = .instructions
                 }
                 CBDivider()
@@ -115,34 +156,47 @@ private struct InspectorMain: View {
                              value: files == 1 ? String(localized: "1 file") : String(localized: "\(files) files")) {
                     model.openLibrary(agentId: agent.id)
                 }
-                CBDivider()
+            }
+
+            CBSectionLabel(String(localized: "Does"), narrow: true).padding(.top, 16).padding(.bottom, 7)
+            CBCard {
                 InspectorRow(title: String(localized: "Routines"),
                              value: String(localized: "\(model.routineCount(agentId: agent.id)) active")) {
                     model.openSchedule(agentId: agent.id)
                 }
+                CBDivider()
+                InspectorRow(title: String(localized: "Usage"), value: "") {
+                    model.openUsage(agentId: agent.id)
+                }
+                CBDivider()
+                InspectorRow(title: String(localized: "Apps"), value: String(localized: "All Agents")) {
+                    model.openMarketplace(.apps)
+                }
             }
 
-            CBSectionLabel(String(localized: "Rules"), narrow: true).padding(.top, 6)
+            CBSectionLabel(String(localized: "Rules"), narrow: true).padding(.top, 16).padding(.bottom, 7)
             CBCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Permissions").font(.system(size: 13))
-                    CBSegmented(selection: Binding(get: { agent.permission }, set: { value in
-                        var next = agent
-                        next.permission = value
-                        model.updateAgent(next)
-                    }), options: [(Permission.standard, String(localized: "Standard")),
-                                  (Permission.full, String(localized: "Full Access"))])
-                    Text(agent.permission == .full
-                         ? String(localized: "Full Access lets this agent run any command and change any file on your Mac without asking. Use it only for agents you trust.")
-                         : String(localized: "The agent can read files, search the web and edit files in its workspace. Other actions are blocked."))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(agent.permission == .full ? Theme.waiting : Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
+                InspectorRow(title: String(localized: "Permissions"),
+                             value: agent.permission == .full ? String(localized: "Full Access") : String(localized: "Standard")) {
+                    model.inspectorPage = .permissions
                 }
-                .padding(12)
                 CBDivider()
+                InspectorRow(title: String(localized: "Folders"), value: foldersValue) {
+                    model.inspectorPage = .folders
+                }
+                CBDivider()
+                InspectorRow(title: String(localized: "Advanced"), value: "") {
+                    model.inspectorPage = .advanced
+                }
+                CBDivider()
+                InspectorRow(title: String(localized: "Notify Me"), value: agent.notifyLevel.title) {
+                    model.inspectorPage = .notifyMe
+                }
+            }
+
+            CBCard {
                 HStack {
-                    Text("Pin to Dock").font(.system(size: 13))
+                    Text("Pin to Dock").font(.system(size: 13.5))
                     Spacer()
                     Toggle(String(localized: "Pin to Dock"), isOn: Binding(get: { agent.pinnedToDock }, set: { value in
                         var next = agent
@@ -155,26 +209,31 @@ private struct InspectorMain: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
             }
-
-            CBSectionLabel(String(localized: "Space"), narrow: true).padding(.top, 6)
-            CBSelect(label: String(localized: "Move to Space"),
-                     selection: Binding(get: { agent.spaceId ?? "" }, set: { value in
-                         let target = value.isEmpty ? nil : value
-                         if target != agent.spaceId { model.mainSheet = .moveAgent(agentId: agent.id, toSpace: target) }
-                     }),
-                     options: model.activeSpaces.map { ($0.id, $0.name) } + [("", String(localized: "Personal"))])
-            Text("Moving an agent moves its workspace folder to the space's folder.")
-                .font(.system(size: 11)).foregroundStyle(Theme.faint)
+            .padding(.top, 16)
 
             Button(String(localized: "Delete Agent…")) { model.mainSheet = .deleteAgent(agent.id) }
                 .buttonStyle(.cb(.danger, .small))
-                .padding(.top, 10)
+                .padding(.top, 14)
         }
         .task(id: agent.id) { await observe() }
         .task(id: agent.id) { await observeSkills() }
         .onAppear {
             model.refreshLibrary()
         }
+    }
+
+    private var backupValue: String {
+        guard !agent.backupModels.isEmpty else { return String(localized: "None") }
+        return agent.askBeforeSwitching ? String(localized: "Ask First") : String(localized: "Switch Automatically")
+    }
+
+    private var foldersValue: String {
+        let added = agent.extraFolders.count, excluded = agent.excludedFolders.count
+        if added == 0, excluded == 0 { return String(localized: "Workspace and Shared") }
+        var parts: [String] = []
+        if added > 0 { parts.append(String(localized: "\(added) added")) }
+        if excluded > 0 { parts.append(String(localized: "\(excluded) excluded")) }
+        return parts.joined(separator: " · ")
     }
 
     private func observe() async {
@@ -192,77 +251,130 @@ private struct InspectorMain: View {
     }
 }
 
-/// Provider (installed only), account, model and effort in a 2 × 2 grid.
-private struct BrainGrid: View {
+/// Avatar (with an edit badge), Name, Title and Description. Text changes save after a short pause.
+private struct ProfileHeader: View {
     @Environment(AppModel.self) private var model
     let agent: Agent
+    @State private var draft: Agent?
+    @State private var saveTask: Task<Void, Never>?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                model.inspectorPage = .profile
+            } label: {
+                AgentAvatar(emoji: agent.avatar, color: agent.color, size: 56)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                            .frame(width: 20, height: 20)
+                            .background(Circle().fill(Theme.cardRaised))
+                            .overlay(Circle().strokeBorder(Theme.pane, lineWidth: 2))
+                            .offset(x: 5, y: 5)
+                    }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(CBPlainFocusStyle(radius: 16))
+            .focusEffectDisabled()
+            .help("Edit Avatar")
+            .accessibilityLabel("Edit Avatar")
+            .frame(maxWidth: .infinity)
+            .padding(.top, 2)
+            .padding(.bottom, 4)
+            CBFieldLabel(title: String(localized: "Name")) {
+                CBTextField(placeholder: String(localized: "Name"), text: binding(\.name))
+            }
+            CBFieldLabel(title: String(localized: "Title")) {
+                CBTextField(placeholder: String(localized: "Describe what your agent does"), text: binding(\.title))
+            }
+            CBFieldLabel(title: String(localized: "Description")) {
+                CBTextEditor(placeholder: String(localized: "A sentence or two about this agent"),
+                             text: binding(\.summary), minHeight: 58, maxHeight: 120)
+            }
+        }
+        .onChange(of: agent.id) { draft = nil }
+        .onDisappear { flush() }
+    }
+
+    private func binding(_ key: WritableKeyPath<Agent, String>) -> Binding<String> {
+        Binding(get: { (draft ?? agent)[keyPath: key] }, set: { value in
+            var next = draft ?? agent
+            next[keyPath: key] = value
+            draft = next
+            saveTask?.cancel()
+            saveTask = Task {
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled else { return }
+                flush()
+            }
+        })
+    }
+
+    private func flush() {
+        guard let draft, let current = model.agent(id: draft.id) else { return }
+        var saved = current
+        saved.name = draft.name
+        saved.title = draft.title
+        saved.summary = draft.summary
+        guard saved != current else { return }
+        model.updateAgent(saved)
+    }
+}
+
+/// Brain › Model: provider square, "Sonnet 5.5 · Medium · account"; opens the model menu.
+private struct ModelRow: View {
+    @Environment(AppModel.self) private var model
+    let agent: Agent
+    @State private var hovering = false
 
     var body: some View {
         let info = agent.provider.info
-        let installed = ProviderID.allCases.filter { model.providers[$0]?.installed == true || $0 == agent.provider }
-        let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-            CBFieldLabel(title: String(localized: "Provider")) {
-                CBSelect(label: String(localized: "Provider"),
-                         selection: Binding(get: { agent.provider }, set: { provider in
-                             model.setModel(agentId: agent.id, provider: provider,
-                                            model: model.providerSettings.defaultModel(provider), effort: agent.effort)
-                         }),
-                         options: installed.map { ($0, $0.info.name) })
+        let parts = [info.shortModelName(agent.model), agent.effort?.capitalized,
+                     agent.accountId != nil ? model.account(for: agent)?.displayName : nil].compactMap { $0 }
+        CBMenuButton(accessibilityLabel: String(localized: "Model, \(parts.joined(separator: ", "))")) {
+            HStack(spacing: 10) {
+                ProviderSquare(provider: agent.provider)
+                Text("Model").font(.system(size: 13.5)).foregroundStyle(Theme.text).lineLimit(1).fixedSize()
+                Spacer(minLength: 8)
+                Text(parts.joined(separator: " · ")).font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                    .lineLimit(1).truncationMode(.tail)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Theme.groupLabel)
             }
-            CBFieldLabel(title: String(localized: "Account")) {
-                if agent.provider.supportsAccounts {
-                    let fallback = model.fallbackAccount(for: agent)
-                    CBSelect(label: String(localized: "Account"),
-                             selection: Binding(get: { agent.accountId ?? "" }, set: { id in
-                                 model.setAgentAccount(agentId: agent.id, accountId: id.isEmpty ? nil : id)
-                             }),
-                             options: [("", String(localized: "Default (\(fallback?.displayName ?? "None"))"))]
-                                + model.accounts(for: agent.provider).map { ($0.id, $0.displayName) })
-                } else {
-                    Text("CLI sign-in").font(.system(size: 13)).foregroundStyle(Theme.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .modifier(CBFieldChrome(focused: false))
-                }
-            }
-            CBFieldLabel(title: String(localized: "Model")) {
-                CBSelect(label: String(localized: "Model"),
-                         selection: Binding(get: { agent.model }, set: { value in
-                             model.setModel(agentId: agent.id, provider: agent.provider, model: value, effort: agent.effort)
-                         }),
-                         options: model.providerSettings.visibleModels(agent.provider, keeping: agent.model)
-                            .map { ($0.id, $0.name.replacingOccurrences(of: "Claude ", with: "")) })
-            }
-            CBFieldLabel(title: String(localized: "Effort")) {
-                if info.efforts.isEmpty {
-                    Text("CLI Default").font(.system(size: 13)).foregroundStyle(Theme.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .modifier(CBFieldChrome(focused: false))
-                } else {
-                    CBSelect(label: String(localized: "Effort"),
-                             selection: Binding(get: { agent.effort ?? "" }, set: { value in
-                                 model.setModel(agentId: agent.id, provider: agent.provider, model: agent.model, effort: value)
-                             }),
-                             options: info.efforts.map { ($0, $0.capitalized) })
-                }
-            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(hovering ? Theme.cardRaised : .clear)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+        } menu: {
+            ModelMenuContent(agent: agent, providers: model.providers)
         }
     }
 }
 
-private struct InspectorRow: View {
+/// A row that pushes a sub-page: title, value and "›". Values never wrap.
+struct InspectorRow: View {
     let title: String
     let value: String
+    /// A color dot before the value (Chat Color).
+    var swatch: String?
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack {
-                Text(title).font(.system(size: 13)).foregroundStyle(Theme.text)
-                Spacer()
-                Text(value).font(.system(size: 12.5)).foregroundStyle(Theme.muted)
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.faint)
+            HStack(spacing: 6) {
+                Text(title).font(.system(size: 13.5)).foregroundStyle(Theme.text).lineLimit(1).fixedSize()
+                Spacer(minLength: 10)
+                if let swatch {
+                    Circle().fill(Color(hexString: swatch)).frame(width: 14, height: 14)
+                }
+                if !value.isEmpty {
+                    Text(value).font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                        .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.9)
+                }
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.groupLabel)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -272,29 +384,29 @@ private struct InspectorRow: View {
         .buttonStyle(.plain)
         .focusEffectDisabled()
         .onHover { hovering = $0 }
-        .accessibilityLabel("\(title), \(value)")
+        .accessibilityLabel(value.isEmpty ? title : "\(title), \(value)")
     }
 }
 
-// MARK: - Profile
+// MARK: - Avatar
 
 private struct InspectorProfile: View {
     @Environment(AppModel.self) private var model
     let agent: Agent
-    @State private var draft: Agent?
-    @State private var saveTask: Task<Void, Never>?
 
     static let emojis = ["🤖", "✨", "🔭", "🧪", "🗺️", "☀️", "🚀", "💬", "✏️", "📊", "🧭", "🛠️", "📚", "🎯", "🧠", "🦉"]
     static let colors = ["#2DD4BF", "#60A5FA", "#A78BFA", "#F472B6", "#FB923C", "#FBBF24", "#34D399", "#F87171"]
 
     var body: some View {
-        let value = draft ?? agent
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                AgentAvatar(emoji: value.avatar, color: value.color, size: 52)
-                CBFieldLabel(title: String(localized: "Avatar")) {
-                    CBTextField(placeholder: String(localized: "Emoji"), text: binding(\.avatar, limit: 2))
-                        .frame(width: 70)
+                AgentAvatar(emoji: agent.avatar, color: agent.color, size: 52)
+                CBFieldLabel(title: String(localized: "Emoji")) {
+                    CBTextField(placeholder: String(localized: "Emoji"), text: Binding(get: { agent.avatar }, set: { value in
+                        let trimmed = String(value.prefix(2))
+                        if !trimmed.isEmpty { update { $0.avatar = trimmed } }
+                    }))
+                    .frame(width: 70)
                 }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(28), spacing: 6), count: 8), spacing: 6) {
@@ -304,7 +416,7 @@ private struct InspectorProfile: View {
                     } label: {
                         Text(emoji).font(.system(size: 15)).frame(width: 28, height: 28)
                             .background(RoundedRectangle(cornerRadius: 7)
-                                .fill(value.avatar == emoji ? Theme.cardRaised : .clear))
+                                .fill(agent.avatar == emoji ? Theme.cardRaised : .clear))
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
@@ -312,58 +424,17 @@ private struct InspectorProfile: View {
                 }
             }
             CBFieldLabel(title: String(localized: "Color")) {
-                CBSwatchPicker(selection: Binding(get: { value.color }, set: { c in update { $0.color = c } }),
+                CBSwatchPicker(selection: Binding(get: { agent.color }, set: { c in update { $0.color = c } }),
                                colors: Self.colors, size: 16)
-            }
-            CBFieldLabel(title: String(localized: "Name")) {
-                CBTextField(placeholder: String(localized: "Name"), text: binding(\.name))
-            }
-            CBFieldLabel(title: String(localized: "Title")) {
-                CBTextField(placeholder: String(localized: "What this agent does"), text: binding(\.title))
-            }
-            CBFieldLabel(title: String(localized: "Summary")) {
-                CBTextEditor(placeholder: String(localized: "A sentence or two about this agent"),
-                             text: binding(\.summary), minHeight: 70)
             }
             Text("Changes save automatically.").font(.system(size: 11)).foregroundStyle(Theme.faint)
         }
-        .onAppear { draft = agent }
-        .onDisappear { flush() }
-    }
-
-    private func binding(_ key: WritableKeyPath<Agent, String>, limit: Int? = nil) -> Binding<String> {
-        Binding(get: { (draft ?? agent)[keyPath: key] }, set: { value in
-            update { agent in
-                if let limit {
-                    agent[keyPath: key] = String(value.prefix(limit))
-                } else {
-                    agent[keyPath: key] = value
-                }
-            }
-        })
     }
 
     private func update(_ change: (inout Agent) -> Void) {
-        var next = draft ?? agent
+        guard var next = model.agent(id: agent.id) else { return }
         change(&next)
-        draft = next
-        saveTask?.cancel()
-        saveTask = Task {
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            flush()
-        }
-    }
-
-    private func flush() {
-        guard let draft, draft != agent else { return }
-        var saved = draft
-        // Provider, model and account changes made elsewhere meanwhile win.
-        saved.provider = agent.provider
-        saved.model = agent.model
-        saved.effort = agent.effort
-        saved.accountId = agent.accountId
-        model.updateAgent(saved)
+        model.updateAgent(next)
     }
 }
 

@@ -373,6 +373,8 @@ public actor RunQueue {
             }
         }
 
+        // A stopped run isn't an error: SIGTERM's exit code says nothing about the reply.
+        if entry.stopped { errorText = attempt.state.error }
         let finalStatus: RunStatus = entry.stopped ? .stopped : (errorText == nil ? .done : .error)
         let state = attempt.state
         let trimmed = Self.trimmed(state.text)
@@ -484,6 +486,9 @@ public actor RunQueue {
             history = all.filter { $0.role != .system && $0.id != messageId }.dropLast().suffix(20).map { ($0.role, $0.content) }
         }
 
+        if !addedDirs.isEmpty || !excludedDirs.isEmpty {
+            log("Run folders for agent \(agent.id): add-dir=\(addedDirs.joined(separator: ",")) excluded=\(excludedDirs.joined(separator: ","))")
+        }
         func arguments(resume: String?) -> [String] {
             CommandBuilder.arguments(for: RunCommandInput(
                 agent: agent, prompt: prompt, systemPrompt: assembled.system, resumeId: resume, workspace: workspace,

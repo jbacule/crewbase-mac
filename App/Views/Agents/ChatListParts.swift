@@ -57,10 +57,10 @@ private struct ChatFilterMenu: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.up.arrow.down").frame(width: 16).foregroundStyle(Theme.muted)
-                    Text("Sort Chats").font(.system(size: 13)).foregroundStyle(Theme.text)
+                    Text("Sort Chats").font(.system(size: 13)).foregroundStyle(Theme.text).lineLimit(1).fixedSize()
                     Spacer(minLength: 8)
                     Text(model.chatSort.title).font(.system(size: 12)).foregroundStyle(Theme.faint)
-                        .lineLimit(1).fixedSize()
+                        .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.85)
                     Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.faint)
                 }
                 .padding(.horizontal, 9)
@@ -110,9 +110,9 @@ private struct FilterRadioRow: View {
                 Circle()
                     .strokeBorder(selected ? Theme.accent : Theme.groupLabel, lineWidth: selected ? 4.5 : 1.5)
                     .frame(width: 15, height: 15)
-                Text(title).font(.system(size: 13)).foregroundStyle(Theme.text)
+                Text(title).font(.system(size: 13)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.85)
                 Spacer(minLength: 8)
-                Text("\(count)").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                Text("\(count)").font(.system(size: 12)).foregroundStyle(Theme.faint).lineLimit(1).fixedSize()
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 7)

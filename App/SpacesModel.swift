@@ -51,6 +51,8 @@ enum SpaceFilter: Hashable {
 
 enum InspectorPage: Hashable {
     case main, profile, instructions, memories, skills
+    // Phase 11 (PRD 7.3.4)
+    case backupModels, chatColor, permissions, folders, advanced, notifyMe
 }
 
 enum MainSheet: Identifiable {
@@ -73,6 +75,8 @@ enum MainSheet: Identifiable {
     case newChannel(spaceId: String?)
     case deleteChannel(String)
     case deleteChannelHistory(String)
+    /// Agent Settings › Advanced › Delete History: the agent's main chat.
+    case deleteAgentHistory(String)
     /// Help › Keyboard Shortcuts.
     case keyboardShortcuts
 
@@ -84,6 +88,7 @@ enum MainSheet: Identifiable {
         case .newChannel(let space): "new-channel-\(space ?? "personal")"
         case .deleteChannel(let id): "delete-channel-\(id)"
         case .deleteChannelHistory(let id): "delete-channel-history-\(id)"
+        case .deleteAgentHistory(let id): "delete-agent-history-\(id)"
         case .deleteFile(let f): "delete-file-\(f.id)"
         case .routine(let id): "routine-\(id ?? "new")"
         case .deleteRoutine(let id): "delete-routine-\(id)"

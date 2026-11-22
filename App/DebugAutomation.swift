@@ -82,6 +82,7 @@ import SwiftUI
 ///   -debugQuitWhenDone YES              quit after the automation finishes
 ///   Phase 9 arguments (About, shortcuts, Keychain check, canvas keyboard): see DebugPhase9.swift
 ///   Phase 10 arguments (channels, thread tabs, chat list filter and row menus): see DebugPhase10.swift
+///   Phase 11 arguments (agent settings, forced usage limits, Queue and Steer, Notify Me): see DebugPhase11.swift
 ///   -debugSnapshot /tmp/shot.png         write PNGs of the main window (and other open windows as
 ///                                        shot-2.png, shot-3.png, …) when done
 @MainActor
@@ -108,7 +109,8 @@ enum DebugAutomation {
                       "debugRemoveApps", "debugFakeApp", "debugMarketplace", "debugConnectSheet", "debugAddCatalogAgent",
                       "debugCreateSkill", "debugDeleteSkills", "debugImportSkill", "debugSkillSearch", "debugSkillSheet",
                       "debugVaultItem", "debugDeleteVault", "debugVaultSheet", "debugFallbackOff", "debugAppsReport"]
-            + DebugAutomation.workflowKeys + DebugAutomation.phase9Keys + DebugAutomation.phase10Keys)
+            + DebugAutomation.workflowKeys + DebugAutomation.phase9Keys + DebugAutomation.phase10Keys
+            + DebugAutomation.phase11Keys)
             .contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
                 || popover || snapshot != nil || phase3 else { return }
@@ -117,6 +119,7 @@ enum DebugAutomation {
             await runSpaces(model, defaults: defaults)
             await runMarketplaceSetup(model, defaults: defaults)
             await runPhase10Setup(model, defaults: defaults)
+            await runPhase11Setup(model, defaults: defaults)
             let agent = model.selectedAgent ?? model.agents.first?.agent
             if let modelArg, let agent {
                 let parts = modelArg.split(separator: ":").map(String.init)
@@ -179,6 +182,7 @@ enum DebugAutomation {
             await runMarketplaceScreens(model, defaults: defaults)
             await runWorkflows(model, defaults: defaults)
             await runPhase10(model, defaults: defaults)
+            await runPhase11(model, defaults: defaults)
             await runPhase9(model, defaults: defaults)
             if let snapshot {
                 // Another app's "Hide Others" can hide Crewbase mid-run; snapshots need its windows on screen.
@@ -281,7 +285,9 @@ enum DebugAutomation {
     private static func runAfterSend(_ model: AppModel, defaults: UserDefaults) async {
         if let page = defaults.string(forKey: "debugInspector") {
             let pages: [String: InspectorPage] = ["main": .main, "profile": .profile, "instructions": .instructions,
-                                                  "memories": .memories, "skills": .skills]
+                                                  "memories": .memories, "skills": .skills, "backupModels": .backupModels,
+                                                  "chatColor": .chatColor, "permissions": .permissions,
+                                                  "folders": .folders, "advanced": .advanced, "notifyMe": .notifyMe]
             model.inspectorPage = pages[page] ?? .main
             model.inspectorOpen = true
         }

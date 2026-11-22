@@ -43,8 +43,9 @@ struct MessagesList: View {
                     ForEach(messages) { message in
                         if message.id == firstNew { NewDivider() }
                         switch message.role {
-                        case .user: UserBubble(message: message)
+                        case .user: UserBubble(message: message, chatColor: agent.chatColor)
                         case .assistant: AgentReply(message: message, live: message.isStreaming ? model.live[message.id] : nil)
+                        case .system: ChatDivider(text: message.content)
                         }
                     }
                     Color.clear.frame(height: 1).id("bottom")
@@ -92,9 +93,32 @@ private struct ChatHello: View {
     }
 }
 
+/// A centered line in the chat: New Chat, or a new chat the agent started itself.
+struct ChatDivider: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Theme.line).frame(height: 1)
+            Text(text).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Theme.faint)
+                .lineLimit(1)
+                .fixedSize()
+            Rectangle().fill(Theme.line).frame(height: 1)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct UserBubble: View {
     let message: ChatMessage
+    /// The agent's Chat Color; nil uses the default bubble.
+    var chatColor: String?
     @Environment(\.compactChat) private var compact
+
+    private var fill: Color { chatColor.map { Color(hexString: $0) } ?? Theme.userBubble }
+    private var border: Color { chatColor.map { Color(hexString: $0).opacity(0.9) } ?? Theme.userBubbleBorder }
+    private var textColor: Color { chatColor.map { Color(hexString: ChatColor.textColor(on: $0)) } ?? Theme.text }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
@@ -113,6 +137,7 @@ private struct UserBubble: View {
             Spacer(minLength: compact ? 36 : 80)
             Text(message.content)
                 .font(.system(size: 14))
+                .foregroundStyle(textColor)
                 .textSelection(.enabled)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
@@ -120,13 +145,13 @@ private struct UserBubble: View {
                     UnevenRoundedRectangle(topLeadingRadius: Theme.bubbleRadius, bottomLeadingRadius: Theme.bubbleRadius,
                                            bottomTrailingRadius: Theme.bubbleTailRadius, topTrailingRadius: Theme.bubbleRadius,
                                            style: .continuous)
-                        .fill(Theme.userBubble)
+                        .fill(fill)
                 )
                 .overlay(
                     UnevenRoundedRectangle(topLeadingRadius: Theme.bubbleRadius, bottomLeadingRadius: Theme.bubbleRadius,
                                            bottomTrailingRadius: Theme.bubbleTailRadius, topTrailingRadius: Theme.bubbleRadius,
                                            style: .continuous)
-                        .strokeBorder(Theme.userBubbleBorder)
+                        .strokeBorder(border)
                 )
         }
     }
@@ -171,8 +196,18 @@ struct AgentReply: View {
             } else if message.isStreaming {
                 TypingIndicator()
             }
-            if let error = message.meta.error, !error.isEmpty {
-                RunErrorCard(message: message, error: error)
+            if let notice = message.meta.limit, notice.choice == nil, !message.isStreaming {
+                LimitCard(message: message, notice: notice)
+            } else if let error = message.meta.error, !error.isEmpty {
+                if let choice = message.meta.limit?.choice, !choice.isEmpty {
+                    SwitchedNote(text: String(localized: "\(message.meta.limit.map { $0.provider.info.shortModelName($0.model) } ?? "") hit its limit · Continued on \(choice)"),
+                                 color: Theme.muted)
+                } else {
+                    RunErrorCard(message: message, error: error)
+                }
+            }
+            if let switched = message.meta.switchedTo, !switched.isEmpty, message.meta.error == nil {
+                SwitchedNote(text: String(localized: "Switched to \(switched)"))
             }
             HStack(spacing: 10) {
                 StepsDisclosure(steps: steps, working: message.isStreaming)
@@ -196,6 +231,106 @@ struct AgentReply: View {
         }
         if message.meta.status == .stopped { parts.append(String(localized: "Stopped")) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// "Switched to <model>" under a reply that continued on a backup model.
+struct SwitchedNote: View {
+    let text: String
+    var color: Color = Theme.accentText
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "arrow.triangle.swap").font(.system(size: 10, weight: .semibold))
+            Text(text).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "<model> hit its 5-hour limit": one button per available backup, and Cancel (PRD 7.3.4).
+struct LimitCard: View {
+    @Environment(AppModel.self) private var model
+    let message: ChatMessage
+    let notice: LimitNotice
+
+    var body: some View {
+        let name = notice.provider.info.shortModelName(notice.model)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(name) hit its \(notice.windowLabel)").font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.text)
+            Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.muted)
+                .padding(.bottom, 6)
+            FlowRow(spacing: 6) {
+                ForEach(Array(notice.options.enumerated()), id: \.offset) { _, option in
+                    Button(model.backupLabel(option, includeAccount: option.accountId != nil)) {
+                        guard let agentId = model.agentId(forThread: message.threadId) else { return }
+                        model.continueOnBackup(messageId: message.id, threadId: message.threadId, agentId: agentId,
+                                               option: option)
+                    }
+                    .buttonStyle(.cb(.secondary, .small))
+                    .lineLimit(1)
+                }
+                Button(String(localized: "Cancel")) {
+                    model.dismissLimitCard(messageId: message.id, threadId: message.threadId)
+                }
+                .buttonStyle(CBLinkButtonStyle(color: Theme.muted))
+                .padding(.horizontal, 6)
+                .frame(height: 30)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: 460, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.lineStrong))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var subtitle: String {
+        guard let resetsAt = notice.resetsAt else { return String(localized: "Continue on another model?") }
+        let seconds = max(0, Double(resetsAt) - Date().timeIntervalSince1970)
+        let minutes = Int((seconds / 60).rounded(.up))
+        let span = minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
+        return String(localized: "Resets in \(span). Continue on another model?")
+    }
+}
+
+/// Lays buttons out in rows, wrapping when they don't fit.
+struct FlowRow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width {
+                y += row + spacing
+                x = 0
+                row = 0
+            }
+            x += size.width + spacing
+            row = max(row, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: min(widest, width), height: y + row)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                y += row + spacing
+                x = bounds.minX
+                row = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            row = max(row, size.height)
+        }
     }
 }
 

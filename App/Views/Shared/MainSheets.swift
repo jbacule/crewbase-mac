@@ -65,6 +65,21 @@ struct MainSheetView: View {
                 }
                 .buttonStyle(.cbDanger)
             }
+        case .deleteAgentHistory(let id):
+            CBSheetPanel(title: String(localized: "Delete History"), width: 440, close: { model.mainSheet = nil }) {
+                Text("Delete \(model.agent(id: id)?.name ?? String(localized: "this agent"))'s chat?")
+                    .font(.system(size: 14, weight: .medium))
+                Text("The messages of this chat go, and the agent forgets them. Its setup stays. This can't be undone.")
+                    .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } footer: {
+                Button("Cancel") { model.mainSheet = nil }.buttonStyle(.cbGhost)
+                Button("Delete") {
+                    model.deleteAgentHistory(agentId: id)
+                    model.mainSheet = nil
+                }
+                .buttonStyle(.cbDanger)
+            }
         case .deleteFile(let file):
             CBSheetPanel(title: String(localized: "Move to Trash"), width: 420, close: { model.mainSheet = nil }) {
                 Text("Move “\(file.name)” to the Trash?").font(.system(size: 14, weight: .medium))

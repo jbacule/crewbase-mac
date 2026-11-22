@@ -176,6 +176,11 @@ extension AppModel {
     }
 
     func setFlag(_ flag: ChatListFlag, _ value: Bool, entry: ChatListEntry) {
+        if flag == .muted, entry.kind == .agent {
+            // Mute is Notify Me › Nothing; Unmute is All Activity (PRD 7.3.4).
+            setAgentMuted(value, agentId: entry.id)
+            return
+        }
         try? database?.setChatFlag(flag, value, id: entry.id, kind: entry.kind)
         if flag == .markedUnread, !value, entry.kind == .agent { unseenReplies[entry.id] = nil }
         if flag == .markedUnread, !value, entry.kind == .channel { try? database?.markChannelRead(id: entry.id) }
