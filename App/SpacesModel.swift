@@ -340,7 +340,19 @@ extension AppModel {
         let run = { [weak self] in
             if panel.runModal() == .OK { self?.attach(panel.urls, agentId: agentId) }
         }
-        if let dock, dock.isExpanded { dock.keepingOpen(run) } else { run() }
+        guard let dock, dock.isExpanded else { return run() }
+        dock.keepingOpen {
+            // The dock floats over other apps without making Crewbase active, and a modal picker from an
+            // inactive app only bounces the Dock icon. Activate first, but keep the main window where it was
+            // (behind the app you're in) so only the picker comes forward.
+            if !NSApp.isActive {
+                let behind = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) && $0.level == .normal }
+                NSApp.activate()
+                behind.forEach { $0.orderBack(nil) }
+            }
+            panel.level = .modalPanel
+            run()
+        }
     }
 
     /// The agent uploads go to from the Library: the agent being shown, else the selected agent.
