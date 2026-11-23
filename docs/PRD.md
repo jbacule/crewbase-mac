@@ -592,6 +592,41 @@ A companion app for iOS and iPadOS that connects to the Crewbase running on your
 - Phone (`Mobile/`, target `CrewbaseMobile`, bundle `app.crewbase.ios`, iOS 18): pair by QR or pasted link, LAN first when Prefer Same Wi‑Fi is on, then the relay; chats grouped by space with chips, channels, threads and coding chats, streaming replies with steps, Allow cards, photos, reactions, Needs You, notification preferences (sent to the Mac), an offline cache of the snapshot and the 30 latest chats, and the iPad split view with Return to send and ⌘N for a new chat.
 - Not yet verified: APNs delivery (needs the key) and a TestFlight build (needs the App Store Connect app record).
 
+### 7.21 Speech to Text for Agents (Phase 18)
+Talk to agents instead of typing, on the Mac and the phone, with speech turned into text on the device.
+
+- **Dictate in the composer:** a mic button in every composer (main chat, channels, the Agent Dock's quick chat, and the iPhone and iPad app). Click to start, click or press Return to stop. The words appear live in the composer so they can be edited before sending. Esc cancels.
+- **Push to talk:** hold a shortcut (default ⌥ Space while Crewbase is in front; set in Settings › Keyboard Shortcuts) to dictate, and release to stop. **Send on Release** (off by default) sends as soon as the shortcut is released.
+- **Voice from anywhere:** an optional global shortcut (starts Not Set) opens the dock's quick chat on the last agent and starts dictating.
+- **Audio files for agents:** an audio or video file attached to a message (m4a, mp3, wav, mov, mp4) is transcribed and passed to the agent as text, with the file kept as an attachment. Agents also get a `transcribe_file` tool for audio files in their folders.
+- **Private by default:** transcription runs on the device with Apple's Speech framework (on-device recognition only; nothing is sent to Apple or the AI provider until you send the text). Settings › General › Speech picks the language (default: the system language) and shows whether the on-device model is downloaded.
+- **Permissions:** macOS and iOS ask for the microphone and speech recognition on first use. When either is denied, the mic button explains why and Settings › General › Speech shows the status with an **Open System Settings** button.
+- **Status:** while listening, the composer shows a level meter and "Listening…"; the Dynamic Island and the phone show the same. A run never starts from speech alone without Send (unless Send on Release is on).
+
+### 7.22 Releases and Downloads (Phase 19)
+Versioned releases with tags, release notes and a downloadable Mac app.
+
+- **Versions:** Semantic Versioning (`MAJOR.MINOR.PATCH`) in `project.yml`, shared by the Mac app and the iOS app's `CFBundleShortVersionString`; the build number goes up with every release.
+- **Tags and GitHub Releases:** `scripts/publish-release.sh <version>` bumps the version, builds a notarized DMG with `scripts/release.sh`, tags `v<version>` on `main`, and creates a GitHub Release with `gh release create`. The DMG and its SHA-256 are attached, and release notes are generated from the Conventional Commit messages since the last tag (grouped as Features, Fixes, Other). The tag and release are created only after notarization succeeds.
+- **Public download:** the repository is private, so GitHub release assets aren't publicly downloadable. Each release's DMG is also uploaded to a Cloudflare R2 bucket and served by the website: `crewbase.jbacule.com/download` always gives the latest DMG, and `crewbase.jbacule.com/download/<version>` a specific one. The website's Download page shows the latest version, its date, its size, the SHA-256 and the macOS requirement.
+- **Notarization required:** public downloads are always notarized and stapled, so they open without warnings on any Mac. Releases built with `SKIP_NOTARIZE=1` are for this Mac only and are never published.
+- **Update check in the app:** Settings › General › **Check for Updates** (and once a day in the background) reads a small `latest.json` from the website (version, date, notes URL, download URL). When a newer version exists, a banner offers **Download** (opens the download page) and **What's New** (opens the release notes). No auto-install in this phase.
+- **TestFlight stays separate:** iOS builds keep going to TestFlight; the release script can also archive and upload the iOS build with the same version.
+
+### 7.23 Website (Phase 20)
+Crewbase's website at `crewbase.jbacule.com`, built with Astro and deployed to Cloudflare.
+
+- **Stack:** an Astro static site in `site/` (replacing today's hand-written HTML), built to static files and deployed with Wrangler as a Worker with static assets on the `crewbase.jbacule.com` custom domain. No server code except the routing below. It uses the brand colors, logo and Title Case headings from `docs/DESIGN.md` and `docs/brand/`, works in light and dark, and fits a phone screen.
+- **Pages:**
+  - **Home** (`/`): what Crewbase is, the main features with screenshots, and a Download button.
+  - **Download** (`/download/`): the latest version, the requirements and the release notes (7.22).
+  - **Privacy Policy** (`/privacy/`): today's policy, kept up to date with every app permission (Gmail, Google Calendar, Google Chat, Slack, Jira, Notion, GitHub, the relay, speech).
+  - **Terms of Service** (`/terms/`): new.
+  - **Changelog** (`/changelog/`): built from the GitHub Releases.
+- **Routing and redirects:** keep every URL that's already in use working. `/privacy` and `/privacy/` are both used by Google's OAuth Branding page. `/terms` and `/terms/` both work. `/download` and `/download/<version>` serve or redirect to the DMG in R2. `/latest.json` is the update feed. Unknown paths get a friendly 404, and `www`-style or old paths 301 to the right page.
+- **Google Branding:** after the Terms page goes live, add `https://crewbase.jbacule.com/terms/` as the Terms of Service link on the Crewbase Google Auth Platform Branding page.
+- **Deploy:** `npm run build` then `npx wrangler deploy` from `site/`; a GitHub Action can deploy on pushes to `main` that change `site/` (Cloudflare API token as a repository secret, set by the user).
+
 ## 8. Non-Functional Requirements
 - **Performance:** cold launch under 1 second to an interactive window on Apple silicon; streaming text renders without dropped frames; idle CPU near 0%.
 - **Reliability:** a crashed or killed CLI marks its run as error without affecting others; the database uses WAL mode.
@@ -625,6 +660,9 @@ Each phase ends with: every new or changed screen uses the shared components fro
 | 15 | Coding Agents | Everything in 7.18: Project and Developer access, Allow cards, coding chats with worktrees, dev servers and previews, the changes card, the Builder template, and coding handoffs in channels | A coding agent fixes a bug in a worktree, runs the tests, checks the page with a preview, commits, and pushes and opens a PR after Allow; Deny stops it and it asks; in a channel the lead hands the work over, reviews the report and asks for a change, and the member fixes it |
 | 16 | Keyboard Shortcuts | Everything in 7.19 | Each global shortcut fires from another app with Crewbase hidden; a duplicate is refused and the old key kept; system, in-app and ⌘-letter keys warn; clearing works; the dock toggles open and closed on repeated presses |
 | 17 | Crewbase Mobile | Everything in 7.20: the Cloudflare relay with end-to-end encryption, QR pairing and device removal, Bonjour on the same network, MobileBridge on the Mac, the iPhone and iPad app (spaces, agents, channels, threads, chat, Needs You, coding chats), pushes, a TestFlight build | A paired iPhone on cellular data lists the Mac's spaces and agents, sends a message and watches the reply stream; a channel message is answered by its lead; an Allow card is answered from the phone; a removed device can't reconnect; the relay only ever sees ciphertext; with the Mac asleep the phone shows the last chats read-only; the build installs from TestFlight on iPhone and iPad |
+| 18 | Speech to Text | Everything in 7.21: composer mic and push to talk on the Mac, dock and phone, the optional global voice shortcut, audio attachments and `transcribe_file`, on-device Apple Speech with language setting and permissions | Dictating "summarize the last three emails" into an agent's composer shows the words live and sends after Return; push to talk with Send on Release sends on release; an attached m4a reaches the agent as text; with Wi-Fi off, dictation still works; denied microphone access shows the System Settings link |
+| 19 | Releases and Downloads | Everything in 7.22: Semantic Versioning, `scripts/publish-release.sh` with tags, GitHub Releases and generated notes, notarized DMG uploaded to R2, `latest.json`, Check for Updates in the app | Publishing 0.2.0 creates tag `v0.2.0`, a GitHub Release with the DMG, its SHA-256 and notes grouped from the commits, and `crewbase.jbacule.com/download` serves that notarized DMG, which opens without a warning on another Mac; an installed 0.1.0 shows the update banner |
+| 20 | Website | Everything in 7.23: the Astro site with Home, Download, Privacy, Terms and Changelog, routing and redirects, deploy to Cloudflare on `crewbase.jbacule.com`, Terms link on Google Branding | Every page loads on desktop and phone in light and dark; `/privacy`, `/privacy/`, `/terms` and `/terms/` all work; `/download` gives the latest DMG; an unknown path shows the 404 page; the Google consent screen shows the Terms link |
 
 ## 11. Engineering Conventions
 - Swift 6 language mode with strict concurrency; no force-unwraps outside tests.
