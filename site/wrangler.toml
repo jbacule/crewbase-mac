@@ -1,13 +1,22 @@
 # Crewbase website (Astro, see astro.config.mjs). Build, then deploy the static output in dist/:
 #   npm run build && CLOUDFLARE_ACCOUNT_ID=021f71e88e1a2621cdd50892de519c20 npx wrangler deploy
 # Redirects and headers live in public/_redirects and public/_headers; unknown paths get dist/404.html with status 404.
+# worker/index.js runs first only for /download/*: it serves release DMGs from the R2 bucket
+# crewbase-releases (/download/latest, /download/<version>) and passes everything else to the assets.
 name = "crewbase-site"
+main = "worker/index.js"
 compatibility_date = "2026-06-01"
 
 [assets]
 directory = "./dist"
+binding = "ASSETS"
 html_handling = "auto-trailing-slash"
 not_found_handling = "404-page"
+run_worker_first = ["/download/*"]
+
+[[r2_buckets]]
+binding = "RELEASES"
+bucket_name = "crewbase-releases"
 
 [[routes]]
 pattern = "crewbase.jbacule.com"

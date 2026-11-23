@@ -65,7 +65,13 @@ struct CrewbaseApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 760)
         .commands {
-            CommandGroup(replacing: .appInfo) { AboutCommand() }
+            CommandGroup(replacing: .appInfo) {
+                AboutCommand()
+                Button("Check for Updates…") {
+                    model.openSettings(.general)
+                    Task { await model.updates.check(userInitiated: true) }
+                }
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { model.showSettings() }
                     .keyboardShortcut(",")
@@ -207,6 +213,9 @@ struct RootView: View {
     var body: some View {
         VStack(spacing: 0) {
             TitleStrip(title: model.area.title)
+            if let release = model.updates.bannerRelease {
+                UpdateBanner(release: release)
+            }
             HStack(spacing: 0) {
             SidebarRail()
             Rectangle().fill(Theme.line).frame(width: 1)
