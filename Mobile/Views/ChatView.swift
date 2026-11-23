@@ -9,6 +9,8 @@ struct ChatView: View {
     @Environment(MobileStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
     let target: ChatTarget
+    @State private var editingQueued: MQueued?
+    @State private var queuedDraft = ""
     @State private var draft = ""
     @State private var photos: [PhotosPickerItem] = []
     @State private var photoData: [Data] = []
@@ -250,6 +252,29 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(spacing: 8) {
+            let queued = store.queued(for: target)
+            if !queued.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(queued) { item in
+                        QueuedRow(item: item, canSend: store.canSend,
+                                  sendNow: { store.sendQueuedNow(item) },
+                                  remove: { store.removeQueued(item) },
+                                  edit: {
+                                      editingQueued = item
+                                      queuedDraft = item.text
+                                  })
+                    }
+                }
+                .alert(String(localized: "Edit Queued Message"), isPresented: Binding(
+                    get: { editingQueued != nil }, set: { if !$0 { editingQueued = nil } })) {
+                    TextField(String(localized: "Message"), text: $queuedDraft, axis: .vertical)
+                    Button(String(localized: "Cancel"), role: .cancel) { editingQueued = nil }
+                    Button(String(localized: "Save")) {
+                        if let item = editingQueued, queuedDraft != item.text { store.editQueued(item, text: queuedDraft) }
+                        editingQueued = nil
+                    }
+                }
+            }
             if dictation.isActive || dictation.error != nil {
                 DictationStatusBar(dictation: dictation)
             }
@@ -439,6 +464,56 @@ struct ChatView: View {
 }
 
 // MARK: - Message
+
+/// One message queued on the Mac while the chat works (PRD 7.25): tap the text to edit it, Send Now sends just
+/// this one, ✕ removes it. Sending… shows until the agent reads it.
+struct QueuedRow: View {
+    let item: MQueued
+    let canSend: Bool
+    let sendNow: () -> Void
+    let remove: () -> Void
+    let edit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if item.sending {
+                ProgressView().controlSize(.mini)
+                Text("Sending").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accentText)
+            } else {
+                Image(systemName: "clock").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.faint)
+                Text("Queued").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted)
+            }
+            if item.fileCount > 0 {
+                Image(systemName: "photo").font(.system(size: 11)).foregroundStyle(Theme.faint)
+            }
+            Text(item.text.replacingOccurrences(of: "\n", with: " "))
+                .font(.system(size: 14)).foregroundStyle(Theme.text).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { if !item.sending, canSend { edit() } }
+                .accessibilityAddTraits(item.sending ? [] : .isButton)
+                .accessibilityHint(item.sending ? "" : String(localized: "Edits the queued message"))
+            if !item.sending {
+                Button(action: sendNow) {
+                    Label(String(localized: "Send Now"), systemImage: "arrow.up")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Theme.onAccent)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Theme.accent, in: Capsule())
+                }
+                .disabled(!canSend)
+                Button(action: remove) {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.muted)
+                        .frame(width: 28, height: 28).background(Theme.raised, in: Circle())
+                }
+                .accessibilityLabel(String(localized: "Remove from Queue"))
+                .disabled(!canSend)
+            }
+        }
+        .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 6)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
 
 struct MessageRow: View {
     @Environment(MobileStore.self) private var store

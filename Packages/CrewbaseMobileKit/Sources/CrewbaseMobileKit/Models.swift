@@ -305,6 +305,24 @@ public struct MTemplate: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// A message queued on the Mac while its chat works (PRD 7.25).
+public struct MQueued: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var chat: ChatRef
+    public var text: String
+    /// Send Now handed it to the running agent, which hasn't read it yet.
+    public var sending: Bool
+    public var fileCount: Int
+
+    public init(id: String, chat: ChatRef, text: String, sending: Bool = false, fileCount: Int = 0) {
+        self.id = id
+        self.chat = chat
+        self.text = text
+        self.sending = sending
+        self.fileCount = fileCount
+    }
+}
+
 public struct MSnapshot: Codable, Sendable, Hashable {
     public var macName: String
     public var spaces: [MSpace]
@@ -313,9 +331,13 @@ public struct MSnapshot: Codable, Sendable, Hashable {
     public var needsYou: [MNeedsYou]
     public var templates: [MTemplate]
     public var at: Int64
+    /// Messages waiting for a busy chat or channel, in order (PRD 7.25). Nil from Macs before Phase 22: the phone
+    /// then shows no queued list.
+    public var queued: [MQueued]?
 
     public init(macName: String, spaces: [MSpace], agents: [MAgent], channels: [MChannel], needsYou: [MNeedsYou],
-                templates: [MTemplate], at: Int64) {
+                templates: [MTemplate], at: Int64, queued: [MQueued]? = nil) {
+        self.queued = queued
         self.macName = macName
         self.spaces = spaces
         self.agents = agents

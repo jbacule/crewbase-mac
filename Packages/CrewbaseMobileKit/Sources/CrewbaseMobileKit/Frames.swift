@@ -46,6 +46,11 @@ public enum MCommand: Codable, Sendable, Hashable {
     case react(threadId: String, messageId: String, agentId: String, emoji: String)
     case markRead(chat: ChatRef)
     case dismissNeedsYou(id: String)
+    /// Phase 22 (PRD 7.25): a queued message (`MSnapshot.queued`) sent now, removed or edited. A Mac before
+    /// Phase 22 can't decode these and drops the frame; its snapshots carry no queue, so the phone never offers them.
+    case sendQueuedNow(chat: ChatRef, id: String)
+    case removeQueued(chat: ChatRef, id: String)
+    case editQueued(chat: ChatRef, id: String, text: String)
 }
 
 public enum SendTarget: Codable, Sendable, Hashable {

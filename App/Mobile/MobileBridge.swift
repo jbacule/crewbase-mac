@@ -510,13 +510,28 @@ final class MobileBridge {
                     done(false, error ?? String(localized: "Couldn't send."))
                 }
             case .channel(let channelId):
-                if model.isChannelBusy(channelId) {
-                    done(false, String(localized: "The channel is still answering. Try again when it's done."))
-                } else {
-                    model.sendToChannel(text, channelId: channelId)
-                    done()
-                }
+                // A busy channel queues it, as on the Mac (PRD 7.25).
+                model.sendToChannel(text, channelId: channelId)
+                done()
             }
+        case let .sendQueuedNow(ref, queuedId):
+            switch ref {
+            case let .thread(_, threadId): model.sendQueuedNow(threadId: threadId, id: queuedId)
+            case .channel(let channelId): model.sendChannelQueuedNow(channelId: channelId, id: queuedId)
+            }
+            done()
+        case let .removeQueued(ref, queuedId):
+            switch ref {
+            case let .thread(_, threadId): model.removeQueued(threadId: threadId, id: queuedId)
+            case .channel(let channelId): model.removeChannelQueued(channelId: channelId, id: queuedId)
+            }
+            done()
+        case let .editQueued(ref, queuedId, text):
+            switch ref {
+            case let .thread(_, threadId): model.editQueued(threadId: threadId, id: queuedId, text: text)
+            case .channel(let channelId): model.editChannelQueued(channelId: channelId, id: queuedId, text: text)
+            }
+            done()
         case .stop(let ref):
             switch ref {
             case let .thread(_, threadId): model.stop(threadId: threadId)

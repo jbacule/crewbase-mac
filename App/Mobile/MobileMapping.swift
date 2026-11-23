@@ -29,7 +29,25 @@ extension AppModel {
                          channels: mChannels, needsYou: mobileNeedsYou(), templates: AgentCatalog.all.map {
                              MTemplate(key: $0.key, name: $0.name, avatar: $0.avatar, color: $0.color, title: $0.title,
                                        isCoding: $0.isCoding)
-                         }, at: 0)
+                         }, at: 0, queued: mobileQueued())
+    }
+
+    /// Queued messages for the phone's list and Send Now (PRD 7.25), threads first, each in queue order.
+    func mobileQueued() -> [MQueued] {
+        var out: [MQueued] = []
+        for threadId in queuedMessages.keys.sorted() {
+            guard let agentId = busyThreads[threadId] ?? (try? database?.thread(id: threadId))??.agentId else { continue }
+            for item in queuedMessages[threadId] ?? [] {
+                out.append(MQueued(id: item.id, chat: .thread(agentId: agentId, threadId: threadId), text: item.text,
+                                   sending: item.sending, fileCount: item.attachments.count))
+            }
+        }
+        for channelId in queuedChannelMessages.keys.sorted() {
+            for item in queuedChannelMessages[channelId] ?? [] {
+                out.append(MQueued(id: item.id, chat: .channel(channelId), text: item.text, sending: item.sending))
+            }
+        }
+        return out
     }
 
     func mobileNeedsYou() -> [MNeedsYou] {

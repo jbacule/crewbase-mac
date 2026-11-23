@@ -225,7 +225,8 @@ final class SpeechTests: XCTestCase {
         }
         let argsFile = tempDir.appendingPathComponent("args.txt")
         let cli = tempDir.appendingPathComponent("claude")
-        try "#!/bin/sh\n[ \"$1\" = \"--version\" ] && echo \"fake 1.0\" && exit 0\nprintf '%s\\n' \"$@\" > '\(argsFile.path)'\ncat '\(fx.path)'\n"
+        // Claude runs take the prompt as a stream-json line on stdin (PRD 7.25).
+        try "#!/bin/sh\n[ \"$1\" = \"--version\" ] && echo \"fake 1.0\" && exit 0\nhead -n 1 > '\(argsFile.path)'\ncat '\(fx.path)'\n"
             .write(to: cli, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli.path)
         let db = try makeDatabase()
@@ -240,7 +241,10 @@ final class SpeechTests: XCTestCase {
         await queue.setSpeechLocale("en-GB")
         _ = try await queue.send(agentId: agent.id, threadId: thread.id, text: "Please do this", attachments: attachments)
 
-        let args = try String(contentsOf: argsFile, encoding: .utf8)
+        let line = try Data(contentsOf: argsFile)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: line) as? [String: Any])
+        let content = ((object["message"] as? [String: Any])?["content"] as? [[String: Any]])?.first
+        let args = try XCTUnwrap(content?["text"] as? String)
         XCTAssertTrue(args.contains("uploads/memo.m4a:\nSummarize the last three emails."), args)
         XCTAssertTrue(args.contains("Attached files"), "the file is still listed")
         XCTAssertEqual(stub.calls.first?.1, "en-GB")
