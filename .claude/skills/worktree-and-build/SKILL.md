@@ -35,7 +35,7 @@ Run `xcodegen generate -q` again whenever files are added or removed or `project
 xcodebuild -project Crewbase.xcodeproj -scheme Crewbase -configuration Debug -derivedDataPath build build -quiet
 ```
 
-Product: `build/Build/Products/Debug/Crewbase.app`.
+Product: `build/Build/Products/Debug/Crewbase Dev.app`.
 
 ## 4. Build the iOS App for the Simulator
 
@@ -45,7 +45,7 @@ xcodebuild -project Crewbase.xcodeproj -scheme CrewbaseMobile -configuration Deb
   CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build -quiet
 ```
 
-The signing overrides are required: `Config/MobileSigning.xcconfig` pulls in the local team, and the Simulator Keychain only works with this ad-hoc setup. Product: `build-ios/Build/Products/Debug-iphonesimulator/Crewbase.app`.
+The signing overrides are required: `Config/MobileSigning.xcconfig` pulls in the local team, and the Simulator Keychain only works with this ad-hoc setup. Product: `build-ios/Build/Products/Debug-iphonesimulator/Crewbase Dev.app`.
 
 ## 5. Run the Tests
 

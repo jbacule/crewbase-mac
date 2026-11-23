@@ -51,4 +51,4 @@ npx wrangler secret put APNS_KEY_ID
 npx wrangler secret put APNS_TEAM_ID
 ```
 
-`npx wrangler secret list` shows which are set (names only). `APNS_TOPIC` is a plain var in `wrangler.toml` (`app.crewbase.ios`).
+`npx wrangler secret list` shows which are set (names only). `APNS_TOPIC` is a plain var in `wrangler.toml` (`app.crewbase.ios`; `app.crewbase.ios.dev` for the dev relay). The dev relay (`crewbase-relay-dev`) deploys with `npx wrangler deploy --env dev`, and its secrets take `--env dev` too.

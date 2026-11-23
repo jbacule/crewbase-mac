@@ -124,3 +124,19 @@ import Testing
         #expect(message.text == "Hi")
     }
 }
+
+@Suite struct PairingSchemeTests {
+    @Test func devAndStableLinksDontCross() {
+        let offer = PairingOffer(relay: "https://r.example", room: "room", macKey: "key", code: "C0DE", exp: 1, mac: "Mac")
+        let stable = offer.url(scheme: PairingOffer.scheme(dev: false))
+        let dev = offer.url(scheme: PairingOffer.scheme(dev: true))
+        #expect(stable.scheme == "crewbase")
+        #expect(dev.scheme == "crewbase-dev")
+        #expect(PairingOffer(url: dev, scheme: "crewbase-dev") == offer)
+        #expect(PairingOffer(url: dev, scheme: "crewbase") == nil)
+        #expect(PairingOffer(url: stable, scheme: "crewbase-dev") == nil)
+        // Tests have no CrewbaseEnvironment key, so they act as the stable app.
+        #expect(PairingOffer.appScheme == "crewbase")
+        #expect(offer.url.scheme == "crewbase")
+    }
+}

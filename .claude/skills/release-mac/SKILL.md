@@ -30,7 +30,7 @@ osascript -e 'quit app "Crewbase"'
 rm -rf /Applications/Crewbase.app && ditto dist/work/app/Crewbase.app /Applications/Crewbase.app
 ```
 
-The app's data (`~/Library/Application Support/Crewbase/`, `~/Crewbase/`, Keychain items) is not touched.
+The app's data (`~/Library/Application Support/Crewbase/`, `~/Crewbase/`, Keychain items) is not touched. Release builds are the stable environment; Debug builds are Crewbase Dev (see `docs/ENVIRONMENTS.md`).
 
 ## 3. Verify
 

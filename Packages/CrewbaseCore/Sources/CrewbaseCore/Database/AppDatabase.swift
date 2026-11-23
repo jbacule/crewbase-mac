@@ -12,13 +12,16 @@ public struct AppPaths: Sendable {
         self.workspaceRoot = workspaceRoot
     }
 
-    public static var standard: AppPaths {
+    /// The current environment's paths: `Crewbase` for stable, `Crewbase Dev` for Debug builds.
+    public static var standard: AppPaths { standard(for: .current) }
+
+    public static func standard(for environment: AppEnvironment) -> AppPaths {
         let fm = FileManager.default
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
         return AppPaths(
-            supportDir: support.appendingPathComponent("Crewbase", isDirectory: true),
-            workspaceRoot: fm.homeDirectoryForCurrentUser.appendingPathComponent("Crewbase", isDirectory: true)
+            supportDir: support.appendingPathComponent(environment.folderName, isDirectory: true),
+            workspaceRoot: fm.homeDirectoryForCurrentUser.appendingPathComponent(environment.folderName, isDirectory: true)
         )
     }
 

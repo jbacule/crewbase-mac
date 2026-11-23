@@ -28,10 +28,10 @@ Run from the repo root unless a `cd` is shown.
 # Generate the Xcode project (after cloning, adding files, or editing project.yml)
 xcodegen generate -q
 
-# Mac app, Debug → build/Build/Products/Debug/Crewbase.app
+# Mac app, Debug → build/Build/Products/Debug/Crewbase Dev.app (Crewbase Dev, see docs/ENVIRONMENTS.md)
 xcodebuild -project Crewbase.xcodeproj -scheme Crewbase -configuration Debug -derivedDataPath build build -quiet
 
-# iOS app for the Simulator → build-ios/Build/Products/Debug-iphonesimulator/Crewbase.app
+# iOS app for the Simulator → build-ios/Build/Products/Debug-iphonesimulator/Crewbase Dev.app (app.crewbase.ios.dev)
 # (the signing overrides are needed for the Simulator Keychain)
 xcodebuild -project Crewbase.xcodeproj -scheme CrewbaseMobile -configuration Debug -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath build-ios \
@@ -71,13 +71,14 @@ Skills in `.claude/skills/` cover the longer routines: `worktree-and-build`, `re
 Debug builds read launch arguments (UserDefaults argument domain) to drive the app without clicking. The full list is in the doc comments of `App/DebugAutomation.swift` and `App/DebugPhase*.swift`. Useful ones:
 
 - `-debugP15Steps "step ;; step ;; …"` (`App/DebugPhase15.swift`): coding runs, e.g. `agent:Dev|<repo path>|<copy file>`, `answer:allow`, `coding:Dev|worktree|<task>`, `send:<text>`, `plan`, `snap:/tmp/x.png`, `wait:<ms>`, `log`.
-- `-debugMobileRelay <url>`, `-debugMobileOfferFile <path>` (writes the `crewbase://pair?d=…` link), `-debugMobileAutoAllow YES`, `-debugMobileShowSettings YES`, `-debugMobileRemoveAfter <s>` (`App/Mobile/MobileBridge.swift`).
+- `-debugMobileRelay <url>`, `-debugMobileOfferFile <path>` (writes the `crewbase-dev://pair?d=…` link in Debug builds), `-debugMobileAutoAllow YES`, `-debugMobileShowSettings YES`, `-debugMobileRemoveAfter <s>` (`App/Mobile/MobileBridge.swift`).
 
-Launch with `open build/Build/Products/Debug/Crewbase.app --args -debugX value …`; logs go to the unified log (`log stream --predicate 'subsystem == "app.crewbase.mac"'`; harness lines start with `debug:`).
+Launch with `open "build/Build/Products/Debug/Crewbase Dev.app" --args -debugX value …`; logs go to the unified log (`log stream --predicate 'subsystem == "app.crewbase.mac"'`; harness lines start with `debug:`).
 
 ## Gotchas
 
-- The debug build uses the same data as the installed app: `~/Library/Application Support/Crewbase/crewbase.sqlite`, `~/Crewbase/` workspaces and the `app.crewbase.mac` Keychain items. Harness cleanup arguments (`-debugDeleteAgents`, `-debugDeleteSpaces`, `-debugMobileRemoveAfter`, …) delete real data: ask before using them. Quit the installed app before launching a debug build.
+- Debug builds are **Crewbase Dev** (`app.crewbase.mac.dev`): their own data in `~/Library/Application Support/Crewbase Dev/`, `~/Crewbase Dev/` workspaces, `app.crewbase.mac.dev` Keychain items and the dev relay, so they run beside the installed stable app. See `docs/ENVIRONMENTS.md`. `scripts/dev-seed.sh` copies stable data into Dev without app connections. Release builds (`scripts/release.sh`) are stable and use the user's real data. Harness cleanup arguments (`-debugDeleteAgents`, …) delete Dev data in Debug builds; still ask before using them.
+- Coding agents' project folders are real repos in both environments.
 - Ad-hoc signed builds get a new signature each time, so macOS asks for Keychain access again after every rebuild. `Config/Signing.local.xcconfig` (copied from the `.example`) fixes that; it is gitignored, and each new worktree needs a copy before `xcodegen generate`.
 - `Config/MobileSigning.xcconfig` includes `Signing.local.xcconfig` too, so Simulator builds need the explicit `CODE_SIGN_*` overrides above.
 - After adding or removing Swift files, run `xcodegen generate -q` again or the build won't see them.

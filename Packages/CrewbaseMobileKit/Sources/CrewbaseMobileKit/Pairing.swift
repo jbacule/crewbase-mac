@@ -22,13 +22,27 @@ public struct PairingOffer: Codable, Sendable, Equatable {
         self.mac = mac
     }
 
-    public var url: URL {
-        let json = (try? JSONEncoder().encode(self)) ?? Data()
-        return URL(string: "crewbase://pair?d=" + json.base64URL)!
+    /// The link scheme: `crewbase` for the stable apps, `crewbase-dev` for Crewbase Dev, so a dev
+    /// phone only pairs with Crewbase Dev on the Mac and the other way round.
+    public static func scheme(dev: Bool) -> String { dev ? "crewbase-dev" : "crewbase" }
+
+    /// This app's scheme, from its Info.plist `CrewbaseEnvironment` (stable when missing).
+    public static var appScheme: String {
+        let value = Bundle.main.object(forInfoDictionaryKey: "CrewbaseEnvironment") as? String
+        return scheme(dev: value?.lowercased() == "dev")
     }
 
-    public init?(url: URL) {
-        guard url.scheme == "crewbase", url.host == "pair",
+    public var url: URL { url(scheme: Self.appScheme) }
+
+    public func url(scheme: String) -> URL {
+        let json = (try? JSONEncoder().encode(self)) ?? Data()
+        return URL(string: scheme + "://pair?d=" + json.base64URL)!
+    }
+
+    public init?(url: URL) { self.init(url: url, scheme: Self.appScheme) }
+
+    public init?(url: URL, scheme: String) {
+        guard url.scheme == scheme, url.host == "pair",
               let d = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "d" })?.value,
               let data = Data(base64URL: d), let offer = try? JSONDecoder().decode(PairingOffer.self, from: data)
         else { return nil }
