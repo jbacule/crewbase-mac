@@ -99,11 +99,10 @@ public struct NextPromptRequest: Sendable, Hashable {
 // MARK: - Prompt and cleanup
 
 public enum NextPrompt {
-    /// The fast-model call's time limit. The PRD asks for 5 seconds; `codex exec` alone takes about 4
-    /// seconds to start (0.167), so Codex gets a little more.
-    public static func timeout(for provider: ProviderID) -> TimeInterval {
-        provider == .codex ? 8 : 5
-    }
+    /// The fast-model call's time limit. The PRD asks for 5 seconds, but most of a call is the CLI starting:
+    /// `claude --safe-mode` took 3.3 to 6.1 s and `codex exec` 4.5 to 5.8 s end to end (2.1.330, 0.167), so
+    /// 5 s dropped about a third of them. It runs after the reply either way.
+    public static func timeout(for provider: ProviderID) -> TimeInterval { 8 }
 
     /// How long to wait after Claude's `result` for the CLI's own `prompt_suggestion`.
     public static let cliWait: TimeInterval = 8
@@ -121,10 +120,11 @@ public enum NextPrompt {
 
     public static let instructions = """
         You predict the next message a person will type to their AI agent, right after the agent's latest \
-        reply. Write that one message as the person would type it: short, direct, an instruction or a question \
-        (for example "Run the tests again" or "Open a PR and merge it"). At most 12 words, in the language the \
-        person writes in. Output only the message: no quotes, no labels, no explanation. If there is no \
-        obvious next step, output exactly NONE.
+        reply: the natural follow-up, such as a next step, a change, a check or a related request (for example \
+        "Run the tests again", "Open a PR and merge it" or "Now make it handle negative numbers"). Write it as \
+        the person would type it: short and direct, at most 12 words, in the language the person writes in. \
+        Don't thank or praise the agent. Output only that message: no quotes, no labels, no explanation. \
+        Output NONE only when the reply asks the person something only they can answer.
         """
 
     static let requestLimit = 2_000
@@ -168,7 +168,15 @@ public enum NextPrompt {
         }
         if text.hasPrefix("- ") || text.hasPrefix("* ") { text = String(text.dropFirst(2)) }
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.uppercased().trimmingCharacters(in: .punctuationCharacters) != "NONE" else { return nil }
+        // "NONE", or a sentence explaining why the answer is NONE.
+        guard !text.isEmpty, text.uppercased().trimmingCharacters(in: .punctuationCharacters) != "NONE",
+              !text.split(whereSeparator: { !$0.isLetter }).contains("NONE") else { return nil }
+        // "Thanks, now add tests" → "Now add tests".
+        for opener in ["Thanks, ", "Thank you, ", "Thanks! ", "Great, ", "Perfect, ", "Nice, "]
+        where text.hasPrefix(opener) && text.count > opener.count {
+            let rest = text.dropFirst(opener.count)
+            text = rest.prefix(1).uppercased() + rest.dropFirst()
+        }
         let words = text.split(whereSeparator: \.isWhitespace)
         guard words.count <= maxWords, text.count <= 140 else { return nil }
         return text

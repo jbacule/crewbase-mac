@@ -57,6 +57,7 @@ final class NextPromptTests: XCTestCase {
         XCTAssertEqual(NextPrompt.clean("Next prompt: “Add a dark mode toggle”"), "Add a dark mode toggle")
         XCTAssertEqual(NextPrompt.clean("- commit the changes"), "commit the changes")
         XCTAssertEqual(NextPrompt.clean("Ajoute des tests unitaires"), "Ajoute des tests unitaires")
+        XCTAssertEqual(NextPrompt.clean("Thanks, now add a docstring and type hints."), "Now add a docstring and type hints.")
     }
 
     func testCleanDropsEmptyNoneAndLongAnswers() {
@@ -64,6 +65,7 @@ final class NextPromptTests: XCTestCase {
         XCTAssertNil(NextPrompt.clean("   "))
         XCTAssertNil(NextPrompt.clean("NONE"))
         XCTAssertNil(NextPrompt.clean("None."))
+        XCTAssertNil(NextPrompt.clean("The agent asked a question only you can answer, so NONE."))
         XCTAssertNil(NextPrompt.clean(Array(repeating: "word", count: 20).joined(separator: " ")))
     }
 
@@ -95,7 +97,7 @@ final class NextPromptTests: XCTestCase {
         XCTAssertEqual(NextPrompt.fallbackModel(for: .codex), "gpt-6-luna")
         XCTAssertNil(NextPrompt.fallbackModel(for: .gemini))
         XCTAssertNil(NextPrompt.fallbackModel(for: .opencode))
-        XCTAssertEqual(NextPrompt.timeout(for: .claude), 5)
+        XCTAssertEqual(NextPrompt.timeout(for: .claude), 8)
 
         let claude = NextPrompt.claudeArguments(prompt: "P", model: "claude-haiku-5-5")
         XCTAssertEqual(claude.first, "--safe-mode")
@@ -286,7 +288,7 @@ final class NextPromptTests: XCTestCase {
         let started = Date()
         let text = await service.suggest(agent: agent, threadId: "t", request: NextPromptRequest(lastRequest: "a", reply: "b"))
         XCTAssertNil(text)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 7)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 10)
         let count = try await db.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM run") }
         XCTAssertEqual(count, 0, "a call that never reached the model leaves no Usage row")
     }
