@@ -58,6 +58,8 @@ final class NextPromptTests: XCTestCase {
         XCTAssertEqual(NextPrompt.clean("- commit the changes"), "commit the changes")
         XCTAssertEqual(NextPrompt.clean("Ajoute des tests unitaires"), "Ajoute des tests unitaires")
         XCTAssertEqual(NextPrompt.clean("Thanks, now add a docstring and type hints."), "Now add a docstring and type hints.")
+        XCTAssertEqual(NextPrompt.clean("Thanks, that works. Can you explain each part?"), "Can you explain each part?")
+        XCTAssertEqual(NextPrompt.clean("Great job. Now open a PR!"), "Now open a PR!")
     }
 
     func testCleanDropsEmptyNoneAndLongAnswers() {

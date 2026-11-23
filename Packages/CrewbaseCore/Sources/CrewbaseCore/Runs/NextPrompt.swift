@@ -123,8 +123,8 @@ public enum NextPrompt {
         reply: the natural follow-up, such as a next step, a change, a check or a related request (for example \
         "Run the tests again", "Open a PR and merge it" or "Now make it handle negative numbers"). Write it as \
         the person would type it: short and direct, at most 12 words, in the language the person writes in. \
-        Don't thank or praise the agent. Output only that message: no quotes, no labels, no explanation. \
-        Output NONE only when the reply asks the person something only they can answer.
+        Don't thank or praise the agent. Always output exactly one such message and nothing else: no quotes, \
+        no labels, no explanation.
         """
 
     static let requestLimit = 2_000
@@ -171,6 +171,12 @@ public enum NextPrompt {
         // "NONE", or a sentence explaining why the answer is NONE.
         guard !text.isEmpty, text.uppercased().trimmingCharacters(in: .punctuationCharacters) != "NONE",
               !text.split(whereSeparator: { !$0.isLetter }).contains("NONE") else { return nil }
+        // "Thanks, that works. Now add tests" → "Now add tests".
+        let praise = ["thanks", "thank you", "great", "perfect", "nice", "that works", "looks good", "awesome"]
+        if let end = text.range(of: #"[.!] "#, options: .regularExpression), end.upperBound < text.endIndex,
+           praise.contains(where: { text.lowercased().hasPrefix($0) }) {
+            text = String(text[end.upperBound...])
+        }
         // "Thanks, now add tests" → "Now add tests".
         for opener in ["Thanks, ", "Thank you, ", "Thanks! ", "Great, ", "Perfect, ", "Nice, "]
         where text.hasPrefix(opener) && text.count > opener.count {

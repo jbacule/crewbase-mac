@@ -14,6 +14,7 @@ import Foundation
 ///     fake:Name|<text>           shows a suggestion in the agent's main chat without any AI call
 ///     tab | esc                  Tab or Esc in the focused composer (through the text view's own commands)
 ///     type:<text>                types into the focused composer
+///     clear                      empties the focused composer
 ///     global:on|off              Settings › General › Suggest Next Prompt
 ///     mode:Name|default|on|off   the agent's own Suggest Next Prompt
 ///     dock:Name                  opens the agent in the dock's quick chat
@@ -114,6 +115,10 @@ extension DebugAutomation {
         case "type":
             guard let view = focusedTextView else { return log.error("debug: p21 no focused composer") }
             view.insertText(arg, replacementRange: view.selectedRange())
+        case "clear":
+            guard let view = focusedTextView else { return }
+            view.selectAll(nil)
+            view.deleteBackward(nil)
         case "global":
             model.setSuggestNextPrompt(arg != "off")
         case "mode":
