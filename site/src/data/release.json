@@ -1,0 +1,10 @@
+{
+  "version": "0.1.0",
+  "date": "2026-11-23",
+  "minimumSystem": "macOS 14 Sonoma or later",
+  "architectures": ["Apple silicon", "Intel"],
+  "downloadUrl": null,
+  "sha256": null,
+  "size": null,
+  "notes": "The first build of Crewbase: spaces, channels and threads, coding agents with worktrees, the Agent Dock, workflows, connected apps and Crewbase Mobile."
+}

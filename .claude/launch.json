@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "site",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd site && npx wrangler dev --port 8788"],
+      "port": 8788
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+---
+import Base from '../../layouts/Base.astro';
+import Logo from '../../components/Logo.astro';
+import release from '../../data/release.json';
+
+const ready = Boolean(release.downloadUrl);
+const released = new Date(`${release.date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const steps = [
+  ['Install an Agent CLI', 'Crewbase drives Claude Code or Codex. Install one and sign in with your own account.'],
+  ['Open the DMG', 'Drag Crewbase to Applications and open it. It finds your CLIs on its own.'],
+  ['Make Your First Agent', 'Give it a name, a folder and instructions, then start chatting.'],
+];
+---
+<Base title="Download" active="download" description={`Download Crewbase ${release.version} for macOS. Requires ${release.minimumSystem}, on Apple silicon or Intel.`}>
+  <section class="page-head">
+    <div class="narrow">
+      <span class="eyebrow">Download</span>
+      <h1>Get Crewbase for Mac</h1>
+      <p>One app for your whole crew of agents, and your data stays on your Mac.</p>
+    </div>
+  </section>
+
+  <section class="narrow dl">
+    <div class="dl-card card">
+      <div class="dl-top">
+        <div class="icon"><Logo size={56} /></div>
+        <div class="dl-meta">
+          <h2>Crewbase {release.version}</h2>
+          <p class="muted">Released {released}</p>
+        </div>
+        {ready
+          ? <a class="btn btn-primary" href={release.downloadUrl}>Download DMG</a>
+          : <span class="btn btn-secondary" aria-disabled="true">Downloads Coming Soon</span>}
+      </div>
+      {!ready && (
+        <div class="soon">
+          <span class="pill"><span class="dot"></span>Coming Soon</span>
+          <p>Signed and notarized downloads are on the way. Check the <a href="/changelog/">Changelog</a> to see what's in {release.version}.</p>
+        </div>
+      )}
+      <dl class="specs">
+        <div><dt>Version</dt><dd>{release.version}</dd></div>
+        <div><dt>Requires</dt><dd>{release.minimumSystem}</dd></div>
+        <div><dt>Runs On</dt><dd>{release.architectures.join(' and ')}</dd></div>
+        {release.size && <div><dt>Size</dt><dd>{release.size}</dd></div>}
+      </dl>
+      {release.sha256 && <p class="sha">SHA-256 <code>{release.sha256}</code></p>}
+    </div>
+
+    <div class="notes card">
+      <h2>What's in {release.version}</h2>
+      <p class="muted">{release.notes}</p>
+      <a href="/changelog/">See the Full Changelog →</a>
+    </div>
+
+    <h2 class="steps-title">Getting Started</h2>
+    <ol class="steps">
+      {steps.map(([t, d], i) => (
+        <li class="card"><span class="n">{i + 1}</span><h3>{t}</h3><p class="muted">{d}</p></li>
+      ))}
+    </ol>
+
+    <div class="needs card">
+      <h2>You'll Also Need</h2>
+      <ul>
+        <li><a href="https://docs.anthropic.com/en/docs/claude-code">Claude Code</a> (<code>claude</code>) or the <a href="https://github.com/openai/codex">Codex CLI</a> (<code>codex</code>), installed and signed in.</li>
+        <li>Optional, in text-only mode: Gemini CLI (<code>gemini</code>) or OpenCode (<code>opencode</code>).</li>
+        <li>For your phone: Crewbase Mobile for iPhone and iPad (iOS 18 or later), available through TestFlight.</li>
+      </ul>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .dl { padding: 40px 0 96px; display: grid; gap: 20px; }
+  .dl-card { padding: 26px; }
+  .dl-top { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .icon { width: 84px; height: 84px; border-radius: 20px; background: linear-gradient(160deg, #1C2025, #0E1012); border: 1px solid #262B31; display: grid; place-items: center; flex: none; }
+  .dl-meta { flex: 1; min-width: 180px; }
+  .dl-meta h2 { font-size: 26px; letter-spacing: -0.03em; }
+  .soon { margin-top: 22px; padding: 16px 18px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 7%, var(--pane)); border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--line)); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .soon p { color: var(--muted); font-size: 14.5px; flex: 1; min-width: 220px; }
+  .specs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin: 22px 0 0; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .specs div { background: var(--pane); padding: 13px 16px; }
+  .specs dt { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); }
+  .specs dd { margin: 4px 0 0; font-weight: 600; font-size: 14.5px; }
+  .sha { margin-top: 14px; font-size: 12.5px; color: var(--faint); word-break: break-all; }
+  .notes, .needs { padding: 22px 26px; }
+  .notes h2, .needs h2, .steps-title { font-size: 19px; font-weight: 650; }
+  .notes p { margin: 8px 0 12px; }
+  .notes a { font-weight: 600; text-decoration: none; }
+  .steps-title { margin-top: 20px; }
+  .steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .steps li { padding: 18px; }
+  .steps .n { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; font-size: 13px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent-text); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+  .steps h3 { font-size: 15.5px; margin: 14px 0 6px; font-weight: 650; }
+  .steps p { font-size: 14px; }
+  .needs ul { margin: 12px 0 0; padding-left: 20px; color: var(--muted); display: grid; gap: 8px; }
+  .needs li::marker { color: var(--accent); }
+  .needs code { font: 13px var(--mono); color: var(--text); }
+  @media (max-width: 640px) {
+    .specs, .steps { grid-template-columns: 1fr; }
+    .dl-top .btn { width: 100%; }
+    .dl-card { padding: 20px; }
+  }
+</style>

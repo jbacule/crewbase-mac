@@ -1,0 +1,294 @@
+---
+import Base from '../layouts/Base.astro';
+import AppWindow from '../components/AppWindow.astro';
+import release from '../data/release.json';
+
+const clis = [
+  { name: 'Claude Code', note: 'Full agent' },
+  { name: 'Codex', note: 'Full agent' },
+  { name: 'Gemini CLI', note: 'Text mode' },
+  { name: 'OpenCode', note: 'Text mode' },
+];
+const apps = ['Gmail', 'Google Calendar', 'Google Chat', 'Slack', 'Jira', 'Notion', 'GitHub'];
+---
+<Base title="Crewbase" description="Crewbase is a native Mac app for running a small crew of AI agents through Claude Code and Codex, organized in spaces, channels and threads. Your data stays on your Mac.">
+  <section class="hero">
+    <div class="shell hero-inner">
+      <span class="pill"><span class="dot"></span>Version {release.version} · Native for macOS</span>
+      <h1>Your Crew of AI Agents,<br><span class="hl">on Your Mac</span></h1>
+      <p class="lead">Crewbase runs a small team of agents through the tools you already pay for, like Claude Code and Codex. Give each one a job, a folder and its own memory, then watch them work in spaces, channels and threads.</p>
+      <div class="cta">
+        <a class="btn btn-primary" href="/download/">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19.5h14"/></svg>
+          Download for Mac
+        </a>
+        <a class="btn btn-secondary" href="#features">See What It Does</a>
+      </div>
+      <p class="req">{release.minimumSystem} · Apple silicon and Intel</p>
+    </div>
+    <div class="shell hero-shot">
+      <AppWindow />
+    </div>
+  </section>
+
+  <section class="clis">
+    <div class="shell clis-row">
+      <p>Runs on the agent CLIs already signed in on your Mac</p>
+      <ul>
+        {clis.map((c) => <li><b>{c.name}</b><span>{c.note}</span></li>)}
+      </ul>
+    </div>
+  </section>
+
+  <section id="features" class="features shell">
+    <header class="sec-head">
+      <span class="eyebrow">What It Does</span>
+      <h2>A Workspace for Agents, Not Another Chat Box</h2>
+      <p>Every agent has its own instructions, memories, skills, folder and account. Crewbase keeps them organized and shows you exactly what they're doing.</p>
+    </header>
+
+    <article class="feat">
+      <div class="feat-text">
+        <span class="eyebrow">Coding Agents</span>
+        <h3>Watch the Plan, Approve the Push</h3>
+        <p>Coding agents work in a git worktree of your real repo. They read, run the tests and edit while a live checklist shows where they are. Anything risky, like a push or a write outside the project, waits on an Allow card.</p>
+        <ul class="ticks">
+          <li>Worktrees per chat, so your branch stays clean</li>
+          <li>Dev servers and page previews right in the chat</li>
+          <li>A changes card with the diff, then a PR when you say so</li>
+        </ul>
+      </div>
+      <div class="feat-art art-diff" aria-hidden="true">
+        <div class="diff card">
+          <div class="diff-head"><b>Changes</b><span><em class="add">+18</em> <em class="del">−4</em> · 3 files</span></div>
+          <pre><span class="ln del">-  if (!session) return redirect('/login')</span><span class="ln add">+  if (!session &amp;&amp; !isPublic(path))</span><span class="ln add">+    return redirect(`/login?next=${'{'}path{'}'}`)</span><span class="ln">   return next()</span></pre>
+          <div class="diff-foot"><span class="mini-btn">Open PR</span><span class="muted">fix-login-redirect → main</span></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="feat rev">
+      <div class="feat-text">
+        <span class="eyebrow">Spaces and Channels</span>
+        <h3>One Space per Client, One Channel per Project</h3>
+        <p>Spaces keep each client's agents, brief, shared memories, accounts and app connections apart. In a channel, a lead agent routes your messages, hands work to teammates and reviews what comes back. Mention anyone with <code>@Name</code>, or everyone at once.</p>
+      </div>
+      <div class="feat-art" aria-hidden="true">
+        <div class="channel card">
+          <div class="ch-head"># launch <span>3 members · lead: Dev</span></div>
+          <div class="ch-msg"><span class="t" style="--c:#FB923C">Y</span><p><b>You</b>Ship the pricing page today. <span class="men">@Reviewer</span> check the copy.</p></div>
+          <div class="ch-msg"><span class="t" style="--c:#2DD4BF">D</span><p><b>Dev <small>lead</small></b>On it. Handing the copy pass to Reviewer.</p></div>
+          <div class="ch-msg"><span class="t" style="--c:#A78BFA">R</span><p><b>Reviewer</b>Two fixes: the Pro tier price and a typo in the FAQ. Sent back to Dev.</p></div>
+        </div>
+      </div>
+    </article>
+
+    <div class="grid">
+      <article class="tile-card">
+        <div class="mini-art dock" aria-hidden="true">
+          <div class="edge"><span style="--c:#2DD4BF">D</span><span style="--c:#60A5FA">I</span><span style="--c:#F472B6">W</span></div>
+          <div class="qc"><b>Inbox</b><p>Draft a reply to Sam about Friday.</p><i></i></div>
+        </div>
+        <h3>The Agent Dock</h3>
+        <p>A quick chat on the edge of your screen. Ask a pinned agent anything without leaving the app you're in.</p>
+      </article>
+      <article class="tile-card">
+        <div class="mini-art flow" aria-hidden="true">
+          <svg viewBox="0 0 260 110"><path d="M52 55h36M140 55h22M210 40l14-14M210 70l14 14" stroke="var(--line-strong)" stroke-width="2" fill="none"/><rect x="6" y="38" width="46" height="34" rx="8" class="n"/><rect x="88" y="38" width="52" height="34" rx="8" class="n a"/><rect x="162" y="38" width="48" height="34" rx="8" class="n"/><rect x="224" y="10" width="30" height="24" rx="7" class="n ok"/><rect x="224" y="76" width="30" height="24" rx="7" class="n"/><text x="29" y="59">Timer</text><text x="114" y="59">LLM</text><text x="186" y="59">If</text><text x="239" y="26">Yes</text><text x="239" y="92">No</text></svg>
+        </div>
+        <h3>Workflows</h3>
+        <p>Chain prompts, agents, conditions and approvals on a canvas. Run them on a schedule or from a webhook.</p>
+      </article>
+      <article class="tile-card">
+        <div class="mini-art usage" aria-hidden="true">
+          <span class="r" style="--p:72"><b>72%</b><small>5 hours</small></span>
+          <span class="r" style="--p:34"><b>34%</b><small>Week</small></span>
+          <span class="bars"><i style="height:30%"></i><i style="height:55%"></i><i style="height:40%"></i><i style="height:80%"></i><i style="height:62%"></i><i style="height:90%"></i><i style="height:48%"></i></span>
+        </div>
+        <h3>Usage and Limits</h3>
+        <p>Rings for every account's 5-hour and weekly limits, plus cost by agent, space and model. Backup models take over when a limit hits.</p>
+      </article>
+      <article class="tile-card">
+        <div class="mini-art cal" aria-hidden="true">
+          {Array.from({ length: 21 }, (_, i) => <span class={i === 9 ? 'today' : i === 4 || i === 15 ? 'has' : ''}>{i + 3}</span>)}
+        </div>
+        <h3>Tasks and Routines</h3>
+        <p>Hand off background tasks and see what needs you. Routines run on a schedule and leave notes on the calendar.</p>
+      </article>
+    </div>
+
+    <article class="feat">
+      <div class="feat-text">
+        <span class="eyebrow">Connected Apps</span>
+        <h3>Your Apps, Your Keychain</h3>
+        <p>Connect the tools your work lives in, globally or per space. Agents search your mail, check your calendar, read a Jira ticket or open a GitHub issue. Tokens stay in your Mac's Keychain, and Gmail access only writes drafts for you to send.</p>
+        <ul class="apps">{apps.map((a) => <li>{a}</li>)}</ul>
+      </div>
+      <div class="feat-art" aria-hidden="true">
+        <div class="phone">
+          <div class="notch"></div>
+          <div class="ph-head"><span class="t" style="--c:#2DD4BF">D</span><b>Dev</b><small>on your Mac</small></div>
+          <div class="ph-bub">Tests pass. Ready to push <code>fix-login-redirect</code>?</div>
+          <div class="ph-allow"><b>Allow Command?</b><span><i>Deny</i><i class="p">Allow</i></span></div>
+          <div class="ph-lock">End-to-end encrypted</div>
+        </div>
+        <p class="art-cap">Crewbase Mobile for iPhone and iPad answers Allow cards and follows chats over your network or an encrypted relay.</p>
+      </div>
+    </article>
+  </section>
+
+  <section class="promise">
+    <div class="shell promise-grid">
+      <div>
+        <span class="eyebrow">Private by Design</span>
+        <h2>Your Data Stays on Your Mac</h2>
+      </div>
+      <ul>
+        <li><b>No account, no cloud.</b> Agents, chats and memories live in a database on your Mac.</li>
+        <li><b>Keychain for secrets.</b> Tokens and API keys never touch a file or the database.</li>
+        <li><b>No telemetry.</b> Crewbase doesn't phone home. Your AI provider sees only what an agent sends it.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="final shell">
+    <h2>Put Your Crew to Work</h2>
+    <p>For macOS 14 and later. Bring your own Claude or ChatGPT subscription.</p>
+    <a class="btn btn-primary" href="/download/">Get Crewbase {release.version}</a>
+  </section>
+</Base>
+
+<style>
+  .hero { position: relative; padding: 76px 0 0; overflow: hidden; }
+  .hero::before { content: ""; position: absolute; inset: 0; background:
+      radial-gradient(900px 420px at 50% 4%, var(--glow), transparent 70%),
+      linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 44px 44px,
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 44px 44px;
+    -webkit-mask: linear-gradient(#000 40%, transparent 85%); mask: linear-gradient(#000 40%, transparent 85%); pointer-events: none; }
+  .hero-inner { position: relative; text-align: center; display: flex; flex-direction: column; align-items: center; }
+  .hero h1 { font-size: clamp(40px, 7.4vw, 76px); letter-spacing: -0.045em; line-height: 1.02; margin-top: 22px; font-weight: 750; }
+  .hl { background: linear-gradient(100deg, var(--accent) 10%, var(--accent-light) 60%, var(--accent-deep)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  :root[data-theme="light"] .hl { background-image: linear-gradient(100deg, #0F766E, #14B8A6); }
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .hl { background-image: linear-gradient(100deg, #0F766E, #14B8A6); } }
+  .lead { margin-top: 22px; font-size: clamp(17px, 2.1vw, 20px); color: var(--muted); max-width: 640px; }
+  .cta { display: flex; gap: 12px; margin-top: 30px; flex-wrap: wrap; justify-content: center; }
+  .req { margin-top: 16px; font-size: 13.5px; color: var(--faint); }
+  .hero-shot { position: relative; margin-top: 56px; padding-bottom: 12px; }
+  .hero-shot::after { content: ""; position: absolute; left: 10%; right: 10%; bottom: -20px; height: 80px; background: var(--glow); filter: blur(60px); z-index: -1; }
+
+  .clis { border-block: 1px solid var(--line); margin-top: 72px; background: var(--pane); }
+  .clis-row { display: flex; align-items: center; justify-content: space-between; gap: 18px 32px; padding: 22px 0; flex-wrap: wrap; }
+  .clis-row > p { color: var(--muted); font-size: 14.5px; }
+  .clis ul { display: flex; gap: 10px 28px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+  .clis li { display: flex; align-items: baseline; gap: 8px; }
+  .clis li b { font-weight: 650; letter-spacing: -0.01em; }
+  .clis li span { font: 11px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .05em; }
+
+  .features { padding: 110px 0 40px; }
+  .sec-head { text-align: center; max-width: 720px; margin: 0 auto 72px; }
+  .sec-head h2 { font-size: clamp(30px, 4.4vw, 46px); letter-spacing: -0.035em; margin-top: 14px; }
+  .sec-head p { color: var(--muted); font-size: 17.5px; margin-top: 16px; }
+
+  .feat { display: grid; grid-template-columns: 1fr 1.05fr; gap: 64px; align-items: center; padding: 48px 0; }
+  .feat.rev .feat-text { order: 2; }
+  .feat h3 { font-size: clamp(26px, 3.2vw, 34px); letter-spacing: -0.03em; margin: 14px 0 16px; }
+  .feat-text > p { color: var(--muted); font-size: 16.5px; }
+  .feat code, .tile-card code { font: 13.5px var(--mono); color: var(--text); background: var(--raised); border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; }
+  .ticks { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 10px; }
+  .ticks li { display: flex; gap: 10px; align-items: flex-start; }
+  .ticks li::before { content: ""; flex: none; width: 18px; height: 18px; margin-top: 3px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 18%, transparent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9.3l2.6 2.5L13 6.4' fill='none' stroke='%232DD4BF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 18px no-repeat; }
+  .feat-art { position: relative; }
+  .feat-art::before { content: ""; position: absolute; inset: 10% 8%; background: var(--glow); filter: blur(70px); z-index: -1; border-radius: 50%; }
+
+  .diff { overflow: hidden; box-shadow: var(--shadow); }
+  .diff-head, .diff-foot { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; font-size: 14px; }
+  .diff-head { border-bottom: 1px solid var(--line); }
+  .diff-head em, .diff-head span { font-style: normal; color: var(--muted); font-size: 13px; }
+  .diff-head em.add { color: var(--success); } .diff-head em.del { color: var(--error); }
+  .diff pre { margin: 0; padding: 12px 0; font: 12.5px/1.75 var(--mono); overflow-x: auto; background: var(--pane); }
+  .ln { display: block; padding: 0 16px; white-space: pre; }
+  .ln.add { background: color-mix(in srgb, var(--success) 12%, transparent); color: var(--text); }
+  .ln.del { background: color-mix(in srgb, var(--error) 11%, transparent); color: var(--muted); }
+  .diff-foot { border-top: 1px solid var(--line); font-size: 13px; }
+  .mini-btn { background: var(--accent); color: var(--ink); font-weight: 600; padding: 6px 12px; border-radius: 8px; }
+
+  .channel { padding: 6px 0 10px; box-shadow: var(--shadow); }
+  .ch-head { padding: 12px 18px; border-bottom: 1px solid var(--line); font-weight: 650; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .ch-head span { color: var(--faint); font-weight: 400; font-size: 13px; }
+  .ch-msg { display: flex; gap: 12px; padding: 12px 18px; font-size: 14.5px; }
+  .ch-msg p b { display: block; font-size: 13.5px; } .ch-msg small { font-weight: 600; font-size: 10.5px; color: var(--accent-text); text-transform: uppercase; letter-spacing: .05em; margin-left: 4px; }
+  .ch-msg p { color: var(--muted); }
+  .t { width: 30px; height: 30px; flex: none; border-radius: 9px; display: grid; place-items: center; font-weight: 700; font-size: 13px; color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
+  .men { color: var(--accent-text); font-weight: 600; }
+
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 56px 0; }
+  .tile-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 22px; transition: border-color .15s, transform .15s; }
+  .tile-card:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+  .tile-card h3 { font-size: 17px; font-weight: 650; margin: 18px 0 8px; }
+  .tile-card p { color: var(--muted); font-size: 14.5px; }
+  .mini-art { height: 130px; border-radius: 11px; background: var(--pane); border: 1px solid var(--line); position: relative; overflow: hidden; }
+  .dock .edge { position: absolute; right: 0; top: 18px; bottom: 18px; width: 34px; background: var(--card); border: 1px solid var(--line-strong); border-right: 0; border-radius: 10px 0 0 10px; display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; }
+  .dock .edge span { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; font: 700 10.5px var(--sans); color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
+  .dock .qc { position: absolute; right: 44px; top: 22px; left: 14px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 11px; padding: 9px 11px; font-size: 12px; }
+  .dock .qc p { color: var(--muted); margin-top: 3px; }
+  .dock .qc i { position: absolute; right: 9px; bottom: 9px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); }
+  .flow svg { width: 100%; height: 100%; padding: 10px; }
+  .flow .n { fill: var(--card); stroke: var(--line-strong); }
+  .flow .n.a { stroke: var(--accent); fill: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+  .flow .n.ok { stroke: var(--success); }
+  .flow text { fill: var(--muted); font: 600 10px var(--sans); text-anchor: middle; }
+  .usage { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 0 14px; }
+  .usage .r { width: 66px; height: 66px; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--line-strong) 0); display: grid; place-content: center; text-align: center; position: relative; }
+  .usage .r::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--pane); }
+  .usage .r b, .usage .r small { position: relative; line-height: 1.1; } .usage .r b { font-size: 13px; } .usage .r small { font-size: 9.5px; color: var(--faint); }
+  .usage .bars { display: flex; align-items: flex-end; gap: 4px; height: 66px; flex: 1; max-width: 80px; }
+  .usage .bars i { flex: 1; background: color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 3px 3px 0 0; }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; padding: 12px; }
+  .cal span { font-size: 11px; color: var(--faint); border-radius: 6px; display: grid; place-items: center; height: 31px; background: var(--card); border: 1px solid var(--line); position: relative; }
+  .cal span.today { background: var(--accent); color: var(--ink); font-weight: 700; border-color: var(--accent); }
+  .cal span.has::after { content: ""; position: absolute; bottom: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--working); }
+
+  .apps { list-style: none; padding: 0; margin: 22px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .apps li { font-size: 13.5px; font-weight: 550; padding: 5px 12px; border-radius: 8px; background: var(--card); border: 1px solid var(--line-strong); }
+  .phone { width: 260px; margin: 0 auto; border-radius: 38px; border: 8px solid var(--raised); outline: 1px solid var(--line-strong); background: var(--ground); padding: 34px 14px 22px; position: relative; box-shadow: var(--shadow); font-size: 13px; }
+  .notch { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: 76px; height: 20px; border-radius: 12px; background: var(--rail); border: 1px solid var(--line); }
+  .ph-head { display: flex; align-items: center; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .ph-head .t { width: 26px; height: 26px; font-size: 11px; } .ph-head small { margin-left: auto; color: var(--faint); font-size: 11px; }
+  .ph-bub { margin-top: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 15px 15px 15px 5px; padding: 9px 11px; }
+  .ph-bub code { font: 11px var(--mono); }
+  .ph-allow { margin-top: 10px; border: 1px solid color-mix(in srgb, var(--waiting) 45%, var(--line)); background: color-mix(in srgb, var(--waiting) 8%, var(--card)); border-radius: 13px; padding: 10px 11px; }
+  .ph-allow span { display: flex; gap: 6px; margin-top: 8px; }
+  .ph-allow i { font-style: normal; flex: 1; text-align: center; padding: 6px; border-radius: 8px; border: 1px solid var(--line-strong); font-weight: 600; font-size: 12px; color: var(--muted); }
+  .ph-allow i.p { background: var(--accent); color: var(--ink); border-color: var(--accent); }
+  .ph-lock { margin-top: 18px; text-align: center; font-size: 11px; color: var(--faint); }
+  .art-cap { text-align: center; color: var(--faint); font-size: 13.5px; max-width: 340px; margin: 22px auto 0; }
+
+  .promise { background: var(--pane); border-block: 1px solid var(--line); padding: 72px 0; margin-top: 40px; }
+  .promise-grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 48px; align-items: center; }
+  .promise h2 { font-size: clamp(28px, 3.6vw, 38px); letter-spacing: -0.03em; margin-top: 14px; }
+  .promise ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+  .promise li { color: var(--muted); padding-left: 18px; border-left: 2px solid var(--accent); }
+  .promise li b { color: var(--text); }
+
+  .final { text-align: center; padding: 110px 0; }
+  .final h2 { font-size: clamp(32px, 5vw, 52px); letter-spacing: -0.04em; }
+  .final p { color: var(--muted); margin: 14px 0 28px; font-size: 17px; }
+
+  @media (max-width: 1100px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 960px) {
+    .feat { grid-template-columns: 1fr; gap: 36px; }
+    .feat.rev .feat-text { order: 0; }
+    .promise-grid { grid-template-columns: 1fr; gap: 28px; }
+  }
+  @media (max-width: 560px) {
+    .hero h1 br { display: none; }
+    .hero { padding-top: 48px; }
+    .hero-shot { margin-top: 40px; }
+    .cta { width: 100%; flex-direction: column; }
+    .cta .btn { width: 100%; }
+    .grid { grid-template-columns: 1fr; }
+    .features { padding-top: 80px; }
+    .sec-head { margin-bottom: 40px; }
+    .clis-row { flex-direction: column; align-items: flex-start; }
+  }
+</style>

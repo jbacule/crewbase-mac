@@ -43,3 +43,7 @@ Quit Crewbase Dev before seeding. Stable can keep running.
 - **Global shortcuts and the Agent Dock hotkey:** whichever app registers a key first owns it. Stable usually starts first at login.
 - **Push notifications** on the dev relay need the APNs secrets set with `npx wrangler secret put <NAME> --env dev`.
 - **Dev relay deploy:** `npx wrangler deploy --env dev` from `relay/`.
+
+## Website
+
+The site in `site/` (Astro) has one environment: `crewbase.jbacule.com`, the Worker `crewbase-site` on the personal Cloudflare account. Preview locally with `npm run build && npx wrangler dev --port 8788`, then deploy with `npm run build && CLOUDFLARE_ACCOUNT_ID=021f71e88e1a2621cdd50892de519c20 npx wrangler deploy` from `site/`. After deploying, curl `/`, `/privacy/`, `/terms/`, `/download/`, `/latest.json` and an unknown path (404). Google's OAuth Branding page uses `/`, `/privacy/` and `/terms/`.

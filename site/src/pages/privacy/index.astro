@@ -1,0 +1,60 @@
+---
+import Base from '../../layouts/Base.astro';
+---
+<Base title="Privacy Policy" active="privacy" description="How Crewbase handles your data, including data from Google accounts you connect.">
+  <section class="page-head">
+    <div class="narrow">
+      <span class="eyebrow">Legal</span>
+      <h1>Privacy Policy</h1>
+      <p>Crewbase keeps your data on your Mac and does not send it to the developer.</p>
+    </div>
+  </section>
+
+  <article class="doc narrow">
+    <p class="updated">Last updated November 23, 2026 (speech to text added)</p>
+
+    <nav class="toc" aria-label="On this page">
+      <a href="#on-your-mac">Data on Your Mac</a>
+      <a href="#google">Connected Apps and Google Data</a>
+      <a href="#ai-providers">AI Providers</a>
+      <a href="#relay">Mobile App and Relay</a>
+      <a href="#speech">Speech to Text</a>
+      <a href="#removing">Removing Your Data</a>
+      <a href="#contact">Changes and Contact</a>
+    </nav>
+
+    <p class="summary">Crewbase is a Mac app, with a companion iPhone and iPad app, for running AI agents. This policy explains what data Crewbase uses and where it goes. In short: Crewbase keeps your data on your Mac and does not send it to the developer.</p>
+
+    <h2 id="on-your-mac">Data Stays on Your Mac</h2>
+    <p>Your agents, chats, memories, files and settings are stored in a database on your Mac. Passwords and tokens for connected apps are stored in your Mac's Keychain. Crewbase has no account system and no server of its own that collects this data. The developer cannot see it.</p>
+
+    <h2 id="google">Connected Apps and Google Data</h2>
+    <p>You can connect apps such as Gmail, Google Calendar, Google Chat, Slack, Jira, Notion and GitHub. When you connect a Google account, Crewbase asks Google only for the permissions that app needs:</p>
+    <ul>
+      <li><strong>Gmail: read your email</strong> (<code>gmail.readonly</code>), so an agent can search and read messages when you ask it to.</li>
+      <li><strong>Gmail: create drafts</strong> (<code>gmail.compose</code>), so an agent can write a draft for you to review. Crewbase does not send email on its own.</li>
+      <li><strong>Google Calendar: read your calendars</strong> (<code>calendar.readonly</code>), so an agent can list calendars, events and busy times.</li>
+      <li><strong>Google Calendar: manage events</strong> (<code>calendar.events</code>), so an agent can create, change or delete an event when you ask it to.</li>
+      <li><strong>Google Chat: read spaces and messages</strong> (<code>chat.spaces.readonly</code> and <code>chat.messages.readonly</code>), so an agent can list your Chat spaces and read recent messages. Crewbase does not post in Google Chat.</li>
+      <li><strong>Your email address</strong> (<code>userinfo.email</code>), to show which account is connected.</li>
+    </ul>
+    <p>Crewbase uses Google data only to do what you ask an agent to do. It does not sell it, use it for advertising, or use it to train AI models.</p>
+
+    <h2 id="ai-providers">AI Providers</h2>
+    <p>When an agent works with an email, event or chat message, the parts it reads go to the AI provider that runs that agent (for example Anthropic for Claude or OpenAI for Codex), under your own account with that provider and that provider's terms. Nothing is sent anywhere else.</p>
+    <p>Crewbase's use and transfer of information received from Google APIs to any other app will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+    <h2 id="relay">The Mobile App and Relay</h2>
+    <p>The iPhone and iPad app connects to your Mac over your local network or through a relay. Messages through the relay are end to end encrypted, so the relay cannot read them. It briefly holds encrypted messages for a phone that is offline and then deletes them.</p>
+
+    <h2 id="speech">Speech to Text</h2>
+    <p>Dictation in Crewbase is coming in a future version. When it arrives, speech is turned into text on your device with Apple's on-device speech recognition. Your voice recordings are not sent to the developer or stored by Crewbase; only the resulting text goes into your message, like anything you type.</p>
+
+    <h2 id="removing">Removing Your Data</h2>
+    <p>You can disconnect any app in Crewbase › Marketplace › Apps, which deletes its token from your Keychain. You can also revoke Crewbase's access to your Google account at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Deleting chats or agents in Crewbase removes them from your Mac.</p>
+
+    <h2 id="contact">Changes and Contact</h2>
+    <p>If this policy changes, the date above will change too. Questions can go to the developer, Joshue Bacule, at the support email shown on Google's sign-in screen for Crewbase.</p>
+    <p>See also the <a href="/terms/">Terms of Service</a>.</p>
+  </article>
+</Base>

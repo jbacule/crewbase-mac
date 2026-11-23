@@ -1,11 +1,13 @@
-# Crewbase homepage and privacy policy (needed for the Google OAuth app's Branding page).
-# Deploy from this folder with `npx wrangler deploy` (the relay's wrangler works: ../relay/node_modules/.bin/wrangler).
+# Crewbase website (Astro, see astro.config.mjs). Build, then deploy the static output in dist/:
+#   npm run build && CLOUDFLARE_ACCOUNT_ID=021f71e88e1a2621cdd50892de519c20 npx wrangler deploy
+# Redirects and headers live in public/_redirects and public/_headers; unknown paths get dist/404.html with status 404.
 name = "crewbase-site"
 compatibility_date = "2026-06-01"
 
 [assets]
-directory = "./public"
+directory = "./dist"
 html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"
 
 [[routes]]
 pattern = "crewbase.jbacule.com"

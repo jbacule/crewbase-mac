@@ -1,0 +1,376 @@
+{
+  "$comment": "Seeded from merged pull requests (gh pr list --state merged). Phase 19 generates this from GitHub Releases.",
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-11-23",
+      "summary": "The first build of Crewbase, from the foundation through Crewbase Mobile and this website.",
+      "changes": [
+        {
+          "pr": 52,
+          "type": "docs",
+          "scope": "prd",
+          "title": "add phases 18 to 20 for speech, releases and the website",
+          "date": "2026-11-23"
+        },
+        {
+          "pr": 51,
+          "type": "chore",
+          "scope": "mobile",
+          "title": "bump the iOS build number to 4",
+          "date": "2026-11-23"
+        },
+        {
+          "pr": 50,
+          "type": "feat",
+          "scope": "env",
+          "title": "add a crewbase dev environment beside stable",
+          "date": "2026-11-23"
+        },
+        {
+          "pr": 49,
+          "type": "docs",
+          "scope": "site",
+          "title": "cover google calendar and chat in the privacy policy",
+          "date": "2026-11-23"
+        },
+        {
+          "pr": 48,
+          "type": "feat",
+          "scope": "apps",
+          "title": "add google calendar with several accounts per scope",
+          "date": "2026-11-23"
+        },
+        {
+          "pr": 47,
+          "type": "feat",
+          "scope": "site",
+          "title": "add homepage and privacy policy at crewbase.jbacule.com",
+          "date": "2026-11-23"
+        },
+        {
+          "pr": 46,
+          "type": "feat",
+          "scope": "apps",
+          "title": "add several gmail accounts per scope and google chat",
+          "date": "2026-11-23"
+        },
+        {
+          "pr": 45,
+          "type": "chore",
+          "scope": "mobile",
+          "title": "bump the iOS build number to 3",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 44,
+          "type": "fix",
+          "scope": "mobile",
+          "title": "flatten the iPad layout to one background with hairline dividers",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 43,
+          "type": "chore",
+          "scope": "mobile",
+          "title": "sync the generated Info.plist to build 2",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 42,
+          "type": "docs",
+          "scope": "claude",
+          "title": "add Claude Code config, skills and subagents",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 41,
+          "type": "chore",
+          "scope": "mobile",
+          "title": "bump the iOS build number to 2",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 40,
+          "type": "feat",
+          "scope": "mobile",
+          "title": "show the live plan checklist on the phone",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 39,
+          "type": "fix",
+          "scope": "mobile",
+          "title": "handle the plan run event in the mobile bridge",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 38,
+          "type": "feat",
+          "scope": "mobile",
+          "title": "add Crewbase Mobile for iPhone and iPad with an encrypted relay",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 37,
+          "type": "feat",
+          "scope": "coding",
+          "title": "show the agent's live plan checklist",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 36,
+          "type": "feat",
+          "scope": "ui",
+          "title": "draw agents, channels and spaces as letter tiles",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 35,
+          "type": "docs",
+          "scope": "prd",
+          "title": "plan phase 17 crewbase mobile for iphone and ipad",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 34,
+          "type": "feat",
+          "scope": "settings",
+          "title": "add keyboard shortcuts page with global shortcuts",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 33,
+          "type": "fix",
+          "scope": "computer-use",
+          "title": "crop app screenshots, allow clicks over own windows, type reliably",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 32,
+          "type": "fix",
+          "scope": "agents",
+          "title": "ask on unreadable commands and allow app runs",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 31,
+          "type": "fix",
+          "scope": "agents",
+          "title": "ask before shell writes outside the project",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 30,
+          "type": "fix",
+          "scope": "agents",
+          "title": "harden coding agents after the second test batch",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 29,
+          "type": "feat",
+          "scope": "agents",
+          "title": "add coding agents with worktrees, allow cards and handoffs",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 28,
+          "type": "fix",
+          "scope": "ui",
+          "title": "hide the Writing Tools button over the composer's attach button",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 27,
+          "type": "fix",
+          "scope": "dock",
+          "title": "make the hidden dock's strip and wash easy to see",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 26,
+          "type": "fix",
+          "scope": "dock",
+          "title": "keep the quick chat open for drags and take file drops",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 25,
+          "type": "fix",
+          "scope": "dock",
+          "title": "picker clicks, task attachments and stale unread",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 24,
+          "type": "fix",
+          "scope": "dock",
+          "title": "open the file picker in front when attaching from the dock",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 23,
+          "type": "fix",
+          "scope": "dock",
+          "title": "keep the typed text visible after attaching in the quick chat",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 22,
+          "type": "fix",
+          "scope": null,
+          "title": "phase 14 agent dock check and fixes",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 21,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 13 this computer",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 20,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 12 rich messages and attachments",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 19,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 11 agent settings",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 18,
+          "type": "docs",
+          "scope": "prd",
+          "title": "drop the island source filter from phase 13",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 17,
+          "type": "docs",
+          "scope": "prd",
+          "title": "spec phase 13 this computer settings",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 16,
+          "type": "docs",
+          "scope": "prd",
+          "title": "spec phase 11 agent settings and phase 12 rich messages",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 15,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 10 channels and thread tabs",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 14,
+          "type": "docs",
+          "scope": "prd",
+          "title": "spec channels, thread tabs and the chat filter for phase 10",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 13,
+          "type": "fix",
+          "scope": "ui",
+          "title": "put the window buttons in a title strip like the design",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 12,
+          "type": "fix",
+          "scope": "ui",
+          "title": "widen the rail so the window buttons fit inside it",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 11,
+          "type": "feat",
+          "scope": "settings",
+          "title": "show settings as a panel in the main window",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 10,
+          "type": "feat",
+          "scope": "dock",
+          "title": "add auto-hide and center the window buttons",
+          "date": "2026-11-22"
+        },
+        {
+          "pr": 9,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 9 polish and ship",
+          "date": "2026-11-21"
+        },
+        {
+          "pr": 8,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 8 workflows",
+          "date": "2026-11-21"
+        },
+        {
+          "pr": 7,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 7 marketplace",
+          "date": "2026-11-21"
+        },
+        {
+          "pr": 6,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 6 usage",
+          "date": "2026-11-21"
+        },
+        {
+          "pr": 5,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 5 tasks and schedule",
+          "date": "2026-11-21"
+        },
+        {
+          "pr": 4,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 4 dock, menu bar and background",
+          "date": "2026-11-21"
+        },
+        {
+          "pr": 3,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 3 agent depth and client spaces",
+          "date": "2026-11-21"
+        },
+        {
+          "pr": 2,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 2 providers, accounts and usage rings",
+          "date": "2026-11-21"
+        },
+        {
+          "pr": 1,
+          "type": "feat",
+          "scope": null,
+          "title": "build phase 1 foundation with streaming claude and codex chat",
+          "date": "2026-11-21"
+        }
+      ]
+    }
+  ]
+}

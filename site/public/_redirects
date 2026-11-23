@@ -1,0 +1,16 @@
+# Old and alternate paths. /privacy, /terms, /download and /changelog without the slash are
+# redirected to their pages by html_handling = "auto-trailing-slash" (wrangler.toml).
+/index.html           /                 301
+/privacy.html         /privacy/         301
+/privacy-policy       /privacy/         301
+/privacy-policy/      /privacy/         301
+/terms.html           /terms/           301
+/tos                  /terms/           301
+/tos/                 /terms/           301
+/terms-of-service     /terms/           301
+/terms-of-service/    /terms/           301
+/downloads            /download/        301
+/downloads/           /download/        301
+/changes              /changelog/       301
+/releases             /changelog/       301
+/releases/            /changelog/       301

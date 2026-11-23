@@ -1,0 +1,25 @@
+---
+import Base from '../layouts/Base.astro';
+import Logo from '../components/Logo.astro';
+---
+<Base title="Page Not Found" description="This page doesn't exist on the Crewbase website.">
+  <section class="nf narrow">
+    <div class="mark-wrap"><Logo size={72} /></div>
+    <span class="eyebrow">Error 404</span>
+    <h1>Page Not Found</h1>
+    <p>The crew looked everywhere, but this page isn't here. It may have moved, or the link may be mistyped.</p>
+    <div class="links">
+      <a class="btn btn-primary" href="/">Go to the Homepage</a>
+      <a class="btn btn-secondary" href="/download/">Download</a>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .nf { text-align: center; padding: 110px 0 130px; display: flex; flex-direction: column; align-items: center; }
+  .mark-wrap { margin-bottom: 26px; animation: bob 3.2s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-6px) rotate(-3deg); } }
+  .nf h1 { font-size: clamp(34px, 6vw, 54px); letter-spacing: -0.04em; margin-top: 14px; }
+  .nf p { color: var(--muted); margin-top: 14px; font-size: 17px; max-width: 46ch; }
+  .links { display: flex; gap: 12px; margin-top: 30px; flex-wrap: wrap; justify-content: center; }
+</style>

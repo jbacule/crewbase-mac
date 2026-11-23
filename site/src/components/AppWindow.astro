@@ -1,0 +1,150 @@
+---
+// A drawn Crewbase window for the homepage hero: rail, space switcher with agents, and a coding chat
+// with steps and the live plan. It follows the site's light/dark tokens like the app follows the system.
+const agents = [
+  { l: 'D', name: 'Dev', note: 'Fixing the login redirect', c: '#2DD4BF', state: 'working' },
+  { l: 'R', name: 'Reviewer', note: 'Waiting for your OK', c: '#A78BFA', state: 'waiting' },
+  { l: 'I', name: 'Inbox', note: '3 drafts ready', c: '#60A5FA', state: 'done' },
+  { l: 'W', name: 'Writer', note: 'Release notes for 0.1.0', c: '#F472B6', state: 'idle' },
+];
+const rail = ['chat', 'tasks', 'calendar', 'flow', 'chart', 'apps'];
+---
+<div class="win" role="img" aria-label="The Crewbase window: a Dev agent working on a bug in a coding chat, with its plan checklist and the agents list.">
+  <div class="win-bar">
+    <span class="tl r"></span><span class="tl y"></span><span class="tl g"></span>
+    <span class="win-title">Agents</span>
+  </div>
+  <div class="win-body">
+    <aside class="rail">
+      {rail.map((r, i) => <span class={`rail-b${i === 0 ? ' on' : ''}`}><i class={`ic ic-${r}`}></i></span>)}
+      <span class="rail-spacer"></span>
+      <span class="ring" style="--p: 62"></span>
+      <span class="ring" style="--p: 28"></span>
+    </aside>
+    <section class="list">
+      <div class="space-pill"><span class="tile" style="--c:#FB923C">A</span>Acme Studio<span class="chev"></span></div>
+      <div class="label">Agents</div>
+      {agents.map((a, i) => (
+        <div class={`row${i === 0 ? ' sel' : ''}`}>
+          <span class="tile" style={`--c:${a.c}`}>{a.l}</span>
+          <span class="row-text"><b>{a.name}</b><small>{a.note}</small></span>
+          <span class={`sdot ${a.state}`}></span>
+        </div>
+      ))}
+      <div class="label">Channels</div>
+      <div class="row"><span class="tile hash" style="--c:#34D399">#</span><span class="row-text"><b>launch</b><small>Dev: handed over to Reviewer</small></span></div>
+    </section>
+    <section class="chat">
+      <div class="chat-head"><span class="tile" style="--c:#2DD4BF">D</span><b>Dev</b><span class="chip">worktree · fix-login-redirect</span></div>
+      <div class="msgs">
+        <div class="bub user">The login page loops back to itself after sign-in. Can you fix it and open a PR?</div>
+        <div class="steps">
+          <span><i class="ok"></i>Read <code>auth/session.ts</code></span>
+          <span><i class="ok"></i>Ran <code>npm test</code> · 2 failing</span>
+          <span><i class="spin"></i>Editing <code>middleware.ts</code></span>
+        </div>
+        <div class="plan">
+          <div class="plan-head"><b>Plan</b><span>3 of 5</span></div>
+          <div class="bar"><span style="width:60%"></span></div>
+          <ul>
+            <li class="d">Reproduce the redirect loop</li>
+            <li class="d">Find where the session cookie is dropped</li>
+            <li class="d">Write a failing test</li>
+            <li class="n">Fix the middleware check</li>
+            <li>Run the tests and open a PR</li>
+          </ul>
+        </div>
+        <div class="allow">
+          <div><b>Allow Command?</b><small><code>git push -u origin fix-login-redirect</code></small></div>
+          <span class="mini ghost">Deny</span><span class="mini prim">Allow</span>
+        </div>
+      </div>
+      <div class="composer"><span>Message Dev…</span><span class="send"></span></div>
+    </section>
+  </div>
+</div>
+
+<style>
+  .win { border-radius: 14px; background: var(--ground); box-shadow: var(--shadow); overflow: hidden; font-size: 12.5px; line-height: 1.4; text-align: left; user-select: none; }
+  .win-bar { height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 13px; background: var(--rail); border-bottom: 1px solid var(--line); position: relative; }
+  .tl { width: 11px; height: 11px; border-radius: 50%; }
+  .tl.r { background: #FF5F57; } .tl.y { background: #FEBC2E; } .tl.g { background: #28C840; }
+  .win-title { position: absolute; left: 50%; transform: translateX(-50%); color: var(--muted); font-weight: 600; font-size: 12px; }
+  .win-body { display: grid; grid-template-columns: 52px 230px 1fr; height: 480px; }
+  .rail { background: var(--rail); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; }
+  .rail-b { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; }
+  .rail-b.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .ic { width: 16px; height: 16px; border: 1.6px solid var(--faint); border-radius: 4px; display: block; }
+  .rail-b.on .ic { border-color: var(--accent); }
+  .ic-chat { border-radius: 8px 8px 8px 2px; }
+  .ic-tasks { border-radius: 50%; }
+  .ic-flow { border-radius: 2px; transform: rotate(45deg) scale(.8); }
+  .ic-chart { border-width: 0 0 1.6px 1.6px; border-radius: 0; }
+  .ic-apps { border-style: dashed; }
+  .rail-spacer { flex: 1; }
+  .ring { width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--line-strong) 0); -webkit-mask: radial-gradient(circle 9px, transparent 98%, #000); mask: radial-gradient(circle 9px, transparent 98%, #000); }
+  .list { background: var(--pane); border-right: 1px solid var(--line); padding: 12px 10px; overflow: hidden; }
+  .space-pill { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line-strong); background: var(--card); border-radius: 9px; font-weight: 600; }
+  .chev { margin-left: auto; width: 6px; height: 6px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg) translateY(-2px); }
+  .label { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin: 14px 6px 6px; }
+  .row { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 9px; }
+  .row.sel { background: var(--raised); }
+  .row-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .row-text b { font-weight: 600; }
+  .row-text small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
+  .tile { width: 26px; height: 26px; flex: none; border-radius: 8px; display: grid; place-items: center; font-weight: 700; font-size: 12px; color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
+  .space-pill .tile { width: 20px; height: 20px; border-radius: 6px; font-size: 10.5px; }
+  .sdot { width: 8px; height: 8px; border-radius: 50%; background: #3A424B; flex: none; }
+  .sdot.working { background: var(--working); animation: pulse 1.6s ease-in-out infinite; }
+  .sdot.waiting { background: var(--waiting); }
+  .sdot.done { background: var(--accent); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .chat { display: flex; flex-direction: column; min-width: 0; }
+  .chat-head { display: flex; align-items: center; gap: 9px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .chat-head .tile { width: 24px; height: 24px; }
+  .chip { margin-left: auto; font: 11px var(--mono); color: var(--muted); background: var(--raised); border: 1px solid var(--line-strong); border-radius: 7px; padding: 2px 8px; white-space: nowrap; }
+  .msgs { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 11px; overflow: hidden; }
+  .bub { padding: 9px 12px; border-radius: 16px; max-width: 78%; }
+  .bub.user { align-self: flex-end; background: var(--bubble); border: 1px solid var(--bubble-line); border-bottom-right-radius: 5px; }
+  .steps { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 12px; }
+  .steps span { display: flex; align-items: center; gap: 8px; }
+  .steps code, .allow code { font: 11px var(--mono); color: var(--text); }
+  .steps i { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .steps i.ok { background: color-mix(in srgb, var(--success) 25%, transparent); border: 1.5px solid var(--success); }
+  .steps i.spin { border: 1.5px solid var(--line-strong); border-top-color: var(--working); animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .plan { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; max-width: 340px; }
+  .plan-head { display: flex; justify-content: space-between; } .plan-head span { color: var(--muted); font-size: 11.5px; }
+  .bar { height: 4px; border-radius: 4px; background: var(--line-strong); margin: 8px 0 6px; overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+  .plan ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+  .plan li { display: flex; gap: 8px; align-items: center; color: var(--muted); }
+  .plan li::before { content: ""; width: 11px; height: 11px; border-radius: 4px; border: 1.5px solid var(--line-strong); flex: none; }
+  .plan li.d { text-decoration: line-through; text-decoration-color: var(--faint); color: var(--faint); }
+  .plan li.d::before { background: var(--accent); border-color: var(--accent); }
+  .plan li.n { color: var(--text); font-weight: 600; }
+  .plan li.n::before { border-color: var(--working); }
+  .allow { display: flex; align-items: center; gap: 8px; border: 1px solid color-mix(in srgb, var(--waiting) 45%, var(--line)); background: color-mix(in srgb, var(--waiting) 8%, var(--card)); border-radius: 12px; padding: 9px 11px; max-width: 420px; }
+  .allow div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .allow small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini { font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 7px; }
+  .mini.ghost { border: 1px solid var(--line-strong); color: var(--muted); }
+  .mini.prim { background: var(--accent); color: var(--ink); }
+  .composer { margin: 0 16px 14px; display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line-strong); background: var(--card); border-radius: 12px; padding: 7px 7px 7px 13px; color: var(--faint); }
+  .send { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); position: relative; }
+  .send::after { content: ""; position: absolute; left: 9px; top: 8px; width: 7px; height: 7px; border-left: 2px solid var(--ink); border-top: 2px solid var(--ink); transform: rotate(45deg); }
+
+  @media (max-width: 900px) {
+    .win-body { grid-template-columns: 46px 1fr; height: 470px; }
+    .list { display: none; }
+  }
+  @media (max-width: 520px) {
+    .win { font-size: 11.5px; }
+    .win-body { grid-template-columns: 1fr; height: auto; }
+    .rail { display: none; }
+    .msgs { padding: 12px; }
+    .chip { display: none; }
+    .bub { max-width: 92%; }
+    .composer { margin: 0 12px 12px; }
+  }
+</style>

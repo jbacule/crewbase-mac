@@ -1,0 +1,73 @@
+---
+import Base from '../../layouts/Base.astro';
+import changelog from '../../data/changelog.json';
+
+// Group each release's changes into sections by Conventional Commit type.
+const groups = [
+  { key: 'feat', label: 'New Features' },
+  { key: 'fix', label: 'Fixes' },
+  { key: 'perf', label: 'Performance' },
+  { key: 'docs', label: 'Documentation' },
+  { key: 'other', label: 'Maintenance' },
+];
+const known = new Set(['feat', 'fix', 'perf', 'docs']);
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const fmt = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const releases = changelog.releases.map((r) => ({
+  ...r,
+  sections: groups
+    .map((g) => ({ ...g, items: r.changes.filter((c) => (known.has(c.type) ? c.type : 'other') === g.key) }))
+    .filter((g) => g.items.length > 0),
+}));
+---
+<Base title="Changelog" active="changelog" description="What's new in each version of Crewbase.">
+  <section class="page-head">
+    <div class="narrow">
+      <span class="eyebrow">Changelog</span>
+      <h1>What's New in Crewbase</h1>
+      <p>Every change that shipped, newest first.</p>
+    </div>
+  </section>
+
+  <div class="narrow log">
+    {releases.map((r) => (
+      <section class="rel" id={`v${r.version}`}>
+        <div class="rel-head">
+          <h2><a href={`#v${r.version}`}>Version {r.version}</a></h2>
+          <span class="pill">{fmt(r.date)}</span>
+        </div>
+        <p class="muted rel-sum">{r.summary}</p>
+        {r.sections.map((s) => (
+          <div class="grp">
+            <h3>{s.label} <span>{s.items.length}</span></h3>
+            <ul>
+              {s.items.map((c) => (
+                <li>
+                  <span class="txt">{c.scope && <span class="scope">{c.scope}</span>}{sentence(c.title)}</span>
+                  <span class="meta">#{c.pr} · {fmt(c.date)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </section>
+    ))}
+  </div>
+</Base>
+
+<style>
+  .log { padding: 40px 0 96px; }
+  .rel + .rel { margin-top: 56px; }
+  .rel-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .rel-head h2 { font-size: 28px; letter-spacing: -0.03em; }
+  .rel-head h2 a { color: var(--text); text-decoration: none; }
+  .rel-sum { margin-top: 10px; }
+  .grp { margin-top: 30px; }
+  .grp h3 { font-size: 13px; font-family: var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--accent-text); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .grp h3 span { color: var(--faint); font-weight: 400; }
+  .grp ul { list-style: none; padding: 0; margin: 12px 0 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+  .grp li { display: flex; justify-content: space-between; gap: 6px 16px; padding: 11px 16px; font-size: 14.5px; flex-wrap: wrap; }
+  .grp li + li { border-top: 1px solid var(--line); }
+  .scope { font: 600 11px var(--mono); color: var(--muted); background: var(--raised); border: 1px solid var(--line-strong); border-radius: 6px; padding: 1px 6px; margin-right: 8px; position: relative; top: -1px; }
+  .meta { color: var(--faint); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+</style>
