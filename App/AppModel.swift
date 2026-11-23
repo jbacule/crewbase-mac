@@ -175,6 +175,8 @@ final class AppModel {
     var queuedChannelMessages: [String: [QueuedMessage]] = [:]
     /// Threads and channels a Send Now is stopping and resuming; the queue waits for them.
     var steeringThreads: Set<String> = []
+    /// Threads whose next run `startSend` is starting, until that run ends; the queue waits for them.
+    var startingThreads: Set<String> = []
     var steeringChannels: Set<String> = []
     /// Settings › Agent Defaults › While Working.
     var whileWorkingDefault: WhileWorking = .queue
@@ -504,6 +506,13 @@ final class AppModel {
             livePlans[threadId] = nil
             runEnded(threadId: threadId, agentId: agentId, messageId: messageId, status: status)
             if let channelId = channelThreads[threadId] { sendNextChannelQueued(channelId) }
+            // Send Now inputs the run never read go back in line, also after runs `startSend` didn't start.
+            if queuedMessages[threadId]?.contains(where: \.sending) == true {
+                settleQueuedInputs(threadId: threadId, read: [])
+                if !startingThreads.contains(threadId) {
+                    sendNextQueued(threadId: threadId, agentId: agentId) { [weak self] in self?.sendError = $0 }
+                }
+            }
             if status == .done, let reply = (try? database?.messages(threadId: threadId))?.first(where: { $0.id == messageId }) {
                 speech.replyFinished(agentId: agentId, text: reply.content)
             }
@@ -695,6 +704,7 @@ final class AppModel {
         markSeen(agentId)
         markTaskOpened(threadId: target)
         if steer { steeringThreads.insert(target) }
+        startingThreads.insert(target)
         Task { [weak self] in
             var read: [String] = []
             do {
@@ -712,10 +722,14 @@ final class AppModel {
                 read = result.readInputs
             } catch RunQueueError.stopped {
                 // Stopped while queued.
+            } catch RunQueueError.alreadyRunning {
+                // Another run got there first: this message waits for it, first in line.
+                self?.queuedMessages[target, default: []].insert(item, at: 0)
             } catch {
                 onError(error.localizedDescription)
                 self?.busyThreads[target] = nil
             }
+            self?.startingThreads.remove(target)
             if steer { self?.steeringThreads.remove(target) }
             self?.settleQueuedInputs(threadId: target, read: read)
             self?.sendNextQueued(threadId: target, agentId: agentId, onError: onError)

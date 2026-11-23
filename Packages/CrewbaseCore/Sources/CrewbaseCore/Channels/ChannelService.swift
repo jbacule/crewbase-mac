@@ -37,7 +37,9 @@ public struct ChannelService: Sendable {
         let user = try existing ?? database.addChannelMessage(ChannelMessage(channelId: channelId, role: .user, content: text,
                                                                              meta: ChannelMessageMeta(replyTo: replyTo)))
         try database.markChannelRead(id: channelId)
-        if let routeTo {
+        // A lead stopped by Send Now answers again as the lead (it may still assign).
+        let resumesLead = steer && routeTo == [channel.leadAgentId].compactMap { $0 } && existing?.meta.reason == .lead
+        if let routeTo, !resumesLead {
             let ids = routeTo.filter { id in agents.contains { $0.id == id } }
             try database.markChannelMessageDelivered(id: user.id, to: ids)
             let replies = await runAll(ids, channel: channel, agents: agents, user: user, steer: steer, onThread: onThread)
@@ -54,7 +56,8 @@ public struct ChannelService: Sendable {
         }
 
         // The lead answers, or hands the message on with a first line `ASSIGN: …`.
-        let turn = await runMember(leadId, asLead: true, channel: channel, agents: agents, user: user, onThread: onThread)
+        let turn = await runMember(leadId, asLead: true, channel: channel, agents: agents, user: user, steer: steer,
+                                   onThread: onThread)
         if turn.status == .done, case .assign(let ids) = ChannelRouting.parseLeadReply(turn.text, members: members) {
             try database.addChannelMessage(ChannelMessage(
                 channelId: channelId, role: .system, content: "",

@@ -289,11 +289,15 @@ public struct ClaudeStreamParser: OutputParser {
         case "user":
             guard !isSubAgent else { break }
             ClaudePlanTools.applyResult(event: ev, to: &state)
-            if let uuid = ev["uuid"] as? String, let message = ev["message"] as? JSONObject,
-               let content = message["content"] as? [JSONObject],
-               content.contains(where: { $0["type"] as? String == "text" }),
-               !content.contains(where: { $0["type"] as? String == "tool_result" }) {
-                out.append(.userInput(uuid))
+            // A replayed message's content is a list of blocks, or (older CLIs) a plain string.
+            if let uuid = ev["uuid"] as? String, let message = ev["message"] as? JSONObject {
+                if let content = message["content"] as? [JSONObject],
+                   content.contains(where: { $0["type"] as? String == "text" }),
+                   !content.contains(where: { $0["type"] as? String == "tool_result" }) {
+                    out.append(.userInput(uuid))
+                } else if message["content"] is String {
+                    out.append(.userInput(uuid))
+                }
             }
         case "rate_limit_event":
             guard let info = ev["rate_limit_info"] as? JSONObject,

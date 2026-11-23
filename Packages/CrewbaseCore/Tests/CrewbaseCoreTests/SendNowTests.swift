@@ -225,6 +225,44 @@ final class SendNowTests: XCTestCase {
         XCTAssertFalse(try db.messages(threadId: thread.id).contains { $0.content == "unread" })
     }
 
+    /// An input the CLI never echoes back doesn't keep the run open: stdin closes a while after the turn
+    /// ends, and the input is reported unread so the app queues it again.
+    func testUnreadInputDoesNotHangTheRun() async throws {
+        let cli = try fakeCLI("claude", body: """
+            read -r first
+            \(delta("Working."))
+            read -r l
+            echo '{"type":"result","result":"Working.","usage":{}}'
+            cat > /dev/null
+            """)
+        let db = try makeDatabase()
+        let agent = try db.createAgent(name: "Assistant")
+        let thread = try db.createThread(agentId: agent.id)
+        let queue = RunQueue(database: db, detector: ProviderDetector(overrides: [.claude: cli]), secrets: MemorySecretStore())
+        await queue.setUnreadInputWait(.milliseconds(300))
+        let events = await queue.events()
+        let run = Task { try await queue.send(agentId: agent.id, threadId: thread.id, text: "go") }
+        for await event in events {
+            if case .delta = event {
+                let id = await queue.deliverLive(agentId: agent.id, threadId: thread.id, text: "never echoed", id: "x-1")
+                XCTAssertEqual(id, "x-1")
+                break
+            }
+        }
+        let started = Date()
+        let result = try await run.value
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        XCTAssertEqual(result.status, .done)
+        XCTAssertEqual(result.readInputs, [])
+        XCTAssertFalse(try db.messages(threadId: thread.id).contains { $0.content == "never echoed" })
+    }
+
+    func testReplayWithStringContentCountsAsRead() {
+        var state = RunState()
+        let out = ClaudeStreamParser().consume(#"{"type":"user","uuid":"u-9","parent_tool_use_id":null,"message":{"role":"user","content":"hi"}}"#, into: &state)
+        XCTAssertEqual(out, [.userInput("u-9")])
+    }
+
     /// Codex has no live input (`codex exec` 0.167 never reads `codex queue` messages): the caller steers.
     func testCodexAndIdleThreadsHaveNoLiveInput() async throws {
         let cli = try fakeCLI("codex", body: "sleep 3")

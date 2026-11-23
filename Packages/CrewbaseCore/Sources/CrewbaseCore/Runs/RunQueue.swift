@@ -98,6 +98,8 @@ public actor RunQueue {
         /// Sent with Send Now and not read yet.
         var pendingInputs: [LiveInput] = []
         var readInputs: [String] = []
+        /// Turns finished when stdin was last kept open for an unread input.
+        var turnsSeen = 0
     }
 
     private let database: AppDatabase
@@ -120,6 +122,8 @@ public actor RunQueue {
     /// Claude CLIs still writing a finished reply's suggestion, by thread; the thread's next run stops its
     /// own so two processes never share a session.
     private var suggestionProcesses: [String: RunningProcess] = [:]
+    /// How long a Send Now input may stay unread after a turn ends before stdin closes (PRD 7.25).
+    private var unreadInputWait: Duration = .seconds(15)
     /// Next prompt suggestions (PRD 7.24) as Settings allow; the app turns them on, tests opt in.
     private let suggestsNextPrompts: Bool
 
@@ -136,6 +140,11 @@ public actor RunQueue {
         self.toolServer = toolServer
         // A CLI that exits while Crewbase writes to its stdin must not take the app down with it.
         signal(SIGPIPE, SIG_IGN)
+    }
+
+    /// Tests: a shorter wait for unread Send Now inputs.
+    public func setUnreadInputWait(_ wait: Duration) {
+        unreadInputWait = wait
     }
 
     public func setSpeechLocale(_ identifier: String?) {
@@ -249,7 +258,8 @@ public actor RunQueue {
     /// stopped first) is the caller's to send again.
     public func deliverLive(agentId: String, threadId: String, text: String, attachments: [String] = [],
                             kind: MessageKind? = nil, replyTo: MessageReplyRef? = nil,
-                            promptNote: String? = nil, prompt promptOverride: String? = nil) async -> String? {
+                            promptNote: String? = nil, prompt promptOverride: String? = nil,
+                            id: String = UUID().uuidString.lowercased()) async -> String? {
         guard let agent = try? database.agent(id: agentId), agent.provider.info.liveInput,
               let entry = active[threadId], entry.input != nil, !entry.inputClosed, !entry.stopped else { return nil }
         var prompt = promptOverride ?? SteerPrompt.build(replyTo.map { ReplyPrompt.build(text, replyTo: $0) } ?? text)
@@ -260,7 +270,6 @@ public actor RunQueue {
         }
         // The run may have moved on while the transcripts were made.
         guard active[threadId] === entry, let input = entry.input, !entry.inputClosed, !entry.stopped else { return nil }
-        let id = UUID().uuidString.lowercased()
         do {
             try input.write(contentsOf: ClaudeStreamInput.line(prompt, uuid: id))
         } catch {
@@ -731,6 +740,9 @@ extension RunQueue {
         state.error = nil
         state.turns = 0
         state.resultSeen = false
+        // Inputs a previous process of this run never read (it failed, a backup took over) stay unread: the
+        // caller sends them again. Waiting for them here would keep this process's stdin open for good.
+        entry.pendingInputs = []
         do {
             let (process, stdout, stderr, stdin) = try ProcessRunner.launch(path, args, env: env,
                                                                             cwd: URL(fileURLWithPath: workspace),
@@ -760,7 +772,12 @@ extension RunQueue {
                 if state.turns > turnsBefore, !entry.inputClosed {
                     // A turn ended. A message sent meanwhile starts the next turn in the same process;
                     // with none waiting, stdin closes so the CLI can exit (and later sends steer or queue).
-                    if entry.pendingInputs.isEmpty { closeInput(entry) } else { state.resultSeen = false }
+                    if entry.pendingInputs.isEmpty {
+                        closeInput(entry)
+                    } else {
+                        state.resultSeen = false
+                        closeIfUnread(entry, turns: state.turns)
+                    }
                 }
                 let messageId = entry.messageId
                 if handOffAfterResult, state.resultSeen, state.error == nil, !entry.stopped {
@@ -790,6 +807,19 @@ extension RunQueue {
         } catch {
             state.error = error.localizedDescription
             return (state, -1, "", nil)
+        }
+    }
+
+    /// A message still unread 15 seconds after a turn ended won't be read: stdin closes so the run can end,
+    /// and the message goes back to the caller's queue.
+    private func closeIfUnread(_ entry: Active, turns: Int) {
+        entry.turnsSeen = turns
+        let wait = unreadInputWait
+        Task {
+            try? await Task.sleep(for: wait)
+            guard entry.turnsSeen == turns, !entry.pendingInputs.isEmpty, entry.input != nil else { return }
+            log("Live input not read after a turn ended; closing stdin")
+            closeInput(entry)
         }
     }
 
@@ -839,6 +869,8 @@ extension RunQueue {
             }
         } catch {
             log("Couldn't split the reply for live input \(uuid): \(error.localizedDescription)")
+            // The reply goes on in the same message.
+            entry.flusher = Flusher(database: database, messageId: previous, meta: streaming)
             return
         }
         state.text = ""

@@ -65,7 +65,8 @@ extension AppModel {
         Task { [weak self] in
             await queue.waitUntilIdle(threadId: threadId)
             // A Send Now that stops and resumes sends the rest when its own run ends.
-            guard let self, !self.steeringThreads.contains(threadId), !(await queue.isBusy(threadId: threadId)),
+            guard let self, !self.steeringThreads.contains(threadId), !self.startingThreads.contains(threadId),
+                  !(await queue.isBusy(threadId: threadId)),
                   var list = self.queuedMessages[threadId], !list.isEmpty else { return }
             let next = list.removeFirst()
             self.queuedMessages[threadId] = list.isEmpty ? nil : list
@@ -90,7 +91,14 @@ extension AppModel {
         if trimmed.isEmpty, list[index].attachments.isEmpty {
             list.remove(at: index)
         } else {
-            list[index].text = trimmed.isEmpty ? String(localized: "Please take a look at the attached files.") : trimmed
+            let item = list[index]
+            let text = trimmed.isEmpty ? String(localized: "Please take a look at the attached files.") : trimmed
+            list[index].text = text
+            // The prompt notes follow the new text: `$skill` picks and `[Image #N]` mentions.
+            let skill = item.kind == nil ? SkillMentions.promptNote(for: text, skills: skills) : nil
+            let images = ImageTokens.promptNote(for: text, images: item.attachments.filter { AttachmentKind.of($0) == .image })
+            let note = [skill, images].compactMap { $0 }.joined(separator: "\n\n")
+            list[index].promptNote = note.isEmpty ? nil : note
         }
         queuedMessages[threadId] = list.isEmpty ? nil : list
     }
@@ -103,27 +111,41 @@ extension AppModel {
         let item = list[index]
         let onError: @MainActor (String) -> Void = { [weak self] in self?.sendError = $0 }
         guard let agentId = busyThreads[threadId] ?? threadAgentId(threadId) else { return }
-        guard busyThreads[threadId] != nil else {
+        guard busyThreads[threadId] != nil || startingThreads.contains(threadId) else {
             // The run just ended: it goes now, ahead of the others.
             list.remove(at: index)
             queuedMessages[threadId] = list.isEmpty ? nil : list
             startSend(item, agentId: agentId, threadId: threadId, steer: false, onError: onError)
             return
         }
+        // The input's id is known before it's written, so a read reported at once still finds this row.
+        let inputId = UUID().uuidString.lowercased()
         list[index].sending = true
+        list[index].inputId = inputId
         queuedMessages[threadId] = list
+        let live = agent(id: agentId)?.provider.info.liveInput == true
         Task { [weak self] in
-            let inputId = await queue.deliverLive(agentId: agentId, threadId: threadId, text: item.text,
-                                                  attachments: item.attachments, kind: item.kind, replyTo: item.reply,
-                                                  promptNote: item.promptNote)
+            let delivered = await queue.deliverLive(agentId: agentId, threadId: threadId, text: item.text,
+                                                    attachments: item.attachments, kind: item.kind, replyTo: item.reply,
+                                                    promptNote: item.promptNote, id: inputId)
             guard let self else { return }
-            if let inputId {
+            if delivered != nil {
                 log.info("Send Now live thread=\(threadId, privacy: .public) input=\(inputId, privacy: .public)")
-                self.updateQueued(threadId: threadId, id: item.id) { $0.inputId = inputId }
+                return
+            }
+            guard var list = self.queuedMessages[threadId], let index = list.firstIndex(where: { $0.id == item.id }) else { return }
+            if live {
+                // Claude's reply is finishing (its stdin is closed): the message goes first, right after it.
+                var next = list.remove(at: index)
+                next.sending = false
+                next.inputId = nil
+                list.insert(next, at: 0)
+                self.queuedMessages[threadId] = list
+                log.info("Send Now goes next thread=\(threadId, privacy: .public)")
+                self.sendNextQueued(threadId: threadId, agentId: agentId, onError: onError)
                 return
             }
             // No live input: stop and resume with it, like Steer.
-            guard var list = self.queuedMessages[threadId], let index = list.firstIndex(where: { $0.id == item.id }) else { return }
             list.remove(at: index)
             self.queuedMessages[threadId] = list.isEmpty ? nil : list
             log.info("Send Now steers thread=\(threadId, privacy: .public)")

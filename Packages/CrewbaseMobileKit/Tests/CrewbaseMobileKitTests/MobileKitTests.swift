@@ -147,8 +147,10 @@ import Testing
         #expect(try FrameCoding.decode(FrameCoding.encode(frame)) == frame)
 
         // A Mac without the field: the phone decodes the message with no suggestion.
-        var json = try #require(String(data: JSONEncoder().encode(message), encoding: .utf8))
-        json = json.replacingOccurrences(of: #","suggestion":"Run the tests again""#, with: "")
+        // (Dropped as a key: JSONEncoder's key order isn't fixed, so cutting text out of the string was flaky.)
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(message)) as? [String: Any])
+        object["suggestion"] = nil
+        let json = try #require(String(data: JSONSerialization.data(withJSONObject: object), encoding: .utf8))
         #expect(!json.contains("suggestion"))
         let old = try JSONDecoder().decode(MMessage.self, from: Data(json.utf8))
         #expect(old.suggestion == nil)

@@ -1,6 +1,5 @@
 import Foundation
 
-/// ⌘V images (PRD 7.3.6): saved straight into the agent's `uploads/` as `pasted-<timestamp>.png`.
 /// What ⌘V in a composer does with the pasteboard (PRD 7.25).
 public enum PasteChoice: Sendable, Equatable {
     /// Files copied in Finder attach as they are.
@@ -76,6 +75,7 @@ public enum ImageTokens {
     }
 }
 
+/// ⌘V images (PRD 7.3.6): saved straight into the agent's `uploads/` as `pasted-<timestamp>.png`.
 public enum PastedImage {
     public static let prefix = "pasted-"
 
