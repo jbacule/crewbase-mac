@@ -1,6 +1,27 @@
 {
-  "$comment": "Seeded from merged pull requests (gh pr list --state merged). Phase 19 generates this from GitHub Releases.",
+  "$comment": "Newest first. scripts/publish-release.sh adds each release from its Conventional Commit subjects.",
   "releases": [
+    {
+      "version": "0.2.0",
+      "date": "2026-11-23",
+      "summary": "2 new features, including: add versioned releases, r2 downloads and update checks.",
+      "changes": [
+        {
+          "pr": 54,
+          "type": "feat",
+          "scope": "release",
+          "title": "add versioned releases, r2 downloads and update checks",
+          "date": "2026-11-23"
+        },
+        {
+          "pr": 53,
+          "type": "feat",
+          "scope": "site",
+          "title": "rebuild the website with astro, terms, download and changelog",
+          "date": "2026-11-23"
+        }
+      ]
+    },
     {
       "version": "0.1.0",
       "date": "2026-11-23",
