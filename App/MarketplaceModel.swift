@@ -58,12 +58,26 @@ extension AppModel {
     // MARK: Apps
 
     func connections(for app: AppID) -> [AppConnection] {
-        appConnections.filter { $0.app == app }
-            .sorted { ($0.spaceId == nil ? 0 : 1, space(id: $0.spaceId)?.name ?? "") < ($1.spaceId == nil ? 0 : 1, space(id: $1.spaceId)?.name ?? "") }
+        AppConnectionList.sorted(appConnections.filter { $0.app == app }, scopeName: scopeName)
     }
 
+    /// The first (default) connection of an app in one scope.
     func connection(_ app: AppID, spaceId: String?) -> AppConnection? {
-        appConnections.first { $0.app == app && $0.spaceId == spaceId }
+        connections(app, spaceId: spaceId).first
+    }
+
+    /// Every connection of an app in one scope, oldest (the default account) first. Gmail and Google Chat
+    /// can have several.
+    func connections(_ app: AppID, spaceId: String?) -> [AppConnection] {
+        appConnections.filter { $0.app == app && $0.spaceId == spaceId }.sorted { $0.connectedAt < $1.connectedAt }
+    }
+
+    /// The row summary: "Global · jbacule" for one connection, "3 accounts · Global, Veritrust, GUSI" for
+    /// several.
+    func connectionsSummary(_ connections: [AppConnection]) -> String {
+        guard connections.count > 1 else { return connections.first.map(connectionLabel) ?? "" }
+        let scopes = AppConnectionList.scopes(connections, scopeName: scopeName).joined(separator: ", ")
+        return String(localized: "\(connections.count) accounts · \(scopes)")
     }
 
     /// "Global" or the space's name.
@@ -85,30 +99,59 @@ extension AppModel {
         return try save(app, credentials: credentials, account: account, spaceId: spaceId, db: db)
     }
 
-    /// Gmail: opens Google's consent page in the browser and waits for the loopback redirect.
-    func signInGmail(clientId: String, clientSecret: String, spaceId: String?) async throws -> AppConnection {
+    /// Gmail and Google Chat: opens Google's consent page (with the account chooser) in the browser and
+    /// waits for the loopback redirect. Signing in with another account adds it to the scope; the same
+    /// account replaces its connection.
+    func signInGoogle(_ app: AppID, clientId: String, clientSecret: String, spaceId: String?) async throws -> AppConnection {
         guard let db = database else { throw AppError.message(String(localized: "Crewbase's data isn't open.")) }
-        let credentials = try await GmailOAuth.signIn(clientId: clientId, clientSecret: clientSecret) { url in
+        let credentials = try await GmailOAuth.signIn(clientId: clientId, clientSecret: clientSecret, scopes: app.googleScopes,
+                                                      appName: app.info.name) { url in
             await MainActor.run { _ = NSWorkspace.shared.open(url) }
         }
-        return try save(.gmail, credentials: credentials, account: credentials["email"], spaceId: spaceId, db: db)
+        return try save(app, credentials: credentials, account: credentials["email"], spaceId: spaceId, db: db)
+    }
+
+    /// The client ID and secret of any Google connection (Gmail and Google Chat share one OAuth client),
+    /// so a second account doesn't need them pasted again.
+    func savedGoogleClient(preferring spaceId: String?) -> (id: String, secret: String)? {
+        let google = appConnections.filter(\.app.usesGoogleOAuth)
+            .sorted { ($0.spaceId == spaceId ? 0 : 1) < ($1.spaceId == spaceId ? 0 : 1) }
+        for connection in google {
+            if let saved = AppCredentials.load(secrets, connection: connection), let id = saved["clientId"], let secret = saved["clientSecret"] {
+                return (id, secret)
+            }
+        }
+        return nil
     }
 
     private func save(_ app: AppID, credentials: AppCredentials, account: String?, spaceId: String?,
                       db: AppDatabase) throws -> AppConnection {
-        try credentials.save(secrets, app: app, spaceId: spaceId)
-        if app == .gmail { KeychainGmailTokenCache().clear(GmailTokenScope.key(spaceId: spaceId)) }
+        let existing = try db.existingAppConnection(app: app, spaceId: spaceId, account: account)
         let connection = try db.saveAppConnection(app: app, spaceId: spaceId, account: account)
-        log.info("App connected app=\(app.rawValue, privacy: .public) scope=\(spaceId ?? "global", privacy: .public)")
+        do {
+            let legacyOwner = existing.map { AppCredentials.usesLegacyKey(secrets, connection: $0) } ?? false
+            try credentials.save(secrets, connection: connection, legacyOwner: legacyOwner)
+        } catch {
+            if existing == nil { try? db.deleteAppConnection(id: connection.id) }
+            throw error
+        }
+        if app.usesGoogleOAuth { clearGoogleTokens(connection) }
+        log.info("App connected app=\(app.rawValue, privacy: .public) scope=\(spaceId ?? "global", privacy: .public) id=\(connection.id, privacy: .public)")
         return connection
+    }
+
+    private func clearGoogleTokens(_ connection: AppConnection) {
+        let cache = KeychainGmailTokenCache()
+        cache.clear(GmailTokenScope.key(connection))
+        if connection.app == .gmail { cache.clear(GmailTokenScope.key(spaceId: connection.spaceId)) }
     }
 
     func disconnectApp(_ connection: AppConnection) {
         do {
-            try AppCredentials.remove(secrets, app: connection.app, spaceId: connection.spaceId)
-            if connection.app == .gmail { KeychainGmailTokenCache().clear(GmailTokenScope.key(spaceId: connection.spaceId)) }
-            try database?.deleteAppConnection(app: connection.app, spaceId: connection.spaceId)
-            log.info("App disconnected app=\(connection.app.rawValue, privacy: .public) scope=\(connection.spaceId ?? "global", privacy: .public)")
+            try AppCredentials.remove(secrets, connection: connection)
+            if connection.app.usesGoogleOAuth { clearGoogleTokens(connection) }
+            try database?.deleteAppConnection(id: connection.id)
+            log.info("App disconnected app=\(connection.app.rawValue, privacy: .public) scope=\(connection.spaceId ?? "global", privacy: .public) id=\(connection.id, privacy: .public)")
         } catch {
             sendError = error.localizedDescription
         }
@@ -117,8 +160,8 @@ extension AppModel {
     /// Removes the Keychain items of a deleted space's connections (its rows cascade with the space).
     func removeAppSecrets(_ connections: [AppConnection]) {
         for connection in connections {
-            try? AppCredentials.remove(secrets, app: connection.app, spaceId: connection.spaceId)
-            if connection.app == .gmail { KeychainGmailTokenCache().clear(GmailTokenScope.key(spaceId: connection.spaceId)) }
+            try? AppCredentials.remove(secrets, connection: connection)
+            if connection.app.usesGoogleOAuth { clearGoogleTokens(connection) }
         }
     }
 

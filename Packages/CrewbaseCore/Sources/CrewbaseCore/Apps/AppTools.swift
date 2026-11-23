@@ -8,7 +8,7 @@ public struct AppTools: Sendable {
     public let secrets: any SecretStore
     public let agentId: String
     public let transport: any HTTPTransport
-    /// Where refreshed Gmail access tokens go (the only thing the tool server writes to the Keychain).
+    /// Where refreshed Google (Gmail, Google Chat) access tokens go (the only thing the tool server writes to the Keychain).
     public let gmailTokens: (any GmailTokenCache)?
 
     public init(database: AppDatabase, secrets: any SecretStore, agentId: String,
@@ -73,14 +73,45 @@ public struct AppTools: Sendable {
              ToolSpec(name: "gmail_read", description: "Read one email by id.", parameters: [("id", "The message id from gmail_search.")]),
              ToolSpec(name: "gmail_create_draft", description: "Save an email as a Gmail draft for the user to review. It is never sent.",
                       parameters: [("to", "Recipient email address."), ("subject", "Subject line."), ("body", "Plain text body.")])]
+        case .googleChat:
+            [ToolSpec(name: "gchat_list_spaces", description: "List the Google Chat spaces, group chats and direct messages the account is in, with their names (spaces/…).",
+                      optional: [("limit", "How many to list (1–1000, default 100).")], integers: ["limit"]),
+             ToolSpec(name: "gchat_read_space", description: "Read recent messages from a Google Chat space (oldest first).",
+                      parameters: [("space", "The space name from gchat_list_spaces, e.g. spaces/AAAA1234.")],
+                      optional: [("limit", "How many messages (1–100, default 25).")], integers: ["limit"])]
         }
+    }
+
+    /// The specs for an app the agent has several accounts of: an optional `account` parameter and the
+    /// accounts in the description. With one account the specs are unchanged.
+    public static func specs(for app: AppID, accounts: [String]) -> [ToolSpec] {
+        let specs = specs(for: app)
+        guard app.allowsSeveralAccounts, accounts.count > 1, let first = accounts.first else { return specs }
+        let list = accounts.joined(separator: ", ")
+        return specs.map { spec in
+            var spec = spec
+            spec.description += " Accounts: \(list). Pass account to choose one; default \(first)."
+            spec.parameters.append(ToolParameter(name: "account", description: "Which account to use (its email): \(list). Default \(first).",
+                                                 required: false, type: "string"))
+            return spec
+        }
+    }
+
+    /// The connections per app this agent can use right now: resolved, and with Keychain credentials.
+    func usableConnections() throws -> [AppID: [AppConnection]] {
+        guard let agent = try database.agent(id: agentId) else { throw RunQueueError.agentNotFound }
+        return try database.resolvedAppConnections(for: agent)
+            .mapValues { $0.filter { AppCredentials.load(secrets, connection: $0) != nil } }
+            .filter { !$0.value.isEmpty }
     }
 
     /// The app tools this agent gets right now.
     public func tools() -> [ToolSpec] {
-        guard let agent = try? database.agent(id: agentId), let resolved = try? database.resolvedApps(for: agent) else { return [] }
-        return AppID.allCases.filter { resolved[$0] != nil && AppCredentials.load(secrets, app: $0, spaceId: resolved[$0]?.spaceId) != nil }
-            .flatMap(Self.specs)
+        guard let usable = try? usableConnections() else { return [] }
+        return AppID.allCases.flatMap { app -> [ToolSpec] in
+            guard let connections = usable[app] else { return [] }
+            return Self.specs(for: app, accounts: connections.compactMap(\.account))
+        }
     }
 
     // MARK: Calls
@@ -88,13 +119,14 @@ public struct AppTools: Sendable {
     public func call(_ name: String, arguments raw: [String: String]) async -> ToolReply {
         guard let app = AppCatalog.app(forTool: name) else { return ToolReply("Unknown tool: \(name)", isError: true) }
         do {
-            guard let agent = try database.agent(id: agentId) else { throw RunQueueError.agentNotFound }
-            guard let connection = try database.resolvedApps(for: agent)[app],
-                  let credentials = AppCredentials.load(secrets, app: app, spaceId: connection.spaceId) else {
+            let connections = try usableConnections()[app] ?? []
+            guard let connection = try AppResolution.pick(connections, account: raw["account"]),
+                  let credentials = AppCredentials.load(secrets, connection: connection) else {
                 return ToolReply("\(app.info.name) is not connected for you. Ask the user to connect it in Marketplace › Apps.", isError: true)
             }
-            let text = try await Self.run(name, ToolArguments(raw), credentials: credentials, transport: transport,
-                                          gmail: (gmailTokens, GmailTokenScope.key(spaceId: connection.spaceId)))
+            var text = try await Self.run(name, ToolArguments(raw), credentials: credentials, transport: transport,
+                                          gmail: (gmailTokens, GmailTokenScope.key(connection)))
+            if connections.count > 1, let account = connection.account { text = "Account: \(account)\n\n" + text }
             return ToolReply(text.clipped())
         } catch {
             return ToolReply("Error: \(error.localizedDescription)", isError: true)
@@ -105,6 +137,7 @@ public struct AppTools: Sendable {
                     gmail: (cache: (any GmailTokenCache)?, scope: String) = (nil, GmailTokenScope.key(spaceId: nil)))
         async throws -> String {
         let gmailClient = { GmailClient(credentials: credentials, transport: transport, tokenCache: gmail.cache, cacheScope: gmail.scope) }
+        let chatClient = { GoogleChatClient(credentials: credentials, transport: transport, tokenCache: gmail.cache, cacheScope: gmail.scope) }
         switch name {
         case "github_list_repos":
             return try await GitHubClient(credentials: credentials, transport: transport).listRepos(limit: a.int("limit", default: 30, range: 1...100))
@@ -154,6 +187,10 @@ public struct AppTools: Sendable {
         case "gmail_create_draft":
             return try await gmailClient()
                 .createDraft(to: a.required("to"), subject: a.text("subject"), body: a.text("body"))
+        case "gchat_list_spaces":
+            return try await chatClient().listSpaces(limit: a.int("limit", default: 100, range: 1...1000))
+        case "gchat_read_space":
+            return try await chatClient().readSpace(a.required("space"), limit: a.int("limit", default: 25, range: 1...100))
         default:
             throw AppError.message("Unknown tool: \(name)")
         }
@@ -175,9 +212,9 @@ public enum AppConnector {
         case .slack: return try await SlackClient(credentials: credentials, transport: transport).verify()
         case .notion: return try await NotionClient(credentials: credentials, transport: transport).verify()
         case .jira: return try await JiraClient(credentials: credentials, transport: transport).verify()
-        case .gmail:
+        case .gmail, .googleChat:
             guard let email = credentials["email"], credentials["refreshToken"] != nil else {
-                throw AppError.message("Sign in with Google to connect Gmail.")
+                throw AppError.message("Sign in with Google to connect \(app.info.name).")
             }
             return email
         }

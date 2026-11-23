@@ -26,6 +26,8 @@ struct MainSheetView: View {
             ConnectAppSheet(app: app, spaceId: spaceId) { model.mainSheet = nil }
         case .disconnectApp(let connection):
             DisconnectAppSheet(connection: connection) { model.mainSheet = nil }
+        case .appAccounts(let app):
+            AppAccountsSheet(app: app) { model.mainSheet = nil }
         case .addSkill(let slug):
             AddSkillSheet(slug: slug)
         case .editSkill(let id):

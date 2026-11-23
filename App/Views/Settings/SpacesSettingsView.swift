@@ -272,20 +272,25 @@ private struct SpaceAppConnectionsSection: View {
         }
     }
 
+    private func accounts(_ connections: [AppConnection]) -> String? {
+        let names = connections.compactMap(\.account).filter { !$0.isEmpty }
+        return names.isEmpty ? nil : names.joined(separator: ", ")
+    }
+
     @ViewBuilder private func row(_ app: AppID, fallbackOff: Set<String>) -> some View {
-        let own = model.connection(app, spaceId: space.id)
-        let global = model.connection(app, spaceId: nil)
-        let usesGlobal = own == nil && global != nil && !fallbackOff.contains(app.rawValue)
+        let own = model.connections(app, spaceId: space.id)
+        let global = model.connections(app, spaceId: nil)
+        let usesGlobal = own.isEmpty && !global.isEmpty && !fallbackOff.contains(app.rawValue)
         HStack(spacing: 10) {
             AppMark(app: app, size: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(app.info.name).font(.system(size: 13))
                 Group {
-                    if let own {
-                        Text(own.account ?? String(localized: "This space")).foregroundStyle(Theme.accentText)
+                    if !own.isEmpty {
+                        Text(accounts(own) ?? String(localized: "This space")).foregroundStyle(Theme.accentText)
                             .help("Connected for \(space.name) only")
-                    } else if usesGlobal, let global {
-                        Text("Global · \(global.account ?? "")").foregroundStyle(Theme.muted)
+                    } else if usesGlobal {
+                        Text("Global · \(accounts(global) ?? "")").foregroundStyle(Theme.muted)
                     } else {
                         Text("Not connected").foregroundStyle(Theme.faint)
                     }
@@ -293,8 +298,13 @@ private struct SpaceAppConnectionsSection: View {
                 .font(.system(size: 11.5)).lineLimit(1)
             }
             Spacer(minLength: 6)
-            if let own {
-                Button(String(localized: "Disconnect")) { model.settingsSheet = .disconnectApp(own) }
+            if app.allowsSeveralAccounts, !own.isEmpty {
+                // The Connect sheet lists the space's accounts, each with its own Disconnect.
+                Button(String(localized: "Manage Accounts")) { model.settingsSheet = .connectApp(app, spaceId: space.id) }
+                    .buttonStyle(.cb(.ghost, .small))
+                    .accessibilityLabel("Manage \(app.info.name) Accounts for \(space.name)")
+            } else if let only = own.first {
+                Button(String(localized: "Disconnect")) { model.settingsSheet = .disconnectApp(only) }
                     .buttonStyle(.cb(.ghost, .small))
                     .accessibilityLabel("Disconnect \(app.info.name) for \(space.name)")
             } else {

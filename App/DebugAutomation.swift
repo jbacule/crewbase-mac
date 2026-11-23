@@ -786,7 +786,7 @@ enum DebugAutomation {
                 json["agent"] = agent.name
                 json["agentSpace"] = model.space(id: agent.spaceId)?.name ?? "Personal"
                 json["tools"] = tools
-                json["promptLines"] = AppResolution.promptLines((try? db.resolvedApps(for: agent)) ?? [:])
+                json["promptLines"] = AppResolution.promptLines((try? db.resolvedAppConnections(for: agent)) ?? [:])
             }
             json["vault"] = model.vaultItems.map { ["name": $0.name, "kind": $0.kind.rawValue, "env": $0.envName] }
             json["skills"] = model.skills.map { ["slug": $0.slug, "source": $0.source.rawValue, "agents": model.skillAgentCounts[$0.id] ?? 0] }

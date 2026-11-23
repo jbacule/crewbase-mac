@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// Short-lived Gmail access tokens, cached between tool server processes so each agent run doesn't
+/// Short-lived Google (Gmail and Google Chat) access tokens, cached between tool server processes so each agent run doesn't
 /// start with a token refresh.
 ///
 /// The tool server reads app credentials (refresh token, client secret) read-only. This cache is its
@@ -26,8 +26,14 @@ public struct GmailCachedToken: Codable, Sendable, Equatable {
 }
 
 public enum GmailTokenScope {
-    /// One cache entry per connection: Global or a space.
+    /// The cache entry Gmail used before several accounts per scope (one per scope). Cleared on
+    /// disconnect so no stale entry lingers.
     public static func key(spaceId: String?) -> String { "gmail.\(spaceId ?? "global")" }
+
+    /// One cache entry per connection (Gmail or Google Chat, any account).
+    public static func key(_ connection: AppConnection) -> String {
+        "\(connection.app.rawValue).\(connection.spaceId ?? "global").\(connection.id)"
+    }
 }
 
 public struct KeychainGmailTokenCache: GmailTokenCache {
@@ -59,7 +65,7 @@ public struct KeychainGmailTokenCache: GmailTokenCache {
         var add = query(scope)
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
-        add[kSecAttrLabel as String] = "Crewbase: Gmail access token (\(scope))"
+        add[kSecAttrLabel as String] = "Crewbase: Google access token (\(scope))"
         SecItemAdd(add as CFDictionary, nil)
     }
 

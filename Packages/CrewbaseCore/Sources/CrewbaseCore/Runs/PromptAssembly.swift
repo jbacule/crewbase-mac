@@ -18,7 +18,7 @@ extension AppDatabase {
                                memories: ((try? spaceMemories(spaceId: space.id)) ?? []).map(\.text))
         }
         let skills = (try? assignedSkills(agentId: agent.id)) ?? []
-        let apps = AppResolution.promptLines((try? resolvedApps(for: agent)) ?? [:])
+        let apps = AppResolution.promptLines((try? resolvedAppConnections(for: agent)) ?? [:])
         let timeZone = (try? setting(SettingKey.timezone, as: String.self)).flatMap(TimeZone.init(identifier:)) ?? .current
         let system = SystemPromptBuilder.build(agent: agent, workspace: agent.workspaceDir, memories: memories,
                                                timeZone: timeZone, now: now, space: context,

@@ -7,6 +7,7 @@ public enum GmailOAuth {
     public static let authorizeURL = "https://accounts.google.com/o/oauth2/v2/auth"
     public static let tokenURL = "https://oauth2.googleapis.com/token"
     public static let userInfoURL = "https://www.googleapis.com/oauth2/v2/userinfo"
+    public static let emailScope = "https://www.googleapis.com/auth/userinfo.email"
     public static let scopes = ["https://www.googleapis.com/auth/gmail.readonly",
                                 "https://www.googleapis.com/auth/gmail.compose",
                                 "https://www.googleapis.com/auth/userinfo.email"]
@@ -44,11 +45,14 @@ public enum GmailOAuth {
         return base64URL(Data(bytes))
     }
 
-    public static func authorizationURL(clientId: String, redirectURI: String, state: String, pkce: PKCE) -> URL? {
+    public static func authorizationURL(clientId: String, redirectURI: String, state: String, pkce: PKCE,
+                                        scopes: [String] = GmailOAuth.scopes) -> URL? {
         var components = URLComponents(string: authorizeURL)
         components?.percentEncodedQueryItems = [
             ("client_id", clientId), ("redirect_uri", redirectURI), ("response_type", "code"),
-            ("scope", scopes.joined(separator: " ")), ("access_type", "offline"), ("prompt", "consent"),
+            ("scope", scopes.joined(separator: " ")), ("access_type", "offline"),
+            // The account chooser every time, so a second mailbox can be added while signed in to the first.
+            ("prompt", "select_account consent"),
             ("include_granted_scopes", "true"), ("state", state),
             ("code_challenge", pkce.challenge), ("code_challenge_method", "S256"),
         ].map { URLQueryItem(name: $0.0, value: FormEncoding.escape($0.1)) }
@@ -95,7 +99,9 @@ public enum GmailOAuth {
 
     /// Runs the whole sign-in: listens on 127.0.0.1, opens the consent page with `open`, waits for the
     /// redirect, exchanges the code and reads the account email. Returns the credentials to store.
-    public static func signIn(clientId: String, clientSecret: String, transport: any HTTPTransport = URLSessionTransport(),
+    /// Google Chat passes its own `scopes` and `appName`; the email scope is always added.
+    public static func signIn(clientId: String, clientSecret: String, scopes: [String] = GmailOAuth.scopes,
+                              appName: String = "Gmail", transport: any HTTPTransport = URLSessionTransport(),
                               timeout: Duration = .seconds(300), tokenURL: String = GmailOAuth.tokenURL,
                               userInfoURL: String = GmailOAuth.userInfoURL,
                               open: @escaping @Sendable (URL) async -> Void) async throws -> AppCredentials {
@@ -104,11 +110,12 @@ public enum GmailOAuth {
         guard !clientId.isEmpty, !clientSecret.isEmpty else { throw AppError.message("Paste the client ID and secret first.") }
         let pkce = PKCE.make()
         let state = randomState()
-        let receiver = LoopbackReceiver()
+        let receiver = LoopbackReceiver(appName: appName)
         let port = try await receiver.start()
         defer { receiver.stop() }
         let redirect = "http://127.0.0.1:\(port)"
-        guard let url = authorizationURL(clientId: clientId, redirectURI: redirect, state: state, pkce: pkce) else {
+        let allScopes = scopes.contains(emailScope) ? scopes : scopes + [emailScope]
+        guard let url = authorizationURL(clientId: clientId, redirectURI: redirect, state: state, pkce: pkce, scopes: allScopes) else {
             throw AppError.message("Couldn't build the Google sign-in link.")
         }
         await open(url)
@@ -167,8 +174,11 @@ public final class LoopbackReceiver: @unchecked Sendable {
     private var result: Result<OAuthCallback, Error>?
     private var waiter: CheckedContinuation<OAuthCallback, Error>?
     private let queue = DispatchQueue(label: "crewbase.oauth.loopback")
+    private let appName: String
 
-    public init() {}
+    public init(appName: String = "Gmail") {
+        self.appName = appName
+    }
 
     /// Starts listening and returns the port.
     public func start() async throws -> UInt16 {
@@ -248,7 +258,7 @@ public final class LoopbackReceiver: @unchecked Sendable {
                 if let callback = OAuthCallback.parse(requestHead: head) {
                     let ok = callback.error == nil
                     self.respond(connection, status: "200 OK", body: Self.page(ok ? "You're signed in" : "Sign-in didn't finish",
-                                                                         ok ? "Gmail is connected to Crewbase. You can close this tab."
+                                                                         ok ? "\(self.appName) is connected to Crewbase. You can close this tab."
                                                                             : "Return to Crewbase to try again."))
                     self.finish(.success(callback))
                 } else {
