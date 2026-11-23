@@ -2,6 +2,27 @@
   "$comment": "Newest first. scripts/publish-release.sh adds each release from its Conventional Commit subjects.",
   "releases": [
     {
+      "version": "0.3.0",
+      "date": "2026-11-23",
+      "summary": "1 new feature and 1 fix, including: add on-device speech to text and voice settings.",
+      "changes": [
+        {
+          "pr": 57,
+          "type": "feat",
+          "scope": "speech",
+          "title": "add on-device speech to text and voice settings",
+          "date": "2026-11-23"
+        },
+        {
+          "pr": 56,
+          "type": "fix",
+          "scope": "release",
+          "title": "merge the release branch without checking out main",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
       "version": "0.2.0",
       "date": "2026-11-23",
       "summary": "2 new features, including: add versioned releases, r2 downloads and update checks.",
