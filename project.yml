@@ -151,7 +151,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.ios
         PRODUCT_NAME: Crewbase
         # iOS build number (CFBundleVersion); raise it for every TestFlight upload.
-        CURRENT_PROJECT_VERSION: "5"
+        CURRENT_PROJECT_VERSION: "6"
         CREWBASE_ENVIRONMENT: stable
         CREWBASE_URL_SCHEME: crewbase
         TARGETED_DEVICE_FAMILY: "1,2"
