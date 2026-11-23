@@ -1,10 +1,28 @@
 import Foundation
 
-/// The five apps agents can use (PRD 7.4, 7.10).
+/// The apps agents can use (PRD 7.4, 7.10). Raw values are stored in `appConnection.app`.
 public enum AppID: String, Codable, Sendable, CaseIterable, Identifiable {
-    case gmail, slack, jira, notion, github
+    case gmail, googleChat = "gchat", slack, jira, notion, github
     public var id: String { rawValue }
     public var info: AppInfo { AppCatalog.info(self) }
+
+    /// Apps a scope (Global or a space) can connect several accounts of. Their tools take an optional
+    /// `account` once an agent has more than one. Must match the partial indexes of the
+    /// "v13-several-accounts" migration.
+    public static let severalAccounts: Set<AppID> = [.gmail, .googleChat]
+    public var allowsSeveralAccounts: Bool { Self.severalAccounts.contains(self) }
+
+    /// Signs in with Google (PKCE on 127.0.0.1) instead of a pasted token.
+    public var usesGoogleOAuth: Bool { self == .gmail || self == .googleChat }
+
+    /// The OAuth scopes the Google sign-in asks for.
+    public var googleScopes: [String] {
+        switch self {
+        case .gmail: GmailOAuth.scopes
+        case .googleChat: GoogleChatClient.scopes
+        default: []
+        }
+    }
 }
 
 /// One field in an app's Connect sheet. Every value is saved in the Keychain.
@@ -38,8 +56,8 @@ public struct AppInfo: Sendable, Hashable {
     public var markColor: String
     public var markForeground: String
     public var glyph: String
-    /// Gmail signs in through the browser instead of a pasted token.
-    public var usesOAuth: Bool { id == .gmail }
+    /// Gmail and Google Chat sign in through the browser instead of a pasted token.
+    public var usesOAuth: Bool { id.usesGoogleOAuth }
 }
 
 public enum AppCatalog {
@@ -59,6 +77,14 @@ public enum AppCatalog {
                              AppField(key: "clientSecret", label: "Client Secret", placeholder: "GOCSPX-…", secret: true)],
                     tools: ["gmail_search", "gmail_read", "gmail_create_draft"],
                     markColor: "#EA4335", markForeground: "#FFFFFF", glyph: "M")
+        case .googleChat:
+            AppInfo(id: .googleChat, name: "Google Chat", category: "Productivity", blurb: "Read spaces and messages",
+                    help: "Google Workspace accounts only. Use the same Desktop app OAuth client as Gmail. In its Google Cloud project: enable the Google Chat API; open Google Chat API › Configuration, enter an app name, avatar URL and description, leave Interactive Features off, make it available to your own email, and save; under Google Auth Platform › Data Access, add the chat.spaces.readonly and chat.messages.readonly scopes. Then paste the client ID and secret and sign in with your Workspace account.",
+                    helpURL: "https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat",
+                    fields: [AppField(key: "clientId", label: "Client ID", placeholder: "1234-abc.apps.googleusercontent.com"),
+                             AppField(key: "clientSecret", label: "Client Secret", placeholder: "GOCSPX-…", secret: true)],
+                    tools: ["gchat_list_spaces", "gchat_read_space"],
+                    markColor: "#00AC47", markForeground: "#FFFFFF", glyph: "C")
         case .slack:
             AppInfo(id: .slack, name: "Slack", category: "Productivity", blurb: "Read channels and post messages",
                     help: "Create a Slack app at api.slack.com/apps, add the bot scopes channels:read, channels:history and chat:write, install it to your workspace, and paste the Bot User OAuth Token. Invite the bot to the channels it should read.",

@@ -560,6 +560,18 @@ public final class AppDatabase: Sendable {
                 t.column("updatedAt", .integer).notNull()
             }
         }
+        // Several accounts per scope for Gmail and Google Chat (`AppID.severalAccounts`): one row per
+        // (app, scope, lowercased account) for those, one per (app, scope) for every other app.
+        m.registerMigration("v13-several-accounts") { db in
+            try db.execute(sql: """
+                DROP INDEX IF EXISTS appConnection_on_app_space;
+                CREATE UNIQUE INDEX appConnection_on_app_space ON appConnection(app, IFNULL(spaceId, ''))
+                    WHERE app NOT IN ('gmail', 'gchat');
+                CREATE UNIQUE INDEX appConnection_on_app_space_account
+                    ON appConnection(app, IFNULL(spaceId, ''), LOWER(IFNULL(account, '')))
+                    WHERE app IN ('gmail', 'gchat');
+                """)
+        }
         return m
     }
 }

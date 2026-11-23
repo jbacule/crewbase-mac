@@ -6,49 +6,21 @@ import Foundation
 /// `GmailTokenCache` (when given), so the next run reuses it until it expires.
 public actor GmailClient {
     public static let defaultBase = "https://gmail.googleapis.com"
-    private var credentials: AppCredentials
     private let transport: any HTTPTransport
     private let base: URL
-    private let tokenURL: String
-    private let now: @Sendable () -> Int64
-    private let tokenCache: (any GmailTokenCache)?
-    private let cacheScope: String
+    private let tokens: GoogleTokenSource
 
     public init(credentials: AppCredentials, transport: any HTTPTransport = URLSessionTransport(),
                 tokenCache: (any GmailTokenCache)? = nil, cacheScope: String = GmailTokenScope.key(spaceId: nil),
                 now: @escaping @Sendable () -> Int64 = nowMillis) {
-        self.credentials = credentials
-        self.tokenCache = tokenCache
-        self.cacheScope = cacheScope
         self.transport = transport
         base = BaseURL.resolve(credentials["baseURL"], default: Self.defaultBase)
-        tokenURL = credentials["tokenURL"].flatMap { URL(string: $0) }.map { BaseURL.isLoopback($0) ? $0.absoluteString : GmailOAuth.tokenURL }
-            ?? GmailOAuth.tokenURL
-        self.now = now
+        tokens = GoogleTokenSource(credentials: credentials, transport: transport, tokenCache: tokenCache,
+                                   cacheScope: cacheScope, appName: "Gmail", now: now)
     }
 
     /// The current access token, refreshed when it expires within a minute.
-    func accessToken() async throws -> String {
-        if let token = credentials["accessToken"], let expires = Int64(credentials["expiresAt"] ?? ""), expires > now() + 60_000 {
-            return token
-        }
-        if let cached = tokenCache?.token(for: cacheScope), cached.expiresAt > now() + 60_000 {
-            credentials["accessToken"] = cached.accessToken
-            credentials["expiresAt"] = String(cached.expiresAt)
-            return cached.accessToken
-        }
-        guard let refresh = credentials["refreshToken"], let id = credentials["clientId"], let secret = credentials["clientSecret"] else {
-            throw AppError.message("Gmail is not connected. Connect it in Marketplace › Apps.")
-        }
-        let (data, response) = try await transport.send(GmailOAuth.refreshRequest(refreshToken: refresh, clientId: id,
-                                                                                  clientSecret: secret, tokenURL: tokenURL))
-        let token = try GmailOAuth.parseToken(data, status: response.statusCode)
-        let expiresAt = now() + Int64(token.expiresIn) * 1000
-        credentials["accessToken"] = token.accessToken
-        credentials["expiresAt"] = String(expiresAt)
-        tokenCache?.save(GmailCachedToken(accessToken: token.accessToken, expiresAt: expiresAt), for: cacheScope)
-        return token.accessToken
-    }
+    func accessToken() async throws -> String { try await tokens.accessToken() }
 
     private func client() async throws -> HTTPClient {
         HTTPClient(app: "Gmail", base: base, headers: ["Authorization": "Bearer \(try await accessToken())"], transport: transport)
