@@ -1,13 +1,13 @@
 {
-  "version": "0.3.1",
-  "date": "2026-11-23",
+  "version": "0.4.0",
+  "date": "2026-11-24",
   "minimumSystem": "macOS 14 Sonoma or later",
   "architectures": [
     "Apple silicon",
     "Intel"
   ],
-  "downloadUrl": "https://crewbase.jbacule.com/download/0.3.1",
-  "sha256": "629218b5f5b64fcb14dcdb4902e31891cf6f8699640d01f65224250771542605",
-  "size": "22.4 MB",
-  "notes": "1 fix, including: finish phase 17 push notifications and audit gaps."
+  "downloadUrl": "https://crewbase.jbacule.com/download/0.4.0",
+  "sha256": "0a54051782098e9713df880dd62e884068f723bbc07e4d24c366ab72de0e4bac",
+  "size": "22.5 MB",
+  "notes": "2 new features, including: add auto mode and ask less for everyday commands."
 }
