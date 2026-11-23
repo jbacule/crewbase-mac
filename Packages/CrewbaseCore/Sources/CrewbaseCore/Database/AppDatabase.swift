@@ -587,6 +587,12 @@ public final class AppDatabase: Sendable {
                     WHERE app IN ('gmail', 'gcal', 'gchat');
                 """)
         }
+        // Auto Mode for Developer agents: Claude Code's classifier decides which actions need asking.
+        m.registerMigration("v15-auto-mode") { db in
+            try db.alter(table: "agent") { t in
+                t.add(column: "autoMode", .boolean).notNull().defaults(to: false)
+            }
+        }
         return m
     }
 }

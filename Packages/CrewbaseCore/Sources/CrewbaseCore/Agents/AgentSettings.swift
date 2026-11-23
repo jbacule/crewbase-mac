@@ -364,6 +364,7 @@ extension AppDatabase {
             current.worktreeByDefault = agent.worktreeByDefault
             current.worktreeCopyFiles = agent.worktreeCopyFiles
             current.allowedCommands = agent.allowedCommands
+            current.autoMode = agent.autoMode
             // Mute and Notify Me › Nothing are the same switch.
             current.muted = agent.notifyLevel == .nothing
             current.updatedAt = nowMillis()

@@ -192,6 +192,7 @@ extension AppDatabase {
                                    spaceId: source.spaceId)
         copy.accountId = source.accountId
         copy.permission = source.permission
+        copy.autoMode = source.autoMode
         copy.pinnedToDock = false
         copy.chatColor = source.chatColor
         copy.backupModels = source.backupModels
