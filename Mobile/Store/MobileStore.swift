@@ -339,15 +339,28 @@ final class MobileStore {
 
     private func sendAPNS(on send: (String) -> Void) {
         guard let apnsToken else { return }
-        #if DEBUG
-        let env = "sandbox"
-        #else
-        let env = "production"
-        #endif
-        send(RelayEnvelope(t: .apns, token: apnsToken, env: env).encoded())
+        send(RelayEnvelope(t: .apns, token: apnsToken, env: Self.apnsEnvironment).encoded())
         apnsSentFor = apnsToken
         UserDefaults.standard.set(apnsToken, forKey: "apnsSentFor")
     }
+
+    /// The APNs host the token belongs to. The Simulator and development-signed builds (Xcode, Debug or
+    /// Release) use the sandbox; TestFlight and App Store builds have no embedded profile and use production.
+    static let apnsEnvironment: String = {
+        #if targetEnvironment(simulator)
+        return "sandbox"
+        #else
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .isoLatin1),
+              let start = text.range(of: "<plist"), let end = text.range(of: "</plist>", range: start.upperBound..<text.endIndex),
+              let plist = try? PropertyListSerialization.propertyList(
+                  from: Data(text[start.lowerBound..<end.upperBound].utf8), format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any]
+        else { return "production" }
+        return (entitlements["aps-environment"] as? String) == "production" ? "production" : "sandbox"
+        #endif
+    }()
 
     /// On the same network the relay never hears from the phone, so tell it the push token once.
     private func sendAPNSOverRelayIfNeeded() {
