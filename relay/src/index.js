@@ -212,7 +212,7 @@ export class Room {
         if (!device) return;
         const record = await this.storage.get("dev:" + device);
         if (record?.apns) {
-          this.state.waitUntil?.(this.push(record, env).catch(() => {}));
+          this.state.waitUntil?.(this.push(device, record, env).catch((e) => console.log(`apns: failed ${e?.name || "error"}`)));
         }
         return;
       }
@@ -293,26 +293,47 @@ export class Room {
   }
 
   // APNs: generic text only ("Builder needs your OK"); the Mac never sends message content here.
-  async push(record, env) {
+  // Logs carry only the APNs status and reason (never the token, title or body), for `wrangler tail`.
+  async push(device, record, env) {
     const { APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID, APNS_TOPIC } = this.env;
-    if (!APNS_KEY_P8 || !APNS_KEY_ID || !APNS_TEAM_ID) return;
+    if (!APNS_KEY_P8 || !APNS_KEY_ID || !APNS_TEAM_ID) {
+      console.log("apns: skipped, secrets not set");
+      return;
+    }
     const jwt = await this.apnsJWT(APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID);
-    const host = record.env === "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com";
     const title = String(env.title || "Crewbase").slice(0, 120);
     const body = String(env.body || "").slice(0, 200);
-    const res = await fetch(`https://${host}/3/device/${record.apns}`, {
-      method: "POST",
-      headers: {
-        authorization: `bearer ${jwt}`,
-        "apns-topic": APNS_TOPIC || "app.crewbase.ios",
-        "apns-push-type": "alert",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ aps: { alert: { title, body }, sound: "default" } }),
-    });
-    if (res.status === 410) {
-      delete record.apns;
+    const send = (apnsEnv) =>
+      fetch(`https://${apnsEnv === "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com"}/3/device/${record.apns}`, {
+        method: "POST",
+        headers: {
+          authorization: `bearer ${jwt}`,
+          "apns-topic": APNS_TOPIC || "app.crewbase.ios",
+          "apns-push-type": "alert",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ aps: { alert: { title, body }, sound: "default" } }),
+      });
+    const reason = async (res) => (res.ok ? "" : ((await res.json().catch(() => ({}))).reason || ""));
+    let apnsEnv = record.env === "production" ? "production" : "sandbox";
+    let res = await send(apnsEnv);
+    let why = await reason(res);
+    // A token from the other APNs environment (a Release build run from Xcode, say): try the other host once.
+    if (res.status === 400 && why === "BadDeviceToken") {
+      apnsEnv = apnsEnv === "production" ? "sandbox" : "production";
+      res = await send(apnsEnv);
+      why = await reason(res);
+      if (res.ok) {
+        record.env = apnsEnv;
+        await this.storage.put("dev:" + device, record);
+      }
     }
+    console.log(`apns: ${res.status} ${apnsEnv}${why ? " " + why : ""}`);
+    if (res.status === 410 || (res.status === 400 && why === "BadDeviceToken")) {
+      delete record.apns;
+      await this.storage.put("dev:" + device, record);
+    }
+    if (res.status === 403 && why.endsWith("ProviderToken")) this.jwt = null;
   }
 
   async apnsJWT(p8, keyId, teamId) {

@@ -205,6 +205,92 @@ struct NewChannelSheet: View {
     }
 }
 
+/// A channel's members and lead, changed on the Mac with `updateMembers`.
+struct ChannelMembersSheet: View {
+    let channel: MChannel
+    @Environment(MobileStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var members: [String] = []
+    @State private var leadId: String?
+    @State private var saving = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(store.snapshot?.agents ?? []) { agent in
+                        let isMember = members.contains(agent.id)
+                        HStack(spacing: 10) {
+                            Button {
+                                if let i = members.firstIndex(of: agent.id) {
+                                    members.remove(at: i)
+                                    if leadId == agent.id { leadId = members.first }
+                                } else {
+                                    members.append(agent.id)
+                                    if leadId == nil { leadId = agent.id }
+                                }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: isMember ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(isMember ? Theme.accent : Theme.faint)
+                                    LetterTile(name: agent.name, color: agent.color, size: 30)
+                                    Text(agent.name).foregroundStyle(Theme.text)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(isMember ? .isSelected : [])
+                            Spacer()
+                            if isMember {
+                                Button(leadId == agent.id ? String(localized: "Lead") : String(localized: "Make Lead")) {
+                                    leadId = agent.id
+                                }
+                                .font(.system(size: 13, weight: leadId == agent.id ? .semibold : .regular))
+                                .foregroundStyle(leadId == agent.id ? Theme.accent : Theme.muted)
+                                .buttonStyle(.plain)
+                                .disabled(leadId == agent.id)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Members")
+                } footer: {
+                    Text("Pick 2 to 8 agents. The lead answers messages that don't name anyone.")
+                }
+                .listRowBackground(Theme.card)
+                if let error { Text(error).foregroundStyle(Theme.error).listRowBackground(Color.clear) }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg)
+            .navigationTitle(String(localized: "Members"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "Save")) { save() }
+                        .disabled(saving || !(2...8).contains(members.count) || leadId == nil)
+                }
+            }
+            .onAppear {
+                members = channel.memberIds
+                leadId = channel.leadId ?? channel.memberIds.first
+            }
+        }
+    }
+
+    private func save() {
+        let add = members.filter { !channel.memberIds.contains($0) }
+        let remove = channel.memberIds.filter { !members.contains($0) }
+        let lead = leadId == channel.leadId ? nil : leadId
+        guard !add.isEmpty || !remove.isEmpty || lead != nil else { dismiss(); return }
+        saving = true
+        store.command(.updateMembers(channelId: channel.id, add: add, remove: remove, leadId: lead)) { ok, message, _ in
+            saving = false
+            if ok { dismiss() } else { error = message ?? String(localized: "Couldn't update the members.") }
+        }
+    }
+}
+
 /// Add Agent from the Mac's templates.
 struct AddAgentSheet: View {
     @Environment(MobileStore.self) private var store

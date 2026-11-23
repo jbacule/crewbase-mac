@@ -96,6 +96,8 @@ final class MobileBridge {
     }
 
     static let devicesKey = "mobileDevices"
+    /// Devices removed while the relay was unreachable; their revoke is sent when it reconnects.
+    static let pendingRevokesKey = "mobilePendingRevokes"
 
     func updateSettings(_ change: (inout MobileSettings) -> Void) {
         let before = model.mobile.settings
@@ -163,6 +165,11 @@ final class MobileBridge {
     }
 
     private func relayOpened() {
+        let pending = (try? database.setting(Self.pendingRevokesKey, as: [String].self)) ?? []
+        if !pending.isEmpty, let socket {
+            for id in pending { socket.send(RelayEnvelope(t: .revoke, device: id).encoded()) }
+            try? database.setSetting(Self.pendingRevokesKey, [String]())
+        }
         if let pairing = pairingCode, pairing.exp > nowMillis() {
             socket?.send(RelayEnvelope(t: .pairOpen, code: pairing.code, exp: pairing.exp).encoded())
         }
@@ -262,7 +269,14 @@ final class MobileBridge {
 
     /// Remove: the relay forgets the device's token and closes its socket now.
     func removeDevice(_ id: String) {
-        socket?.send(RelayEnvelope(t: .revoke, device: id).encoded())
+        if model.mobile.relay == .connected, let socket {
+            socket.send(RelayEnvelope(t: .revoke, device: id).encoded())
+        } else {
+            // Without this the relay would keep the device's token until the room is reset.
+            var pending = (try? database.setting(Self.pendingRevokesKey, as: [String].self)) ?? []
+            if !pending.contains(id) { pending.append(id) }
+            try? database.setSetting(Self.pendingRevokesKey, pending)
+        }
         sessions[id]?.lanSend.map { $0(RelayEnvelope(t: .error, message: "removed").encoded()) }
         lan?.drop(device: id)
         endSession(id)
@@ -525,10 +539,16 @@ final class MobileBridge {
                 done(true, model.selectedChannelId)
             }
         case let .updateMembers(channelId, add, remove, leadId):
+            // Add first and set the lead before removing, so the old lead can be dropped in the same change.
+            model.channelError = nil
             for agentId in add { model.addChannelMember(channelId, agentId: agentId) }
+            if let leadId {
+                do { try database.setChannelLead(channelId: channelId, agentId: leadId) } catch {
+                    model.channelError = error.localizedDescription
+                }
+            }
             for agentId in remove { model.removeChannelMember(channelId, agentId: agentId) }
-            if let leadId { try? database.setChannelLead(channelId: channelId, agentId: leadId) }
-            done()
+            if let error = model.channelError { done(false, error) } else { done() }
         case let .addAgentFromTemplate(key, spaceId):
             guard let entry = AgentCatalog.entry(key: key), let agent = model.addCatalogAgent(entry) else {
                 done(false, String(localized: "Couldn't add the agent."))

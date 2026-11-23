@@ -12,6 +12,7 @@ struct ChatView: View {
     @State private var draft = ""
     @State private var photos: [PhotosPickerItem] = []
     @State private var photoData: [Data] = []
+    @State private var showMembers = false
     @State private var showThreads = false
     @State private var renaming: MThread?
     @State private var newTitle = ""
@@ -33,6 +34,9 @@ struct ChatView: View {
         .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         .sheet(isPresented: $showThreads) {
             if let agentId = target.agentId { ThreadsSheet(agentId: agentId) }
+        }
+        .sheet(isPresented: $showMembers) {
+            if let channel { ChannelMembersSheet(channel: channel) }
         }
         .alert(String(localized: "Rename Chat"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField(String(localized: "Name"), text: $newTitle)
@@ -93,6 +97,13 @@ struct ChatView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showThreads = true } label: { Image(systemName: "square.stack") }
                     .accessibilityLabel(String(localized: "Chats with This Agent"))
+            }
+        }
+        if channel != nil {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showMembers = true } label: { Image(systemName: "person.2") }
+                    .accessibilityLabel(String(localized: "Members"))
+                    .disabled(!store.canSend)
             }
         }
         if let agentId = target.agentId, sizeClass == .regular {

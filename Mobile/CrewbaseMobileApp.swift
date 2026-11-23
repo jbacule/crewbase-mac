@@ -1,5 +1,6 @@
 import CrewbaseMobileKit
 import SwiftUI
+import OSLog
 import UserNotifications
 
 @main
@@ -65,7 +66,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {}
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Logger(subsystem: "app.crewbase.ios", category: "push").error("APNs registration failed: \(error.localizedDescription, privacy: .public)")
+    }
 
     /// While the app is open the chat updates live, so a push only shows as a banner.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async

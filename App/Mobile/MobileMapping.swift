@@ -117,7 +117,10 @@ extension AppModel {
         case .agent: .agent
         default: .system
         }
-        return MMessage(id: m.id, role: role, agentId: m.agentId, text: m.content, createdAt: m.createdAt)
+        let streaming = m.meta.status == .running || m.meta.status == .queued
+        return MMessage(id: m.id, role: role, agentId: m.agentId, text: m.content,
+                        steps: (m.meta.steps ?? []).map { MStep(name: $0.name, detail: $0.detail) },
+                        streaming: streaming, error: m.meta.error, createdAt: m.createdAt)
     }
 
     static func mobileFile(_ path: String) -> MFile {
