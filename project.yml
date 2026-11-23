@@ -94,7 +94,7 @@ targets:
         CFBundleName: $(PRODUCT_NAME)
         CFBundleDisplayName: $(PRODUCT_NAME)
         CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "3"
+        CFBundleVersion: "4"
         CrewbaseEnvironment: $(CREWBASE_ENVIRONMENT)
         LSRequiresIPhoneOS: true
         UILaunchScreen:
