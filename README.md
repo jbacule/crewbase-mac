@@ -90,6 +90,7 @@ Marketplace › Apps connects these services so agents can use them as tools. Co
 | App | What Agents Can Do | What You Need |
 |---|---|---|
 | Gmail | Search, read and save drafts (never sends) | A Google Cloud OAuth client of type Desktop app with the Gmail API enabled. Paste its client ID and secret, then sign in with Google in your browser. Global and each space can hold several accounts; agents then pass `account` to pick one |
+| Google Calendar | List calendars and events, check free/busy, create, change and delete events (guests are emailed only when the agent asks) | The same Desktop app client, with the Google Calendar API enabled and the `calendar.readonly` and `calendar.events` scopes added under Data Access. Several accounts per scope, like Gmail |
 | Google Chat | List spaces and read recent messages (read-only) | Google Workspace accounts only. The same Desktop app client, with the Google Chat API enabled, its Configuration page filled in (name, avatar URL, description, interactive features off) and the `chat.spaces.readonly` and `chat.messages.readonly` scopes added under Data Access |
 | Slack | List channels, read a channel, post a message | A Slack app with the bot scopes `channels:read`, `channels:history` and `chat:write`, installed to your workspace. Paste the Bot User OAuth Token and invite the bot to channels |
 | Jira | Search with JQL, read, create, comment, change status | Your Jira Cloud site URL, your Atlassian account email and an API token from id.atlassian.com › Security › API tokens |
@@ -100,7 +101,7 @@ Marketplace › Apps connects these services so agents can use them as tools. Co
 
 - **Local only.** Crewbase has no account, server or telemetry. Agents reach their providers through the CLIs you installed, under your own sign-ins.
 - **Data:** `~/Library/Application Support/Crewbase/crewbase.sqlite` (owner-only, WAL mode). Agent workspaces live in `~/Crewbase/`, one folder per space plus `Personal`.
-- **Secrets:** API keys, app tokens and vault items are stored only in the macOS Keychain (service `app.crewbase.mac`). Refreshed Gmail and Google Chat access tokens (valid about an hour) are cached under a separate service, `app.crewbase.mac.gmail-access-tokens`. Runs get vault items as `CREWBASE_SECRET_<NAME>` environment variables.
+- **Secrets:** API keys, app tokens and vault items are stored only in the macOS Keychain (service `app.crewbase.mac`). Refreshed Gmail, Google Calendar and Google Chat access tokens (valid about an hour) are cached under a separate service, `app.crewbase.mac.gmail-access-tokens`. Runs get vault items as `CREWBASE_SECRET_<NAME>` environment variables.
 - **Webhooks** listen on 127.0.0.1 only and refuse connections from other machines.
 
 ## Webhooks
