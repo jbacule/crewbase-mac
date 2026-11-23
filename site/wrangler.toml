@@ -1,0 +1,12 @@
+# Crewbase homepage and privacy policy (needed for the Google OAuth app's Branding page).
+# Deploy from this folder with `npx wrangler deploy` (the relay's wrangler works: ../relay/node_modules/.bin/wrangler).
+name = "crewbase-site"
+compatibility_date = "2026-06-01"
+
+[assets]
+directory = "./public"
+html_handling = "auto-trailing-slash"
+
+[[routes]]
+pattern = "crewbase.jbacule.com"
+custom_domain = true
