@@ -45,7 +45,7 @@ public struct CommandRequest: Codable, Sendable, Equatable, Identifiable, Fetcha
 }
 
 extension AppDatabase {
-    public static let commandRequestNotification = "app.crewbase.mac.command-request"
+    public static let commandRequestNotification = AppEnvironment.current.namespaced("app.crewbase.mac.command-request")
     /// How long a request waits for an answer before it counts as denied.
     public static let commandRequestTTL: Int64 = 30 * 60 * 1000
 

@@ -32,7 +32,7 @@ Crewbase finds the CLIs on your login shell's `PATH` (`zsh -l`), then in `~/.loc
 ```sh
 xcodegen generate
 xcodebuild -scheme Crewbase -destination 'platform=macOS' -derivedDataPath build build
-open build/Build/Products/Debug/Crewbase.app
+open "build/Build/Products/Debug/Crewbase Dev.app"
 ```
 
 Core tests (database, parsers, run queue, workflows, apps):
@@ -54,7 +54,7 @@ Without any setup the app is signed ad-hoc. That works for anyone, but every bui
    xcodegen generate
    ```
 
-3. Build as above. `codesign -dv build/Build/Products/Debug/Crewbase.app` should show an Apple Development authority and `flags=0x10000(runtime)`.
+3. Build as above. `codesign -dv "build/Build/Products/Debug/Crewbase Dev.app` should show an Apple Development authority and `flags=0x10000(runtime)`.
 
 `Config/Signing.local.xcconfig` is in `.gitignore`; never commit it. Delete it to go back to ad-hoc signing.
 

@@ -28,9 +28,9 @@ public struct KeychainError: LocalizedError, Sendable {
     }
 }
 
-/// Generic passwords under one Keychain service (`app.crewbase.mac`).
+/// Generic passwords under one Keychain service (`app.crewbase.mac`, or `app.crewbase.mac.dev` in Crewbase Dev).
 public struct KeychainStore: SecretStore {
-    public static let service = "app.crewbase.mac"
+    public static let service = AppEnvironment.current.namespaced("app.crewbase.mac")
     public let service: String
 
     public init(service: String = KeychainStore.service) {

@@ -34,10 +34,11 @@ targets:
     info:
       path: App/Resources/Info.plist
       properties:
-        CFBundleName: Crewbase
-        CFBundleDisplayName: Crewbase
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundleDisplayName: $(PRODUCT_NAME)
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
+        CrewbaseEnvironment: $(CREWBASE_ENVIRONMENT)
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: "14.0"
         NSHumanReadableCopyright: ""
@@ -55,6 +56,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.mac
         PRODUCT_NAME: Crewbase
+        CREWBASE_ENVIRONMENT: stable
         ENABLE_HARDENED_RUNTIME: YES
         # The separate debug dylib (used by previews) fails library validation under ad-hoc signing.
         ENABLE_DEBUG_DYLIB: NO
@@ -66,6 +68,14 @@ targets:
         COMBINE_HIDPI_IMAGES: YES
         ENABLE_USER_SCRIPT_SANDBOXING: YES
         GENERATE_INFOPLIST_FILE: NO
+      # Debug builds are Crewbase Dev: own bundle ID, name, icon, data, Keychain and pairing scheme,
+      # so they run beside the installed stable app without touching it (see docs/ENVIRONMENTS.md).
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.mac.dev
+          PRODUCT_NAME: Crewbase Dev
+          CREWBASE_ENVIRONMENT: dev
+          ASSETCATALOG_COMPILER_APPICON_NAME: AppIconDev
   # Crewbase Mobile (PRD 7.20): iPhone and iPad, distributed with TestFlight.
   CrewbaseMobile:
     type: application
@@ -81,10 +91,11 @@ targets:
     info:
       path: Mobile/Info.plist
       properties:
-        CFBundleName: Crewbase
-        CFBundleDisplayName: Crewbase
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundleDisplayName: $(PRODUCT_NAME)
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "3"
+        CrewbaseEnvironment: $(CREWBASE_ENVIRONMENT)
         LSRequiresIPhoneOS: true
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -106,7 +117,7 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: app.crewbase.ios.pair
             CFBundleURLSchemes:
-              - crewbase
+              - $(CREWBASE_URL_SCHEME)
         ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: Mobile/CrewbaseMobile.entitlements
@@ -119,9 +130,18 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.ios
         PRODUCT_NAME: Crewbase
+        CREWBASE_ENVIRONMENT: stable
+        CREWBASE_URL_SCHEME: crewbase
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_DEBUG_DYLIB: NO
+      # Debug builds are Crewbase Dev on iOS; TestFlight archives use Release (stable).
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.ios.dev
+          PRODUCT_NAME: Crewbase Dev
+          CREWBASE_ENVIRONMENT: dev
+          CREWBASE_URL_SCHEME: crewbase-dev
 
 schemes:
   Crewbase:

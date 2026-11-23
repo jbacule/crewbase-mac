@@ -311,7 +311,7 @@ public struct ComputerRequest: Codable, Sendable, Equatable, Identifiable, Fetch
 extension AppDatabase {
     /// Tells the app a request is waiting (the tool server runs in another process, so database
     /// observation in the app doesn't see its writes).
-    public static let computerRequestNotification = "app.crewbase.mac.computer-request"
+    public static let computerRequestNotification = AppEnvironment.current.namespaced("app.crewbase.mac.computer-request")
     /// Requests older than this are abandoned (the run or the app went away).
     public static let computerRequestTTL: Int64 = 120_000
 

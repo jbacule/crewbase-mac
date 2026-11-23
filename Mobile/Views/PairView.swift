@@ -80,7 +80,7 @@ struct PairView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
         .alert(String(localized: "Paste Link"), isPresented: $pasting) {
-            TextField("crewbase://pair?d=…", text: $link)
+            TextField(PairingOffer.appScheme + "://pair?d=…", text: $link)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             Button(String(localized: "Connect")) {
                 if let offer = PairingOffer(string: link) {

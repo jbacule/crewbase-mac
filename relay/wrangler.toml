@@ -18,3 +18,15 @@ APNS_TOPIC = "app.crewbase.ios"
 #   APNS_KEY_P8   the .p8 key's contents
 #   APNS_KEY_ID   the key's ID
 #   APNS_TEAM_ID  your Apple team ID
+
+# Crewbase Dev's relay: a separate Worker (`crewbase-relay-dev`) with its own rooms, so Dev builds
+# never touch the stable relay. Deploy with `npx wrangler deploy --env dev`.
+[env.dev]
+name = "crewbase-relay-dev"
+
+[[env.dev.durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[env.dev.vars]
+APNS_TOPIC = "app.crewbase.ios.dev"

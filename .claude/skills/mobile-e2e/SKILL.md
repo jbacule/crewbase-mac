@@ -11,7 +11,7 @@ The Mac debug build uses the user's real database, workspaces and Keychain. Agen
 
 ## 1. Build
 
-Follow the `worktree-and-build` skill, steps 2 to 4, so both `build/Build/Products/Debug/Crewbase.app` and `build-ios/Build/Products/Debug-iphonesimulator/Crewbase.app` exist.
+Follow the `worktree-and-build` skill, steps 2 to 4, so both `build/Build/Products/Debug/Crewbase Dev.app` and `build-ios/Build/Products/Debug-iphonesimulator/Crewbase Dev.app` exist.
 
 ## 2. Start the Local Relay
 
@@ -38,14 +38,14 @@ Quit the installed Crewbase first (`osascript -e 'quit app "Crewbase"'`); two co
 
 ```sh
 OFFER=<scratchpad>/crewbase-offer.txt
-open build/Build/Products/Debug/Crewbase.app --args \
+open "build/Build/Products/Debug/Crewbase Dev.app" --args \
   -debugMobileRelay http://localhost:8787 \
   -debugMobileOfferFile "$OFFER" \
   -debugMobileAutoAllow YES \
   -debugP15Steps "agent:E2E Dev|$E2E ;; provider:E2E Dev|claude ;; answer:allow ;; wait:20000 ;; coding:E2E Dev|worktree|Add a line to README.md that says hello ;; plan ;; log ;; snap:<scratchpad>/mac.png"
 ```
 
-- `-debugMobileRelay` points the bridge at the local relay; `-debugMobileOfferFile` writes a fresh `crewbase://pair?d=…` link about 3 seconds after launch; `-debugMobileAutoAllow YES` accepts the phone's pairing request without the Settings prompt.
+- `-debugMobileRelay` points the bridge at the local relay; `-debugMobileOfferFile` writes a fresh `crewbase-dev://pair?d=…` link about 3 seconds after launch; `-debugMobileAutoAllow YES` accepts the phone's pairing request without the Settings prompt.
 - Leave out `-debugP15Steps` for a pairing-only test. The `wait:20000` gives you time to pair before the coding run starts, so the phone sees it live.
 - P15 steps (separated by ` ;; `): `agent:Name|<repo>|<copy files>`, `provider:Name|claude|codex[|model]`, `answer:none|allow|always|deny`, `coding:Name|worktree|checkout|<task>` (waits for the run), `codingNoWait:…` plus `waitAll`, `send:<text>`, `plan` (logs the live plan), `state`, `log`, `snap:<png>`, `wait:<ms>`. The full list is the doc comment at the top of `App/DebugPhase15.swift`.
 
@@ -61,8 +61,8 @@ Use the iOS Simulator tool (`attach`, then `launch` with the `.app` path) so the
 
 ```sh
 xcrun simctl boot "<device name>" 2>/dev/null; open -a Simulator
-xcrun simctl install booted build-ios/Build/Products/Debug-iphonesimulator/Crewbase.app
-xcrun simctl launch booted app.crewbase.ios
+xcrun simctl install booted "build-ios/Build/Products/Debug-iphonesimulator/Crewbase Dev.app"
+xcrun simctl launch booted app.crewbase.ios.dev
 xcrun simctl openurl booted "$(cat "$OFFER")"
 ```
 
