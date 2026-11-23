@@ -2,6 +2,41 @@
   "$comment": "Newest first. scripts/publish-release.sh adds each release from its Conventional Commit subjects.",
   "releases": [
     {
+      "version": "0.3.1",
+      "date": "2026-11-23",
+      "summary": "1 fix, including: finish phase 17 push notifications and audit gaps.",
+      "changes": [
+        {
+          "pr": 62,
+          "type": "docs",
+          "scope": "prd",
+          "title": "mark phase 17 production push as verified",
+          "date": "2026-11-23"
+        },
+        {
+          "pr": 61,
+          "type": "chore",
+          "scope": "ios",
+          "title": "bump build number to 6",
+          "date": "2026-11-23"
+        },
+        {
+          "pr": 60,
+          "type": "fix",
+          "scope": "mobile",
+          "title": "finish phase 17 push notifications and audit gaps",
+          "date": "2026-11-23"
+        },
+        {
+          "pr": 59,
+          "type": "chore",
+          "scope": "ios",
+          "title": "bump build number to 5",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
       "version": "0.3.0",
       "date": "2026-11-23",
       "summary": "1 new feature and 1 fix, including: add on-device speech to text and voice settings.",

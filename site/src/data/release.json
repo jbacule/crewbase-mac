@@ -1,13 +1,13 @@
 {
-  "version": "0.3.0",
+  "version": "0.3.1",
   "date": "2026-11-23",
   "minimumSystem": "macOS 14 Sonoma or later",
   "architectures": [
     "Apple silicon",
     "Intel"
   ],
-  "downloadUrl": "https://crewbase.jbacule.com/download/0.3.0",
-  "sha256": "43c28d4f716bccf5956de8483c3f9ed8a81e0c807dada3ff8356f5421f81830f",
+  "downloadUrl": "https://crewbase.jbacule.com/download/0.3.1",
+  "sha256": "629218b5f5b64fcb14dcdb4902e31891cf6f8699640d01f65224250771542605",
   "size": "22.4 MB",
-  "notes": "1 new feature and 1 fix, including: add on-device speech to text and voice settings."
+  "notes": "1 fix, including: finish phase 17 push notifications and audit gaps."
 }
