@@ -498,14 +498,9 @@ private struct DockConversation: View {
             helper: String(localized: "Return sends · ⌘Return runs it as a background task"),
             send: { dock.send($0) }, sendInBackground: { dock.sendInBackground($0) }, stop: { dock.stop() })
         config.sendsWhileBusy = true
-        config.busyHelper = agent.whileWorking.resolved(appDefault: model.whileWorkingDefault) == .steer
-            ? String(localized: "Return stops this reply and sends your message now.")
-            : String(localized: "Return queues your message until this reply is done.")
+        config.busyHelper = model.busyHelper(for: agent)
         config.nextPromptKey = dock.threadId.map(NextPromptKey.thread)
-        if let threadId = dock.threadId {
-            config.queued = model.queuedMessages[threadId] ?? []
-            config.removeQueued = { model.removeQueued(threadId: threadId, at: $0) }
-        }
+        model.configureQueue(&config, threadId: dock.threadId, agentId: agent.id) { dock.error = $0 }
         config.onCancel = {
             dock.collapse()
             return true
@@ -617,6 +612,7 @@ private struct DockChannelConversation: View {
                 return true
             })
         config.nextPromptKey = NextPromptKey.channel(summary.id)
+        model.configureChannelQueue(&config, channelId: summary.id)
         config.onCancel = {
             dock.collapse()
             return true

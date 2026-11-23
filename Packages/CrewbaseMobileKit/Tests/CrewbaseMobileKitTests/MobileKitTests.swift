@@ -147,8 +147,10 @@ import Testing
         #expect(try FrameCoding.decode(FrameCoding.encode(frame)) == frame)
 
         // A Mac without the field: the phone decodes the message with no suggestion.
-        var json = try #require(String(data: JSONEncoder().encode(message), encoding: .utf8))
-        json = json.replacingOccurrences(of: #","suggestion":"Run the tests again""#, with: "")
+        // (Dropped as a key: JSONEncoder's key order isn't fixed, so cutting text out of the string was flaky.)
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(message)) as? [String: Any])
+        object["suggestion"] = nil
+        let json = try #require(String(data: JSONSerialization.data(withJSONObject: object), encoding: .utf8))
         #expect(!json.contains("suggestion"))
         let old = try JSONDecoder().decode(MMessage.self, from: Data(json.utf8))
         #expect(old.suggestion == nil)
@@ -175,5 +177,43 @@ import Testing
         #expect(MNextPrompt.current(in: [user, failed], busy: false) == nil)
         let plain = MMessage(id: "p", role: .agent, text: "Hi", createdAt: 3)
         #expect(MNextPrompt.current(in: [user, plain], busy: false) == nil)
+    }
+
+    // MARK: Phase 22: queued messages and Send Now (PRD 7.25)
+
+    @Test func snapshotQueueIsOptionalBothWays() throws {
+        let queued = [MQueued(id: "q1", chat: .thread(agentId: "a", threadId: "t"), text: "also this"),
+                      MQueued(id: "q2", chat: .channel("c"), text: "and this", sending: true, fileCount: 1)]
+        let snapshot = MSnapshot(macName: "Mac", spaces: [], agents: [], channels: [], needsYou: [], templates: [], at: 1,
+                                 queued: queued)
+        let frame = MFrame.snapshot(snapshot)
+        #expect(try FrameCoding.decode(FrameCoding.encode(frame)) == frame)
+
+        // A Mac before Phase 22 sends no `queued`: the phone shows no queue.
+        let old = MSnapshot(macName: "Mac", spaces: [], agents: [], channels: [], needsYou: [], templates: [], at: 1)
+        let json = try #require(String(data: JSONEncoder().encode(old), encoding: .utf8))
+        #expect(!json.contains("queued"))
+        #expect(try JSONDecoder().decode(MSnapshot.self, from: Data(json.utf8)).queued == nil)
+
+        // An older phone's own MSnapshot (no field) still decodes the new payload.
+        struct OldSnapshot: Decodable { var macName: String; var at: Int64 }
+        #expect(try JSONDecoder().decode(OldSnapshot.self, from: JSONEncoder().encode(snapshot)).macName == "Mac")
+    }
+
+    @Test func queueCommandsRoundTripAndOldMacsDropThem() throws {
+        let chat = ChatRef.thread(agentId: "a", threadId: "t")
+        for command in [MCommand.sendQueuedNow(chat: chat, id: "q1"), .removeQueued(chat: .channel("c"), id: "q2"),
+                        .editQueued(chat: chat, id: "q1", text: "changed")] {
+            let frame = MFrame.command(id: "1", command)
+            #expect(try FrameCoding.decode(FrameCoding.encode(frame)) == frame)
+        }
+        // A Mac whose MCommand lacks the case can't decode the frame; FrameCoding failures are dropped (`try?`).
+        enum OldCommand: Codable { case stop(chat: ChatRef) }
+        enum OldFrame: Codable { case command(id: String, OldCommand) }
+        let data = try FrameCoding.encode(.command(id: "1", .sendQueuedNow(chat: chat, id: "q1")))
+        #expect((try? JSONDecoder().decode(OldFrame.self, from: data)) == nil)
+        // While the commands it knows still decode.
+        let stop = try FrameCoding.encode(.command(id: "2", .stop(chat: chat)))
+        #expect((try? JSONDecoder().decode(OldFrame.self, from: stop)) != nil)
     }
 }

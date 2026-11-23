@@ -169,7 +169,15 @@ final class AppModel {
 
     var busyThreads: [String: String] = [:] // threadId -> agentId
     /// Messages sent during a run in Queue mode, waiting for the thread (thread id → texts, in order).
-    var queuedMessages: [String: [String]] = [:]
+    /// Messages waiting for a busy thread (PRD 7.3.4, 7.25), by thread id.
+    var queuedMessages: [String: [QueuedMessage]] = [:]
+    /// Messages waiting for a busy channel, by channel id.
+    var queuedChannelMessages: [String: [QueuedMessage]] = [:]
+    /// Threads and channels a Send Now is stopping and resuming; the queue waits for them.
+    var steeringThreads: Set<String> = []
+    /// Threads whose next run `startSend` is starting, until that run ends; the queue waits for them.
+    var startingThreads: Set<String> = []
+    var steeringChannels: Set<String> = []
     /// Settings › Agent Defaults › While Working.
     var whileWorkingDefault: WhileWorking = .queue
     var live: [String: LiveReply] = [:] // messageId -> reply
@@ -482,11 +490,29 @@ final class AppModel {
             livePlans[threadId] = items
         case let .suggestion(threadId, messageId, text):
             nextPrompts[NextPromptKey.thread(threadId)] = NextPromptState(messageId: messageId, text: text)
+        case let .inputDelivered(threadId, inputId, previous, messageId):
+            // Send Now was read (PRD 7.25): the reply so far is final in the database; the run goes on in
+            // `messageId`.
+            queuedInputRead(threadId: threadId, inputId: inputId)
+            if previous != messageId {
+                live[messageId] = LiveReply()
+                live[previous] = nil
+                deltaCounts[messageId] = deltaCounts.removeValue(forKey: previous)
+            }
+            log.info("Send Now read thread=\(threadId, privacy: .public) input=\(inputId, privacy: .public)")
         case let .finished(threadId, agentId, messageId, status, error):
             busyThreads[threadId] = nil
             runStartedAt[threadId] = nil
             livePlans[threadId] = nil
             runEnded(threadId: threadId, agentId: agentId, messageId: messageId, status: status)
+            if let channelId = channelThreads[threadId] { sendNextChannelQueued(channelId) }
+            // Send Now inputs the run never read go back in line, also after runs `startSend` didn't start.
+            if queuedMessages[threadId]?.contains(where: \.sending) == true {
+                settleQueuedInputs(threadId: threadId, read: [])
+                if !startingThreads.contains(threadId) {
+                    sendNextQueued(threadId: threadId, agentId: agentId) { [weak self] in self?.sendError = $0 }
+                }
+            }
             if status == .done, let reply = (try? database?.messages(threadId: threadId))?.first(where: { $0.id == messageId }) {
                 speech.replyFinished(agentId: agentId, text: reply.content)
             }
@@ -625,7 +651,7 @@ final class AppModel {
     /// Sends a message to any agent, in `threadId` or a new chat. Returns the thread used, or nil when
     /// nothing was sent.
     @discardableResult
-    func send(_ raw: String, agentId: String, threadId: String?, kind: MessageKind? = nil,
+    func send(_ raw: String, agentId: String, threadId: String?, kind: MessageKind? = nil, now: Bool = false,
               onError: @escaping @MainActor (String) -> Void) -> String? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let db = database, let queue,
@@ -645,38 +671,68 @@ final class AppModel {
             if kind == nil { pendingAttachments[agentId] = nil }
             let target = try threadId ?? db.createThread(agentId: agentId).id
             if threadId == nil { threadCreated(target, agentId: agentId) }
-            // A message sent while the agent works: Steer stops and resumes now, Queue waits (PRD 7.3.4).
-            let steer = busyThreads[target] != nil && agent.whileWorking.resolved(appDefault: whileWorkingDefault) == .steer
-            if busyThreads[target] != nil, !steer {
-                queuedMessages[target, default: []].append(text)
-                if !attachments.isEmpty { log.info("Queued message keeps no attachments") }
+            // A message sent while the agent works: Steer stops and resumes now, Queue waits (PRD 7.3.4);
+            // ⌘Return (`now`) sends it now (PRD 7.25).
+            // `[Image #N]` mentions (pasted images, PRD 7.25) tell the agent which file each one is.
+            let images = attachments.filter { AttachmentKind.of($0) == .image }
+            let note = [skillNote, ImageTokens.promptNote(for: text, images: images)].compactMap { $0 }.joined(separator: "\n\n")
+            let item = QueuedMessage(text: text, attachments: attachments, reply: reply,
+                                     promptNote: note.isEmpty ? nil : note, kind: kind)
+            if busyThreads[target] != nil {
+                let steer = agent.whileWorking.resolved(appDefault: whileWorkingDefault) == .steer
+                if now || !steer {
+                    queuedMessages[target, default: []].append(item)
+                    if now { sendQueuedNow(threadId: target, id: item.id) }
+                    return target
+                }
+                startSend(item, agentId: agentId, threadId: target, steer: true, onError: onError)
                 return target
             }
-            busyThreads[target] = agentId
-            markSeen(agentId)
-            markTaskOpened(threadId: target)
-            Task { [weak self] in
-                do {
-                    if steer {
-                        log.info("Steer thread=\(target, privacy: .public)")
-                        try await queue.steer(agentId: agentId, threadId: target, text: text, attachments: attachments,
-                                              kind: kind, replyTo: reply, promptNote: skillNote)
-                    } else {
-                        try await queue.send(agentId: agentId, threadId: target, text: text, attachments: attachments,
-                                             kind: kind, replyTo: reply, promptNote: skillNote)
-                    }
-                } catch RunQueueError.stopped {
-                    // Stopped while queued.
-                } catch {
-                    onError(error.localizedDescription)
-                    self?.busyThreads[target] = nil
-                }
-                self?.sendNextQueued(threadId: target, agentId: agentId, onError: onError)
-            }
+            startSend(item, agentId: agentId, threadId: target, steer: false, onError: onError)
             return target
         } catch {
             onError(error.localizedDescription)
             return nil
+        }
+    }
+
+    /// Starts a run for a message (or steers the running one with it). The thread's queue goes on after it.
+    func startSend(_ item: QueuedMessage, agentId: String, threadId target: String, steer: Bool,
+                   onError: @escaping @MainActor (String) -> Void) {
+        guard let queue else { return }
+        busyThreads[target] = agentId
+        markSeen(agentId)
+        markTaskOpened(threadId: target)
+        if steer { steeringThreads.insert(target) }
+        startingThreads.insert(target)
+        Task { [weak self] in
+            var read: [String] = []
+            do {
+                let result: RunResult
+                if steer {
+                    log.info("Steer thread=\(target, privacy: .public)")
+                    result = try await queue.steer(agentId: agentId, threadId: target, text: item.text,
+                                                   attachments: item.attachments, kind: item.kind, replyTo: item.reply,
+                                                   promptNote: item.promptNote)
+                } else {
+                    result = try await queue.send(agentId: agentId, threadId: target, text: item.text,
+                                                  attachments: item.attachments, kind: item.kind, replyTo: item.reply,
+                                                  promptNote: item.promptNote)
+                }
+                read = result.readInputs
+            } catch RunQueueError.stopped {
+                // Stopped while queued.
+            } catch RunQueueError.alreadyRunning {
+                // Another run got there first: this message waits for it, first in line.
+                self?.queuedMessages[target, default: []].insert(item, at: 0)
+            } catch {
+                onError(error.localizedDescription)
+                self?.busyThreads[target] = nil
+            }
+            self?.startingThreads.remove(target)
+            if steer { self?.steeringThreads.remove(target) }
+            self?.settleQueuedInputs(threadId: target, read: read)
+            self?.sendNextQueued(threadId: target, agentId: agentId, onError: onError)
         }
     }
 

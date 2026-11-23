@@ -301,8 +301,9 @@ final class ChannelTests: XCTestCase {
         try #"""
             #!/bin/sh
             [ "$1" = "--version" ] && echo "fake 1.0" && exit 0
-            p="$2"
-            me=$(printf '%s' "$p" | sed -n 's/^You are \([A-Za-z]*\)\. Reply only.*/\1/p')
+            # Claude runs take the prompt as a stream-json line on stdin (PRD 7.25).
+            read -r p
+            me=$(printf '%s' "$p" | sed -n 's/.*You are \([A-Za-z]*\)\. Reply only.*/\1/p')
             case "$p" in
               *"You lead this channel"*"user's message:"*capital*) out="ASSIGN: Bob" ;;
               *"You lead this channel"*"user's message:"*"all hands"*) out="ASSIGN: everyone" ;;

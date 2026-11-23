@@ -21,6 +21,9 @@ public struct RunCommandInput: Sendable {
     public var images: [String] = []
     /// Claude: `--prompt-suggestions`, so the CLI writes its own next-prompt suggestion after the reply.
     public var promptSuggestions = false
+    /// Claude: the prompt goes to stdin as stream-json (`ClaudeStreamInput`), which stays open so messages
+    /// sent while the run works reach it between steps (PRD 7.25).
+    public var streamInput = false
 
     public init(agent: Agent, prompt: String, systemPrompt: String, resumeId: String?, workspace: String,
                 history: [(role: MessageRole, content: String)] = [], useMyClaudeSetup: Bool = false,
@@ -52,7 +55,12 @@ public enum CommandBuilder {
         let agent = input.agent
         switch agent.provider {
         case .claude:
-            var args = ["-p", input.prompt, "--output-format", "stream-json", "--verbose",
+            // Stream input: the prompt is the first stdin line; `--replay-user-messages` echoes each one back
+            // when the CLI reads it, so a message sent mid-run shows where the agent picked it up.
+            var args = input.streamInput
+                ? ["-p", "--input-format", "stream-json", "--replay-user-messages"]
+                : ["-p", input.prompt]
+            args += ["--output-format", "stream-json", "--verbose",
                         "--include-partial-messages", "--model", agent.model,
                         "--append-system-prompt", input.systemPrompt]
             if let effort = agent.effort, !effort.isEmpty { args += ["--effort", effort] }
@@ -125,6 +133,20 @@ public enum CommandBuilder {
             }
             return ["run", text]
         }
+    }
+}
+
+/// Claude Code's stream-json input: one user message per line (PRD 7.25).
+public enum ClaudeStreamInput {
+    /// A user message line. The CLI echoes `uuid` back on the replayed message once it reads it.
+    public static func line(_ text: String, uuid: String) -> Data {
+        let message: [String: Any] = [
+            "type": "user", "uuid": uuid,
+            "message": ["role": "user", "content": [["type": "text", "text": text]]],
+        ]
+        var data = (try? JSONSerialization.data(withJSONObject: message)) ?? Data()
+        data.append(0x0A)
+        return data
     }
 }
 

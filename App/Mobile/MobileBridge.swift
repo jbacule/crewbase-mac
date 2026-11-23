@@ -465,6 +465,14 @@ final class MobileBridge {
         case let .plan(threadId, messageId, items):
             let plan = AppModel.mobilePlan(items)
             for (s, ref) in targets(threadId) { send(.runPlan(chat: ref, messageId: messageId, items: plan), to: s) }
+        case let .inputDelivered(threadId, _, previous, messageId):
+            // Send Now split the reply: the first part is done and a new one streams (older phones too). The
+            // person's message arrives with the message diff.
+            guard previous != messageId, let agentId = model.busyThreads[threadId] else { break }
+            for (s, ref) in targets(threadId) {
+                send(.runFinished(chat: ref, messageId: previous, error: nil), to: s)
+                send(.runStarted(chat: ref, messageId: messageId, agentId: agentId), to: s)
+            }
         case .queued, .suggestion:
             // A suggestion reaches phones through the reply's saved meta (MMessage.suggestion).
             break
@@ -502,13 +510,28 @@ final class MobileBridge {
                     done(false, error ?? String(localized: "Couldn't send."))
                 }
             case .channel(let channelId):
-                if model.isChannelBusy(channelId) {
-                    done(false, String(localized: "The channel is still answering. Try again when it's done."))
-                } else {
-                    model.sendToChannel(text, channelId: channelId)
-                    done()
-                }
+                // A busy channel queues it, as on the Mac (PRD 7.25).
+                model.sendToChannel(text, channelId: channelId)
+                done()
             }
+        case let .sendQueuedNow(ref, queuedId):
+            switch ref {
+            case let .thread(_, threadId): model.sendQueuedNow(threadId: threadId, id: queuedId)
+            case .channel(let channelId): model.sendChannelQueuedNow(channelId: channelId, id: queuedId)
+            }
+            done()
+        case let .removeQueued(ref, queuedId):
+            switch ref {
+            case let .thread(_, threadId): model.removeQueued(threadId: threadId, id: queuedId)
+            case .channel(let channelId): model.removeChannelQueued(channelId: channelId, id: queuedId)
+            }
+            done()
+        case let .editQueued(ref, queuedId, text):
+            switch ref {
+            case let .thread(_, threadId): model.editQueued(threadId: threadId, id: queuedId, text: text)
+            case .channel(let channelId): model.editChannelQueued(channelId: channelId, id: queuedId, text: text)
+            }
+            done()
         case .stop(let ref):
             switch ref {
             case let .thread(_, threadId): model.stop(threadId: threadId)

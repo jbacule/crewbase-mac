@@ -126,13 +126,8 @@ struct ChatView: View {
             sideQuestion: threadId == nil ? nil : { model.openSidePane(.sideQuestion, agentId: agent.id) },
             newChat: onMain && threadId != nil ? { model.startNewChat(agentId: agent.id) } : nil)
         config.sendsWhileBusy = true
-        config.busyHelper = agent.whileWorking.resolved(appDefault: model.whileWorkingDefault) == .steer
-            ? String(localized: "Return stops this reply and sends your message now.")
-            : String(localized: "Return queues your message until this reply is done.")
-        if let threadId {
-            config.queued = model.queuedMessages[threadId] ?? []
-            config.removeQueued = { model.removeQueued(threadId: threadId, at: $0) }
-        }
+        config.busyHelper = model.busyHelper(for: agent)
+        model.configureQueue(&config, threadId: threadId, agentId: agent.id) { model.sendError = $0 }
         return config
     }
 

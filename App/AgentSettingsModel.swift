@@ -37,28 +37,6 @@ extension AppModel {
         try? database?.setSetting(SettingKey.whileWorkingDefault, value)
     }
 
-    // MARK: Queue
-
-    /// Queue mode: once the thread is idle, sends the next message that waited for it.
-    func sendNextQueued(threadId: String, agentId: String, onError: @escaping @MainActor (String) -> Void) {
-        guard queuedMessages[threadId]?.isEmpty == false, let queue else { return }
-        Task { [weak self] in
-            await queue.waitUntilIdle(threadId: threadId)
-            guard let self, var list = self.queuedMessages[threadId], !list.isEmpty else { return }
-            let next = list.removeFirst()
-            self.queuedMessages[threadId] = list.isEmpty ? nil : list
-            self.busyThreads[threadId] = nil
-            log.info("Queue sends the next message thread=\(threadId, privacy: .public)")
-            _ = self.send(next, agentId: agentId, threadId: threadId, onError: onError)
-        }
-    }
-
-    func removeQueued(threadId: String, at index: Int) {
-        guard var list = queuedMessages[threadId], list.indices.contains(index) else { return }
-        list.remove(at: index)
-        queuedMessages[threadId] = list.isEmpty ? nil : list
-    }
-
     // MARK: Limit card (Backup Models)
 
     /// A backup picked on the limit card: the last request runs again on it, which stays in use until the

@@ -518,6 +518,26 @@ final class MobileStore {
         }
     }
 
+    // MARK: Queued messages (PRD 7.25)
+
+    /// Messages queued on the Mac for this chat, in order. Empty with a Mac before Phase 22.
+    func queued(for target: ChatTarget) -> [MQueued] {
+        guard let ref = target.ref else { return [] }
+        return (snapshot?.queued ?? []).filter { $0.chat == ref }
+    }
+
+    func sendQueuedNow(_ item: MQueued) {
+        command(.sendQueuedNow(chat: item.chat, id: item.id))
+    }
+
+    func removeQueued(_ item: MQueued) {
+        command(.removeQueued(chat: item.chat, id: item.id))
+    }
+
+    func editQueued(_ item: MQueued, text: String) {
+        command(.editQueued(chat: item.chat, id: item.id, text: text))
+    }
+
     func stop(_ target: ChatTarget) {
         guard let ref = target.ref else { return }
         command(.stop(chat: ref))

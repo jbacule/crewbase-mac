@@ -43,6 +43,11 @@ public struct ProviderInfo: Sendable, Hashable {
         }
     }
 
+    /// Takes new user messages while a run works (PRD 7.25): Claude Code reads stream-json input from stdin
+    /// between steps (checked on 2.1.330). `codex exec` (0.167) has no such input: `codex queue` stores a
+    /// message for the thread, but a running `exec` never reads it. Gemini and OpenCode run once per prompt.
+    public var liveInput: Bool { id == .claude }
+
     /// Codex does not report rate-limit usage in `exec --json` or `login status` (checked on 0.167.0).
     public var reportsRateLimits: Bool { id == .claude }
 

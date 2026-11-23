@@ -122,6 +122,7 @@ enum DebugAutomation {
             || DebugAutomation.phase15Keys.contains { defaults.string(forKey: $0) != nil }
             || DebugAutomation.phase18Keys.contains { defaults.string(forKey: $0) != nil }
             || DebugAutomation.phase21Keys.contains { defaults.string(forKey: $0) != nil }
+            || DebugAutomation.phase22Keys.contains { defaults.string(forKey: $0) != nil }
         guard modelArg != nil || accountArg != nil || sendArg != nil || testArg != nil || settingsArg != nil
                 || popover || snapshot != nil || phase3 else { return }
         Task {
@@ -201,6 +202,7 @@ enum DebugAutomation {
             await runPhase15(model, defaults: defaults)
             await runPhase18(model, defaults: defaults)
             await runPhase21(model, defaults: defaults)
+            await runPhase22(model, defaults: defaults)
             await runPhase9(model, defaults: defaults)
             if let snapshot {
                 // Another app's "Hide Others" can hide Crewbase mid-run; snapshots need its windows on screen.
