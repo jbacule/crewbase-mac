@@ -45,8 +45,12 @@
 	<string>Crewbase uses the camera to scan the pairing code on your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Crewbase connects straight to your Mac when you're on the same network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Crewbase listens while you dictate a message to an agent. Your speech is turned into text on this device.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Crewbase sends the photos you pick to your agents.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Crewbase turns your dictation into text on this device. Nothing is sent until you send it.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

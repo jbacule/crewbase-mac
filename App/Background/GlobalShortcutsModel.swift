@@ -126,6 +126,8 @@ extension AppModel {
                 // No coding agent yet: the catalog has the Builder template.
                 openMarketplace(.agents)
             }
+        case .dictate:
+            speech.dictateFromAnywhere()
         case .stopAllRuns:
             for threadId in Array(busyThreads.keys) { stop(threadId: threadId) }
             for summary in channels where isChannelBusy(summary.id) { stopChannel(summary.id) }
@@ -141,6 +143,7 @@ extension GlobalShortcutAction {
         case .openCrewbase: String(localized: "Open Crewbase")
         case .newCodingChat: String(localized: "New Coding Chat")
         case .stopAllRuns: String(localized: "Stop All Runs")
+        case .dictate: String(localized: "Dictate to Last Agent")
         }
     }
 
@@ -151,6 +154,7 @@ extension GlobalShortcutAction {
         case .openCrewbase: String(localized: "Brings the Crewbase window to the front.")
         case .newCodingChat: String(localized: "Opens New Coding Chat for your coding agent.")
         case .stopAllRuns: String(localized: "Stops every agent that's working.")
+        case .dictate: String(localized: "Opens the quick chat on the agent you used last and starts dictating.")
         }
     }
 }

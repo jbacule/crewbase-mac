@@ -4,6 +4,8 @@ import Foundation
 /// settings; the others are stored here and start unset.
 public enum GlobalShortcutAction: String, Codable, CaseIterable, Sendable {
     case toggleDock, quickAsk, openCrewbase, newCodingChat, stopAllRuns
+    /// Opens the dock's quick chat on the last agent and starts dictating (PRD 7.21).
+    case dictate
 }
 
 public struct GlobalShortcuts: Codable, Sendable, Equatable {

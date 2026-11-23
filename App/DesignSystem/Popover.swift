@@ -385,13 +385,25 @@ struct CBSelect<Value: Hashable>: View {
         .focusEffectDisabled()
         .cbPopover(isPresented: $open) {
             CBMenu(width: max(width ?? 200, 200)) {
-                ForEach(options, id: \.value) { option in
-                    CBMenuRow(title: option.title, checked: option.value == selection) { selection = option.value }
+                // Long lists (languages) scroll.
+                if options.count > 14 {
+                    ScrollView {
+                        VStack(spacing: 0) { rows }
+                    }
+                    .frame(height: 340)
+                } else {
+                    rows
                 }
             }
         }
         .accessibilityLabel(label)
         .accessibilityValue(current)
+    }
+
+    private var rows: some View {
+        ForEach(options, id: \.value) { option in
+            CBMenuRow(title: option.title, checked: option.value == selection) { selection = option.value }
+        }
     }
 }
 

@@ -20,6 +20,9 @@ struct KeyboardShortcutsSettingsView: View {
                 .font(.system(size: 12)).foregroundStyle(Theme.faint)
                 .fixedSize(horizontal: false, vertical: true)
 
+            CBSectionLabel(String(localized: "Push to Talk"))
+            CBCard { PushToTalkRow() }
+
             ForEach(["Crewbase", "Composer", "Workflow Canvas"], id: \.self) { group in
                 CBSectionLabel(group == "Crewbase" ? String(localized: "In Crewbase") : group)
                 CBCard {
@@ -98,6 +101,40 @@ private struct GlobalShortcutRow: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
+            }
+        }
+    }
+}
+
+/// Hold to dictate while Crewbase is in front (PRD 7.21). Defaults to ⌥Space; can be turned off.
+private struct PushToTalkRow: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let spec = model.speech.settings.pushToTalk
+        CBSettingsRow(title: String(localized: "Hold to Dictate"),
+                      subtitle: String(localized: "While Crewbase is in front, hold to dictate into the composer and let go to stop. Send on Release is in This Computer › Voice.")) {
+            HStack(spacing: 6) {
+                CBShortcutRecorder(shortcut: spec,
+                                   record: { value in
+                                       model.speech.update { $0.pushToTalk = value }
+                                       return true
+                                   },
+                                   onRecordingChange: { model.speech.recordingShortcut = $0 })
+                if spec != SpeechSettings.defaultPushToTalk {
+                    Button { model.speech.update { $0.pushToTalk = SpeechSettings.defaultPushToTalk } } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                    }
+                    .buttonStyle(CBIconButtonStyle(size: 26))
+                    .help("Reset to \(SpeechSettings.defaultPushToTalk.display)")
+                    .accessibilityLabel("Reset to Default")
+                }
+                if spec != nil {
+                    Button { model.speech.update { $0.pushToTalk = nil } } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(CBIconButtonStyle(size: 26))
+                        .help("Turn Off")
+                        .accessibilityLabel("Turn Off Push to Talk")
+                }
             }
         }
     }

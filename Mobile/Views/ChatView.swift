@@ -16,6 +16,7 @@ struct ChatView: View {
     @State private var renaming: MThread?
     @State private var newTitle = ""
     @FocusState private var focused: Bool
+    @State private var dictation = MobileDictation()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -238,6 +239,9 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(spacing: 8) {
+            if dictation.isActive || dictation.error != nil {
+                DictationStatusBar(dictation: dictation)
+            }
             if !photoData.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
@@ -275,14 +279,34 @@ struct ChatView: View {
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(RoundedRectangle(cornerRadius: 20).stroke(Theme.border))
                     .disabled(!store.canSend)
+                    .onChange(of: draft) { _, value in dictation.edited(value) }
+                    .onKeyPress(.escape) {
+                        guard dictation.isActive else { return .ignored }
+                        dictation.cancel()
+                        return .handled
+                    }
                     .onKeyPress(.return, phases: .down) { press in
                         // Hardware keyboard: Return sends, Shift-Return adds a line (⌘Return also sends).
                         if press.modifiers.contains(.shift) { return .ignored }
+                        // While dictating, Return stops and the words stay to edit.
+                        if dictation.isActive {
+                            Task { @MainActor in dictation.stop() }
+                            return .handled
+                        }
                         // After the key event ends, or the text view writes its text back over the cleared draft.
                         Task { @MainActor in send() }
                         return .handled
                     }
-                if store.isBusy(target), draft.isEmpty {
+                Button(action: toggleDictation) {
+                    Image(systemName: dictation.isActive ? "mic.fill" : "mic")
+                        .font(.system(size: 16, weight: dictation.isActive ? .semibold : .regular))
+                        .foregroundStyle(dictation.isActive ? Theme.onAccent : Theme.muted)
+                        .frame(width: 38, height: 38)
+                        .background(dictation.isActive ? Theme.accent : Theme.card, in: Circle())
+                }
+                .accessibilityLabel(dictation.isActive ? String(localized: "Stop Dictation") : String(localized: "Dictate"))
+                .disabled(!store.canSend && !dictation.isActive)
+                if store.isBusy(target), draft.isEmpty, !dictation.isActive {
                     Button { store.stop(target) } label: {
                         Image(systemName: "stop.fill").font(.system(size: 14)).foregroundStyle(Theme.text)
                             .frame(width: 38, height: 38).background(Theme.raised, in: Circle())
@@ -319,7 +343,20 @@ struct ChatView: View {
         store.canSend && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !photoData.isEmpty)
     }
 
+    private func toggleDictation() {
+        if dictation.isActive {
+            dictation.stop()
+        } else {
+            dictation.start(current: draft) { draft = $0 }
+        }
+    }
+
     private func send() {
+        // Send while dictating: the last words go in first.
+        if dictation.isActive {
+            dictation.stop { send() }
+            return
+        }
         guard canSendDraft else { return }
         store.sendMessage(draft.trimmingCharacters(in: .whitespacesAndNewlines), photos: photoData, in: target)
         draft = ""

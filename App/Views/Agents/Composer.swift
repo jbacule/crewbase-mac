@@ -36,6 +36,8 @@ struct ComposerConfig {
     var plusMenu: ComposerPlusMenu?
     /// Esc in the field; returns true when handled (the dock collapses). Nil keeps the text view's own Esc.
     var onCancel: (() -> Bool)?
+    /// Which composer dictation writes to (PRD 7.21); nil derives it: the dock's, or the chat's.
+    var dictationKey: String?
 }
 
 /// What the composer's "+" menu offers. Side Question and New Chat are nil where they don't apply.
@@ -57,6 +59,7 @@ struct Composer: View {
     @State private var height: CGFloat = 22
     @State private var focused = false
     @State private var plusOpen = false
+    @State private var dictationToken = UUID()
 
     init(agent: Agent, text: Binding<String>, config: ComposerConfig) {
         self.init(name: agent.name, attachmentKey: agent.id, text: text, config: config)
@@ -70,6 +73,10 @@ struct Composer: View {
     }
 
     private var allowsAttachments: Bool { config.allowsAttachments && attachmentKey != nil }
+    private var dictationKey: String {
+        config.dictationKey ?? (config.compact ? DictationKeys.dock : DictationKeys.chat(attachmentKey ?? name))
+    }
+    private var dictating: Bool { model.speech.isActive(dictationKey) }
     private var busy: Bool { config.busy ?? model.isThreadBusy(config.threadId) }
 
     var body: some View {
@@ -110,6 +117,11 @@ struct Composer: View {
             // the text view to nothing, so they take their own row there, as they do past two files.
             let chipsInline = !config.compact && files.count <= 2
             VStack(alignment: .leading, spacing: 6) {
+            if dictating {
+                DictationBar(level: model.speech.level, phase: model.speech.phase, compact: config.compact)
+            } else if let failure = model.speech.failure, failure.key == dictationKey {
+                DictationFailureBar(failure: failure)
+            }
             if !images.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -179,7 +191,7 @@ struct Composer: View {
                     }
                     ComposerTextView(text: $text, height: $height, focused: $focused, focusToken: config.focusToken,
                                      onCommandSubmit: config.sendInBackground == nil ? nil : { submitInBackground() },
-                                     onTab: config.onTab, onArrow: config.onArrow, onCancel: config.onCancel,
+                                     onTab: config.onTab, onArrow: config.onArrow, onCancel: { cancelPressed() },
                                      onPaste: allowsAttachments ? { handlePaste($0) } : nil) {
                         submit()
                     }
@@ -190,6 +202,18 @@ struct Composer: View {
                 .padding(.leading, allowsAttachments ? 0 : 6)
                 .frame(minWidth: 80)
                 .layoutPriority(1)
+
+                if model.speech.isEnabled || dictating {
+                Button { model.speech.toggle(dictationKey) } label: {
+                    Image(systemName: dictating ? "mic.fill" : "mic")
+                        .font(.system(size: 15, weight: dictating ? .semibold : .regular))
+                        .foregroundStyle(dictating ? Theme.accent : Theme.muted)
+                }
+                .buttonStyle(CBIconButtonStyle(size: 32, on: dictating))
+                .padding(.bottom, 1)
+                .help(dictating ? String(localized: "Stop Dictation") : micHelp)
+                .accessibilityLabel(dictating ? String(localized: "Stop Dictation") : String(localized: "Dictate"))
+                }
 
                 if busy {
                     Button(action: config.stop) {
@@ -241,6 +265,19 @@ struct Composer: View {
                     .padding(.horizontal, 4)
             }
         }
+        .onAppear(perform: registerDictation)
+        .onDisappear { model.speech.unregister(key: dictationKey, token: dictationToken) }
+        .onChange(of: config.threadId) { registerDictation() }
+        .onChange(of: busy) { registerDictation() }
+        .onChange(of: dictationKey) { old, _ in
+            model.speech.unregister(key: old, token: dictationToken)
+            registerDictation()
+        }
+        .onChange(of: text) { _, value in
+            model.speech.composerEdited(dictationKey, text: value)
+            registerDictation()
+        }
+        .onChange(of: focused) { _, value in model.speech.focusChanged(key: dictationKey, focused: value) }
         .frame(maxWidth: 760)
         .padding(.horizontal, config.compact ? 12 : 24)
         .padding(.bottom, config.compact ? 12 : 18)
@@ -300,18 +337,71 @@ struct Composer: View {
         return true
     }
 
+    private var micHelp: String {
+        if let spec = model.speech.settings.pushToTalk {
+            return String(localized: "Dictate (or hold \(spec.display))")
+        }
+        return String(localized: "Dictate")
+    }
+
+    /// Lets the speech model read, write and send this composer's text.
+    private func registerDictation() {
+        let binding = $text
+        let model = self.model
+        let config = self.config
+        let files = allowsAttachments ? attachmentKey : nil
+        let key = dictationKey
+        model.speech.register(DictationTarget(key: dictationKey, name: name, token: dictationToken,
+                                              text: { binding.wrappedValue },
+                                              setText: { binding.wrappedValue = $0 },
+                                              send: { Self.send(model: model, config: config, attachmentKey: files, text: binding, dictationKey: key) }))
+    }
+
+    /// Esc: cancels dictation first, then whatever the composer's owner does.
+    private func cancelPressed() -> Bool {
+        if dictating {
+            model.speech.cancel()
+            return true
+        }
+        return config.onCancel?() ?? false
+    }
+
+    /// Return: stops dictation (the words stay to edit), else sends.
     private func submit() {
+        if dictating {
+            model.speech.stop()
+            return
+        }
+        send()
+    }
+
+    private func send() {
+        Self.send(model: model, config: config, attachmentKey: allowsAttachments ? attachmentKey : nil, text: $text,
+                  dictationKey: dictationKey)
+    }
+
+    /// Sends the text (and pending files) as Return does. Static so dictation can call it after the view's
+    /// update, without reading the environment.
+    private static func send(model: AppModel, config: ComposerConfig, attachmentKey: String?, text: Binding<String>,
+                             dictationKey: String) {
+        let busy = config.busy ?? model.isThreadBusy(config.threadId)
         guard !busy || config.sendsWhileBusy else { return }
-        let value = text
-        let hasFiles = allowsAttachments && !(attachmentKey.flatMap { model.pendingAttachments[$0] } ?? []).isEmpty
+        let value = text.wrappedValue
+        let hasFiles = !(attachmentKey.flatMap { model.pendingAttachments[$0] } ?? []).isEmpty
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasFiles else { return }
-        text = ""
+        text.wrappedValue = ""
+        model.speech.composerSent(dictationKey)
         config.send(value)
     }
 
     /// ⌘Return: hand the text off as a background task. Returns false when there is nothing to send.
     private func submitInBackground() -> Bool {
         guard let sendInBackground = config.sendInBackground else { return false }
+        // Dictating: ⌘Return stops first (the last words are still coming in); press it again to send.
+        if dictating {
+            model.speech.stop()
+            return true
+        }
         let value = text
         let hasFiles = allowsAttachments && !(attachmentKey.flatMap { model.pendingAttachments[$0] } ?? []).isEmpty
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasFiles else { return true }
@@ -496,6 +586,86 @@ final class FocusTextView: NSTextView {
         let ok = super.resignFirstResponder()
         if ok { onFocusChange?(false) }
         return ok
+    }
+}
+
+/// Shown in the composer while it listens (PRD 7.21): a level meter, "Listening…" and the keys.
+struct DictationBar: View {
+    let level: Float
+    let phase: SpeechModel.Phase
+    var compact = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            LevelMeter(level: phase == .listening ? level : 0)
+            Text(status).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent)
+            Spacer(minLength: 6)
+            if !compact {
+                Text("Return to stop · Esc to cancel").font(.system(size: 11)).foregroundStyle(Theme.faint)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var status: String {
+        switch phase {
+        case .starting: String(localized: "Starting…")
+        case .finishing: String(localized: "Finishing…")
+        default: String(localized: "Listening…")
+        }
+    }
+}
+
+/// Five bars that follow the microphone's level.
+struct LevelMeter: View {
+    let level: Float
+    var barWidth: CGFloat = 3
+    var maxHeight: CGFloat = 14
+    var color: Color = Theme.accent
+    private static let weights: [Float] = [0.55, 0.85, 1, 0.8, 0.5]
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 2) {
+            ForEach(Array(Self.weights.enumerated()), id: \.offset) { _, weight in
+                Capsule()
+                    .fill(color)
+                    .frame(width: barWidth, height: max(barWidth, maxHeight * CGFloat(min(1, level * weight * 1.3))))
+            }
+        }
+        .frame(height: maxHeight)
+        .animation(.easeOut(duration: 0.08), value: level)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Why dictation couldn't start, with Open System Settings when a permission is off.
+private struct DictationFailureBar: View {
+    @Environment(AppModel.self) private var model
+    let failure: SpeechModel.Failure
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "mic.slash").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.error)
+                .padding(.top, 2)
+            Text(failure.message).font(.system(size: 12)).foregroundStyle(Theme.error)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            if failure.permission {
+                Button(String(localized: "Open System Settings")) {
+                    model.speech.openSystemSettings(model.speech.microphone.isDenied ? .microphone : .speech)
+                }
+                .buttonStyle(.cb(.secondary, .small))
+            }
+            Button { model.speech.dismissFailure() } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+            }
+            .buttonStyle(CBIconButtonStyle(size: 20))
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 4)
     }
 }
 

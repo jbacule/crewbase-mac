@@ -17,6 +17,8 @@ packages:
     path: Packages/CrewbaseCore
   CrewbaseMobileKit:
     path: Packages/CrewbaseMobileKit
+  CrewbaseSpeech:
+    path: Packages/CrewbaseSpeech
   MarkdownUI:
     url: https://github.com/gonzalezreal/swift-markdown-ui
     exactVersion: 2.4.1
@@ -32,6 +34,11 @@ targets:
     dependencies:
       - package: CrewbaseCore
       - package: CrewbaseMobileKit
+      - package: CrewbaseSpeech
+        product: CrewbaseSpeech
+      # Whisper models through WhisperKit (Mac only; the phone uses Apple Speech).
+      - package: CrewbaseSpeech
+        product: CrewbaseWhisper
       - package: MarkdownUI
       - package: SwiftMath
     info:
@@ -46,6 +53,8 @@ targets:
         LSMinimumSystemVersion: "14.0"
         NSHumanReadableCopyright: ""
         NSLocalNetworkUsageDescription: Crewbase lets your paired iPhone or iPad connect directly on the same network.
+        NSMicrophoneUsageDescription: Crewbase listens while you dictate a message to an agent. Your speech is turned into text on this Mac.
+        NSSpeechRecognitionUsageDescription: Crewbase turns your dictation and attached audio into text on this Mac. Nothing is sent until you send it.
         NSBonjourServices:
           - _crewbase._tcp
     configFiles:
@@ -55,6 +64,8 @@ targets:
       path: App/Resources/Crewbase.entitlements
       properties:
         com.apple.security.app-sandbox: false
+        # Hardened runtime: dictation needs the microphone (PRD 7.21).
+        com.apple.security.device.audio-input: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.mac
@@ -92,6 +103,8 @@ targets:
         buildPhase: resources
     dependencies:
       - package: CrewbaseMobileKit
+      - package: CrewbaseSpeech
+        product: CrewbaseSpeech
       - package: MarkdownUI
     info:
       path: Mobile/Info.plist
@@ -116,6 +129,8 @@ targets:
         UIUserInterfaceStyle: Dark
         NSCameraUsageDescription: Crewbase uses the camera to scan the pairing code on your Mac.
         NSPhotoLibraryUsageDescription: Crewbase sends the photos you pick to your agents.
+        NSMicrophoneUsageDescription: Crewbase listens while you dictate a message to an agent. Your speech is turned into text on this device.
+        NSSpeechRecognitionUsageDescription: Crewbase turns your dictation into text on this device. Nothing is sent until you send it.
         NSLocalNetworkUsageDescription: Crewbase connects straight to your Mac when you're on the same network.
         NSBonjourServices:
           - _crewbase._tcp

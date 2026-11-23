@@ -599,7 +599,14 @@ Talk to agents instead of typing, on the Mac and the phone, with speech turned i
 - **Push to talk:** hold a shortcut (default ⌥ Space while Crewbase is in front; set in Settings › Keyboard Shortcuts) to dictate, and release to stop. **Send on Release** (off by default) sends as soon as the shortcut is released.
 - **Voice from anywhere:** an optional global shortcut (starts Not Set) opens the dock's quick chat on the last agent and starts dictating.
 - **Audio files for agents:** an audio or video file attached to a message (m4a, mp3, wav, mov, mp4) is transcribed and passed to the agent as text, with the file kept as an attachment. Agents also get a `transcribe_file` tool for audio files in their folders.
-- **Private by default:** transcription runs on the device with Apple's Speech framework (on-device recognition only; nothing is sent to Apple or the AI provider until you send the text). Settings › General › Speech picks the language (default: the system language) and shows whether the on-device model is downloaded.
+- **Private by default:** transcription runs on the device (on-device recognition only; nothing is sent to Apple or the AI provider until you send the text).
+- **Settings › This Computer › Voice:** a Speech to Text switch (on by default) that turns off the mic buttons, push to talk, the voice shortcut, audio transcription and `transcribe_file`. When on:
+  - **Engine:** Apple Speech (built in, words appear live) or a Whisper model run with WhisperKit on Core ML (Tiny, Base, Small, Large v3 Turbo), each with Download, Use and Delete. Whisper models download once from Hugging Face into the data folder's `Speech Models/`. The engine also transcribes audio attachments and `transcribe_file`. The phone uses Apple Speech.
+  - **Language** (default: the system language), with the on-device model status, and **Translate to English** (Whisper only).
+  - **Dictation:** Send on Release, Auto Stop after 2 to 10 seconds of silence, start and stop sounds, Remove Filler Words, and a Custom Vocabulary of names and terms to expect.
+  - **Microphone:** the input device, default the system's.
+  - **Permissions** for the microphone and speech recognition, with Open System Settings.
+  - **Read Replies Aloud:** a Read Aloud item in a reply's ⋯ menu, an option to read the reply after a dictated message, a voice picker (Apple voices) and speed.
 - **Permissions:** macOS and iOS ask for the microphone and speech recognition on first use. When either is denied, the mic button explains why and Settings › General › Speech shows the status with an **Open System Settings** button.
 - **Status:** while listening, the composer shows a level meter and "Listening…"; the Dynamic Island and the phone show the same. A run never starts from speech alone without Send (unless Send on Release is on).
 

@@ -1,4 +1,6 @@
 import CrewbaseCore
+import CrewbaseSpeech
+import CrewbaseWhisper
 import Foundation
 import SwiftUI
 import Observation
@@ -317,6 +319,8 @@ final class AppModel {
     @ObservationIgnored var mobileBridge: MobileBridge?
     /// Check for Updates and the update banner (PRD 7.22).
     let updates = UpdatesModel()
+    /// Speech to text in the composers (PRD 7.21).
+    @ObservationIgnored lazy var speech = SpeechModel(model: self)
     @ObservationIgnored var island: IslandController?
     @ObservationIgnored var quitController: QuitController?
     @ObservationIgnored var keepAwake: KeepAwakeController?
@@ -386,9 +390,11 @@ final class AppModel {
             _ = try? db.deleteSideThreads()
             let toolServer = Bundle.main.executablePath.map { ToolServerLaunch(executable: $0) }
             let maxRuns = (try? db.setting(SettingKey.maxConcurrentRuns, as: Int.self)).flatMap { $0 } ?? 0
+            let whisper = WhisperEngine(modelsDir: SpeechSettings.modelsDir(db.paths))
             let queue = RunQueue(database: db, detector: detector, secrets: secrets, maxConcurrent: maxRuns,
-                                 toolServer: toolServer)
+                                 toolServer: toolServer, transcriber: SettingsTranscriber(database: db, whisper: whisper))
             self.queue = queue
+            speech.load(db, whisper: whisper)
             log.info("Database open at \(db.paths.databaseURL.path, privacy: .public)")
             observeAgents(db)
             observeChannels(db)
@@ -472,6 +478,9 @@ final class AppModel {
             runStartedAt[threadId] = nil
             livePlans[threadId] = nil
             runEnded(threadId: threadId, agentId: agentId, messageId: messageId, status: status)
+            if status == .done, let reply = (try? database?.messages(threadId: threadId))?.first(where: { $0.id == messageId }) {
+                speech.replyFinished(agentId: agentId, text: reply.content)
+            }
             if status == .done, taskByThread[threadId] == nil, !routineThreads.contains(threadId),
                !sideThreads.values.contains(threadId),
                !workflowThreads.contains(threadId), channelThreads[threadId] == nil,
