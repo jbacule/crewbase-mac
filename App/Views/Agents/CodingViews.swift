@@ -30,13 +30,38 @@ struct DeveloperRulesList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            let claude = agent.provider == .claude
+            CBCard {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Auto Mode").font(.system(size: 13.5))
+                        Text("Claude Code decides which actions are safe to run.").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                    }
+                    Spacer()
+                    Toggle(String(localized: "Auto Mode"),
+                           isOn: Binding(get: { agent.autoMode },
+                                         set: { on in model.changeAgentSettings(agent.id) { $0.autoMode = on } }))
+                        .toggleStyle(.cb)
+                        .labelsHidden()
+                        .disabled(!claude && !agent.autoMode)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+            }
+            HelpText(text: !claude
+                     ? String(localized: "Auto Mode works with Claude agents only.")
+                     : agent.autoMode
+                     ? String(localized: "A safety check reviews each action: routine work runs, and risky actions like force pushes, downloading and running code, or deleting infrastructure are blocked. Anything it still asks about comes here as an Allow card. .env files stay off-limits.")
+                     : String(localized: "Off: commands run without asking only when they're on the list below."))
+                .foregroundStyle(Theme.muted)
             PageSection(title: String(localized: "Runs without Asking"))
             CBCard {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach([String(localized: "Reading the repo, building and testing"),
                              String(localized: "Running the app and dev servers"),
                              String(localized: "git status, diff, add, commit, switch"),
-                             String(localized: "gh pr view, checks and status")], id: \.self) { line in
+                             String(localized: "gh pr view, checks and status, and gh api reads"),
+                             String(localized: "Shell loops and scripts in its scratchpad")], id: \.self) { line in
                         Text(line).font(.system(size: 12.5)).foregroundStyle(Theme.text)
                     }
                 }

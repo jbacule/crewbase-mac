@@ -318,11 +318,6 @@ struct AgentReply: View {
                 SwitchedNote(text: String(localized: "Switched to \(switched)"))
             }
             HStack(spacing: 10) {
-                if let agent, let extras, !message.isStreaming, !compact {
-                    MessageActionBar(message: message, agent: agent, extras: extras, visible: hovering)
-                        .padding(.leading, -6)
-                        .padding(.trailing, -6)
-                }
                 StepsDisclosure(steps: steps, working: message.isStreaming,
                                 duration: message.isStreaming ? nil : message.meta.durationMs)
                 if !message.isStreaming {
@@ -330,6 +325,11 @@ struct AgentReply: View {
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.faint)
                         .lineLimit(1)
+                }
+                // After the footer, so the hidden bar leaves no gap before it.
+                if let agent, let extras, !message.isStreaming, !compact {
+                    MessageActionBar(message: message, agent: agent, extras: extras, visible: hovering)
+                        .padding(.leading, -6)
                 }
                 Spacer(minLength: 0)
                 if let agent, let extras {

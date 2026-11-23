@@ -85,6 +85,9 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
     public var worktreeCopyFiles: [String]
     /// Command prefixes this agent may run without asking (Always Allow), e.g. "git push".
     public var allowedCommands: [String]
+    /// Developer Claude agents: run in Claude Code's auto mode, where its classifier lets routine actions
+    /// run and blocks risky ones; whatever it would ask about still comes to Crewbase's Allow card.
+    public var autoMode: Bool
 
     public init(
         id: String = newID(), spaceId: String? = nil, name: String, title: String = "", summary: String = "",
@@ -97,8 +100,10 @@ public struct Agent: Codable, Sendable, Hashable, Identifiable, FetchableRecord,
         askBeforeSwitching: Bool = true, whileWorking: WhileWorking = .default, extraFolders: [String] = [],
         excludedFolders: [String] = [], autoNewChat: Bool = false, showPlanFirst: Bool = false,
         notifyLevel: NotifyLevel = .all, computerUse: Bool = false, projectPath: String? = nil,
-        worktreeByDefault: Bool = true, worktreeCopyFiles: [String] = [], allowedCommands: [String] = []
+        worktreeByDefault: Bool = true, worktreeCopyFiles: [String] = [], allowedCommands: [String] = [],
+        autoMode: Bool = false
     ) {
+        self.autoMode = autoMode
         self.computerUse = computerUse
         self.projectPath = projectPath
         self.worktreeByDefault = worktreeByDefault

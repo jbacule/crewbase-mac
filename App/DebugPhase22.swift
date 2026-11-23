@@ -7,6 +7,7 @@ import Foundation
 ///   -debugP22Steps "step ;; step ;; …"   run in order, after every other phase:
 ///     agent:Name                    selects the agent and its main chat
 ///     newChat                       starts a new chat for it (a fresh session)
+///     autoMode:Name|on|off          Auto Mode on a Developer agent
 ///     clip:png|<file>  clip:tiff|<file>  clip:browser|<file>  clip:multi|<file>,<file>  clip:files|<file>,<file>
 ///     clip:text|<text>              puts that on the general pasteboard
 ///     paste                         Edit › Paste in the focused composer: logs whether the menu item is enabled,
@@ -60,6 +61,12 @@ extension DebugAutomation {
             state.channelId = nil
             try? await Task.sleep(for: .milliseconds(800))
             log.info("debug: p22 agent \(agent.name, privacy: .public) provider=\(agent.provider.rawValue, privacy: .public) thread=\(thread() ?? "-", privacy: .public)")
+        case "autoMode":
+            // autoMode:Name|on|off — Auto Mode on a Developer agent (PRD 7.18).
+            guard let agent = model.agents.first(where: { $0.agent.name == parts[0] })?.agent else { return }
+            model.changeAgentSettings(agent.id) { $0.autoMode = parts.count > 1 && parts[1] == "on" }
+            try? await Task.sleep(for: .milliseconds(400))
+            log.info("debug: p22 autoMode \(agent.name, privacy: .public)=\(model.agent(id: agent.id)?.autoMode == true)")
         case "newChat":
             guard let agentId = state.agentId else { return }
             model.startNewChat(agentId: agentId)

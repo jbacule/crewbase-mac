@@ -615,6 +615,14 @@ public actor RunQueue {
         if runDir != workspace, !addedDirs.contains(workspace) { addedDirs.insert(workspace, at: 0) }
         // The permission tool waits for the person's Allow, so its calls may take minutes.
         if agent.permission == .developer { env["MCP_TOOL_TIMEOUT"] = String(AppDatabase.commandRequestTTL) }
+        // Auto Mode keeps Crewbase's rules through a PreToolUse hook (the app binary in hook mode), which
+        // needs the same folders and Always Allow rules as the permission tool.
+        let autoHook = provider == .claude && agent.permission == .developer && agent.autoMode
+            ? toolServer?.executable : nil
+        if autoHook != nil {
+            let roots = ApprovalPolicy.roots(agent: agent, workDir: thread.workDir, shared: database.paths.sharedDir.path)
+            env.merge(PermissionHook.environment(roots: roots, allowed: agent.allowedCommands)) { _, new in new }
+        }
         // Claude Code keeps its todo tools (TaskCreate/TaskUpdate) off in `-p` runs; coding agents use them
         // for the plan checklist.
         if provider == .claude, agent.permission != .standard { env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1" }
@@ -664,6 +672,7 @@ public actor RunQueue {
             input.images = images
             input.promptSuggestions = cliSuggests
             input.streamInput = liveInput
+            input.permissionHook = autoHook
             return CommandBuilder.arguments(for: input)
         }
 

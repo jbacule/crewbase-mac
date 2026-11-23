@@ -145,9 +145,7 @@ public struct CommandApprovalTools: Sendable {
 
     /// The folders a run may write in without asking.
     func roots(agent: Agent, thread: ChatThread?) -> [String] {
-        var list = [agent.workspaceDir, database.paths.sharedDir.path] + agent.extraFolders
-        if let dir = thread?.workDir ?? agent.projectPath { list.append(dir) }
-        return list
+        ApprovalPolicy.roots(agent: agent, workDir: thread?.workDir, shared: database.paths.sharedDir.path)
     }
 
     public func call(arguments: [String: String],
