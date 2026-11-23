@@ -1,10 +1,13 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "date": "2026-11-23",
   "minimumSystem": "macOS 14 Sonoma or later",
-  "architectures": ["Apple silicon", "Intel"],
-  "downloadUrl": null,
-  "sha256": null,
-  "size": null,
-  "notes": "The first build of Crewbase: spaces, channels and threads, coding agents with worktrees, the Agent Dock, workflows, connected apps and Crewbase Mobile."
+  "architectures": [
+    "Apple silicon",
+    "Intel"
+  ],
+  "downloadUrl": "https://crewbase.jbacule.com/download/0.2.0",
+  "sha256": "947547e39b370edef54ae651110c320e6eaee33bfdfda5ee8b4d51d66608e835",
+  "size": "20.8 MB",
+  "notes": "2 new features, including: add versioned releases, r2 downloads and update checks."
 }
