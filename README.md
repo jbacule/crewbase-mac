@@ -81,6 +81,23 @@ Set up notarization once (needs a paid Apple Developer Program membership):
 
 4. Run `scripts/release.sh`, or `NOTARY_PROFILE=<name> scripts/release.sh` for another profile name. `SKIP_NOTARIZE=1` signs without notarizing; `DMG_BACKGROUND=path.png` adds an optional window background.
 
+## Publishing a Release
+
+Versions follow Semantic Versioning. `MARKETING_VERSION` in `project.yml` is the one version for the Mac and iOS apps; each target's `CURRENT_PROJECT_VERSION` is its build number, which only goes up.
+
+```sh
+scripts/publish-release.sh --dry-run 0.2.0   # build, notarize, notes and website data; publishes nothing
+scripts/publish-release.sh 0.2.0             # the real release
+```
+
+The script bumps the version on `release/v<version>`, builds a notarized DMG with `scripts/release.sh`, writes its SHA-256 and release notes (Conventional Commit subjects since the last tag, grouped as Features, Fixes and Other), squash-merges the branch, then tags `v<version>` on `main` and creates a GitHub Release with the DMG and `.sha256`. Nothing is tagged or published unless notarization succeeds. Because the repository is private, the DMG is also uploaded to the Cloudflare R2 bucket `crewbase-releases`, and the website serves it:
+
+- `https://crewbase.jbacule.com/download/` is the Download page (version, date, size, SHA-256).
+- `https://crewbase.jbacule.com/download/latest` and `/download/<version>` download the DMG; `/download/<version>.sha256` its checksum.
+- `https://crewbase.jbacule.com/latest.json` is the update feed. Settings › General › Check for Updates reads it (stable also checks once a day) and shows a banner with Download and What's New when a newer version is out. Nothing installs automatically.
+
+`--skip-notarize` (dry runs only) skips Apple's notary for a quicker check. The script needs `gh` signed in, Wrangler signed in to the Cloudflare account, the Developer ID certificate and the notary profile above.
+
 The app icon is rendered by `scripts/make-icons.sh`: `docs/brand/app-icon-1024.svg` becomes the `AppIcon` asset set, and `docs/brand/app-icon-fullbleed-1024.svg` becomes the layer of `App/Resources/AppIcon.icon`, the Icon Composer icon macOS 26 and later display. The script uses rsvg-convert when installed, otherwise the built-in `qlmanage` and `sips`.
 
 ## Connecting Apps

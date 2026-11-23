@@ -315,6 +315,8 @@ final class AppModel {
     // Crewbase Mobile (PRD 7.20)
     var mobile = MobileUIState()
     @ObservationIgnored var mobileBridge: MobileBridge?
+    /// Check for Updates and the update banner (PRD 7.22).
+    let updates = UpdatesModel()
     @ObservationIgnored var island: IslandController?
     @ObservationIgnored var quitController: QuitController?
     @ObservationIgnored var keepAwake: KeepAwakeController?
@@ -398,6 +400,7 @@ final class AppModel {
             startBackground(db)
             mobileBridge = MobileBridge(model: self, database: db)
             mobileBridge?.start()
+            updates.start()
             loadWhileWorkingDefault()
             Task {
                 await refreshProviders()

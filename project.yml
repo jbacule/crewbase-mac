@@ -9,6 +9,9 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     MACOSX_DEPLOYMENT_TARGET: "14.0"
+    # The one version for the Mac and iOS apps (Semantic Versioning). scripts/publish-release.sh
+    # bumps it; each target's CURRENT_PROJECT_VERSION is its build number and only goes up.
+    MARKETING_VERSION: "0.1.0"
 packages:
   CrewbaseCore:
     path: Packages/CrewbaseCore
@@ -36,8 +39,8 @@ targets:
       properties:
         CFBundleName: $(PRODUCT_NAME)
         CFBundleDisplayName: $(PRODUCT_NAME)
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CrewbaseEnvironment: $(CREWBASE_ENVIRONMENT)
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: "14.0"
@@ -56,6 +59,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.mac
         PRODUCT_NAME: Crewbase
+        # Mac build number (CFBundleVersion); scripts/publish-release.sh raises it with each release.
+        CURRENT_PROJECT_VERSION: "1"
         CREWBASE_ENVIRONMENT: stable
         ENABLE_HARDENED_RUNTIME: YES
         # The separate debug dylib (used by previews) fails library validation under ad-hoc signing.
@@ -93,8 +98,8 @@ targets:
       properties:
         CFBundleName: $(PRODUCT_NAME)
         CFBundleDisplayName: $(PRODUCT_NAME)
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "4"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CrewbaseEnvironment: $(CREWBASE_ENVIRONMENT)
         LSRequiresIPhoneOS: true
         UILaunchScreen:
@@ -130,6 +135,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.ios
         PRODUCT_NAME: Crewbase
+        # iOS build number (CFBundleVersion); raise it for every TestFlight upload.
+        CURRENT_PROJECT_VERSION: "4"
         CREWBASE_ENVIRONMENT: stable
         CREWBASE_URL_SCHEME: crewbase
         TARGETED_DEVICE_FAMILY: "1,2"

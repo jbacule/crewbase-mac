@@ -27,7 +27,7 @@ struct SettingsPage<Content: View>: View {
     }
 }
 
-/// Settings › General: workspace name, data folders, notifications and webhooks. Launch at login and
+/// Settings › General: workspace name, data folders, updates, notifications and webhooks. Launch at login and
 /// the menu bar icon moved to This Computer › App Behavior (Phase 13).
 struct GeneralSettingsView: View {
     @Environment(AppModel.self) private var model
@@ -58,6 +58,9 @@ struct GeneralSettingsView: View {
                           url: model.database?.paths.workspaceRoot,
                           detail: String(localized: "Each agent's workspace, grouped by space."))
             }
+
+            CBSectionLabel(String(localized: "Updates")).padding(.top, 4)
+            UpdateSettingsCard()
 
             CBSectionLabel(String(localized: "Notifications")).padding(.top, 4)
             CBCard {

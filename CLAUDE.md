@@ -15,8 +15,8 @@ Product spec: `docs/PRD.md` (mobile is section 7.20, coding agents 7.18). Design
 | `Packages/CrewbaseCore` | Mac-only core: database (GRDB), providers, runs, scheduler, workflows, apps, tool server. XCTest suite |
 | `Packages/CrewbaseMobileKit` | Shared by both apps: `Frames.swift` (`MFrame`, `MCommand`), `Models.swift`, `Pairing.swift`, `Secure.swift`, sockets. Swift Testing |
 | `relay/` | Cloudflare Worker (plain JS, `src/index.js`) plus a Durable Object per room; `wrangler.toml` |
-| `site/` | Website at `crewbase.jbacule.com`: Astro pages in `src/pages/`, version in `src/data/release.json` (also builds `/latest.json`), changelog in `src/data/changelog.json`, redirects in `public/_redirects`. Deployed as the assets-only Worker `crewbase-site` |
-| `scripts/` | `release.sh` (DMG), `make-icons.sh` (app icon from `docs/brand/`) |
+| `site/` | Website at `crewbase.jbacule.com`: Astro pages in `src/pages/`, version in `src/data/release.json` (also builds `/latest.json`), changelog in `src/data/changelog.json`, redirects in `public/_redirects`. Deployed as the Worker `crewbase-site`: static assets plus `worker/index.js`, which serves `/download/latest` and `/download/<version>` from the R2 bucket `crewbase-releases` |
+| `scripts/` | `release.sh` (DMG), `publish-release.sh` (version bump, notarized DMG, tag, GitHub Release, R2 upload, site deploy; helper `release-data.py`), `make-icons.sh` (app icon from `docs/brand/`) |
 | `Config/` | `Signing.xcconfig` (Mac, ad-hoc by default), `MobileSigning.xcconfig`, `Signing.local.xcconfig.example`. `Signing.local.xcconfig` is untracked |
 | `project.yml` | XcodeGen spec. `Crewbase.xcodeproj` is generated and gitignored: never edit it, edit `project.yml` and regenerate |
 | `reference/` | Reference material, not built |
@@ -55,6 +55,9 @@ git checkout -- Packages/CrewbaseCore/Package.resolved   # swift test rewrites i
 
 # Release DMG into dist/ (see the release-mac skill for installing it)
 SKIP_NOTARIZE=1 scripts/release.sh
+
+# Publish a release (see the release-mac skill); --dry-run publishes nothing
+scripts/publish-release.sh --dry-run 0.2.0
 ```
 
 `relay/package.json` has a `test` script pointing at `test/relay.test.mjs`, which doesn't exist yet; don't rely on `npm test`.
@@ -69,6 +72,7 @@ Skills in `.claude/skills/` cover the longer routines: `worktree-and-build`, `re
 - **Colors and metrics** come from `Theme` (`App/DesignSystem/Theme.swift` on the Mac, `Mobile/Views/Theme.swift` on iOS): `Theme.text`, `Theme.muted`, `Theme.faint`, `Theme.accent`, `Theme.card`, `Theme.line`, `Theme.cardRadius`… No raw hex or system colors in views. Tokens are defined in `docs/DESIGN.md`.
 - **Mobile protocol stays additive.** `FrameCoding.decode` failures are dropped silently (`try?`) on both sides, so an older phone ignores any frame it can't decode. New frames are new `MFrame` cases; new model fields are optional (`var x: T?`) so old payloads still decode. Never rename or remove cases or fields, never make an optional field required, and think twice before adding a case to an enum nested in an existing payload (an old phone then drops the whole frame). Bump `mobileProtocolVersion` only for a real break.
 - **Secrets** go to the Keychain (service `app.crewbase.mac`), never to the database or files. Debug-only code sits in `#if DEBUG`.
+- **Versions**: Semantic Versioning in one place, `MARKETING_VERSION` in `project.yml` (Mac and iOS). Build numbers are each target's `CURRENT_PROJECT_VERSION` and only go up; `scripts/publish-release.sh` raises the Mac one, raise the iOS one for each TestFlight upload. The update check (`UpdateFeed`/`UpdateCheck` in CrewbaseCore, `App/Background/UpdatesModel.swift`) reads `https://crewbase.jbacule.com/latest.json`; Crewbase Dev skips the daily background check.
 - **Commits**: Conventional Commits (`feat(mobile): …`, `fix(coding): …`), no AI attribution or `Co-Authored-By` lines. PRs are squash-merged into `main`.
 
 ## Debug Harness
@@ -89,4 +93,5 @@ Launch with `open "build/Build/Products/Debug/Crewbase Dev.app" --args -debugX v
 - After adding or removing Swift files, run `xcodegen generate -q` again or the build won't see them.
 - Live AI tests use only Claude and ChatGPT/Codex. Never run a real CLI login or logout (`claude`, `codex login`, `wrangler login`); the user does that, and types any password themselves.
 - Never read or edit `.env` files or `relay/.dev.vars`. Relay secrets (`APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`) are set by the user with `npx wrangler secret put`.
+- Publishing a release (`scripts/publish-release.sh` without `--dry-run`) tags, creates a GitHub Release, uploads a public DMG and redeploys the site: ask the user first. Test objects put in the `crewbase-releases` bucket must be deleted afterwards.
 - Deleting user data (agents, spaces, chats, paired devices, `/Applications/Crewbase.app`) needs the user's confirmation.

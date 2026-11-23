@@ -46,4 +46,6 @@ Quit Crewbase Dev before seeding. Stable can keep running.
 
 ## Website
 
-The site in `site/` (Astro) has one environment: `crewbase.jbacule.com`, the Worker `crewbase-site` on the personal Cloudflare account. Preview locally with `npm run build && npx wrangler dev --port 8788`, then deploy with `npm run build && CLOUDFLARE_ACCOUNT_ID=021f71e88e1a2621cdd50892de519c20 npx wrangler deploy` from `site/`. After deploying, curl `/`, `/privacy/`, `/terms/`, `/download/`, `/latest.json` and an unknown path (404). Google's OAuth Branding page uses `/`, `/privacy/` and `/terms/`.
+The site in `site/` (Astro) has one environment: `crewbase.jbacule.com`, the Worker `crewbase-site` on the personal Cloudflare account. Its script `worker/index.js` serves release DMGs from the R2 bucket `crewbase-releases` at `/download/latest` and `/download/<version>`; `wrangler dev` uses a local copy of the bucket. Preview locally with `npm run build && npx wrangler dev --port 8788`, then deploy with `npm run build && CLOUDFLARE_ACCOUNT_ID=021f71e88e1a2621cdd50892de519c20 npx wrangler deploy` from `site/`. After deploying, curl `/`, `/privacy/`, `/terms/`, `/download/`, `/latest.json`, `/download/latest` (404 until the first release) and an unknown path (404).
+
+Crewbase Dev doesn't run the daily update check; Settings › General › Check for Updates still works there. Google's OAuth Branding page uses `/`, `/privacy/` and `/terms/`.

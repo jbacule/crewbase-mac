@@ -44,7 +44,7 @@ const releases = changelog.releases.map((r) => ({
               {s.items.map((c) => (
                 <li>
                   <span class="txt">{c.scope && <span class="scope">{c.scope}</span>}{sentence(c.title)}</span>
-                  <span class="meta">#{c.pr} · {fmt(c.date)}</span>
+                  <span class="meta">{c.pr ? `#${c.pr} · ` : ''}{fmt(c.date)}</span>
                 </li>
               ))}
             </ul>
