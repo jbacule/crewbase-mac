@@ -15,6 +15,7 @@ Product spec: `docs/PRD.md` (mobile is section 7.20, coding agents 7.18). Design
 | `Packages/CrewbaseCore` | Mac-only core: database (GRDB), providers, runs, scheduler, workflows, apps, tool server. XCTest suite |
 | `Packages/CrewbaseMobileKit` | Shared by both apps: `Frames.swift` (`MFrame`, `MCommand`), `Models.swift`, `Pairing.swift`, `Secure.swift`, sockets. Swift Testing |
 | `relay/` | Cloudflare Worker (plain JS, `src/index.js`) plus a Durable Object per room; `wrangler.toml` |
+| `site/` | Website at `crewbase.jbacule.com`: Astro pages in `src/pages/`, version in `src/data/release.json` (also builds `/latest.json`), changelog in `src/data/changelog.json`, redirects in `public/_redirects`. Deployed as the assets-only Worker `crewbase-site` |
 | `scripts/` | `release.sh` (DMG), `make-icons.sh` (app icon from `docs/brand/`) |
 | `Config/` | `Signing.xcconfig` (Mac, ad-hoc by default), `MobileSigning.xcconfig`, `Signing.local.xcconfig.example`. `Signing.local.xcconfig` is untracked |
 | `project.yml` | XcodeGen spec. `Crewbase.xcodeproj` is generated and gitignored: never edit it, edit `project.yml` and regenerate |
@@ -47,6 +48,10 @@ git checkout -- Packages/CrewbaseCore/Package.resolved   # swift test rewrites i
 
 # Local relay on http://localhost:8787
 (cd relay && npm install && npm run dev)
+
+# Website: preview on http://localhost:8788, then build and deploy (Google OAuth Branding links /, /privacy/ and /terms/, keep them working)
+(cd site && npm install && npm run build && npx wrangler dev --port 8788)
+(cd site && npm run build && CLOUDFLARE_ACCOUNT_ID=021f71e88e1a2621cdd50892de519c20 npx wrangler deploy)
 
 # Release DMG into dist/ (see the release-mac skill for installing it)
 SKIP_NOTARIZE=1 scripts/release.sh
