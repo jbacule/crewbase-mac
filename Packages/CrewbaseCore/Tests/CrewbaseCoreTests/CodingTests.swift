@@ -97,6 +97,64 @@ final class CodingTests: XCTestCase {
         XCTAssertEqual(decide("git push", allowed: ["git push"]), .allow)
     }
 
+    func testShellStructureIsNotACommand() {
+        XCTAssertEqual(DeveloperRules.parts("for f in a.py b.py; do echo \"== $f\"; cat -n $f; done"),
+                       ["echo \"== $f\"", "cat -n $f"])
+        XCTAssertEqual(DeveloperRules.parts("(pnpm typecheck 2>&1 | tail -15) ; (pnpm test | head -30)"),
+                       ["pnpm typecheck 2>&1", "tail -15", "pnpm test", "head -30"])
+        XCTAssertEqual(DeveloperRules.parts("{ git diff main; cat a.ts; } | grep -n KEY"), ["git diff main", "cat a.ts", "grep -n KEY"])
+        XCTAssertEqual(DeveloperRules.parts("if command -v gitleaks >/dev/null; then gitleaks git .; else echo none; fi"),
+                       ["command -v gitleaks >/dev/null", "gitleaks git .", "echo none"])
+        XCTAssertEqual(DeveloperRules.parts("timeout 60 pnpm audit --prod"), ["pnpm audit --prod"])
+        XCTAssertEqual(DeveloperRules.parts("H=\"Origin: http://localhost:5173\"; curl -s -H \"$H\" localhost:5173"),
+                       ["curl -s -H \"$H\" localhost:5173"])
+        XCTAssertEqual(DeveloperRules.parts("i=$((i+1))"), [])
+        XCTAssertEqual(DeveloperRules.parts("for b in $(git branch --format x); do git log $b; done"),
+                       ["git branch --format x", "git log $b"])
+        // Wrappers don't hide what they run.
+        XCTAssertEqual(DeveloperRules.parts("env FOO=1 rm -rf x"), ["rm -rf x"])
+        XCTAssertEqual(DeveloperRules.parts("command rm x"), ["rm x"])
+        XCTAssertEqual(DeveloperRules.parts("while true; do rm x; done"), ["true", "rm x"])
+    }
+
+    func testEverydayScriptsRunWithoutAsking() {
+        let roots = ["/ws", "/repo"]
+        func decide(_ command: String) -> ApprovalDecision {
+            ApprovalPolicy.decide(toolName: "Bash", input: Self.json(command), roots: roots, allowed: [])
+        }
+        XCTAssertEqual(decide("for f in queue.py storage.py; do echo \"=== $f\"; cat -n $f; done"), .allow)
+        XCTAssertEqual(decide("(pnpm typecheck 2>&1 | tail -15) ; (pnpm test 2>&1 | grep -E \"FAIL\" | head -30)"), .allow)
+        XCTAssertEqual(decide("set -e\ngit add a.ts\ngit commit -m x"), .allow)
+        XCTAssertEqual(decide("git diff main -- a.ts | md5"), .allow)
+        XCTAssertEqual(decide("timeout 60 pnpm audit --prod 2>&1 | tail -15"), .allow)
+        XCTAssertEqual(decide("docker ps --format '{{.Names}}'"), .allow)
+        XCTAssertEqual(decide("gh variable list"), .allow)
+        XCTAssertEqual(decide("gh api 'repos/o/r/dependabot/alerts?state=open' --jq '.[].number'"), .allow)
+        if case .allow = decide("gh api -X DELETE repos/o/r/git/refs/heads/x") { XCTFail("gh api writes should ask") }
+        if case .allow = decide("gh api repos/o/r/issues -f title=x") { XCTFail("gh api with fields should ask") }
+        // The agent's scratchpad, by path or through a variable set in the same command.
+        XCTAssertEqual(decide("cd /private/tmp/claude-501/x/scratchpad/shots && node shoot.mjs 2>&1 | tail -3"), .allow)
+        XCTAssertEqual(decide("SP=/private/tmp/claude-501/x/scratchpad\ncat > $SP/check.sh <<'EOF'\nrm -rf /\nEOF"), .allow)
+        XCTAssertEqual(decide("H=\"Origin: http://localhost:5173\"; curl -s -b jar.txt -H \"$H\" localhost:5173/api"), .allow)
+        XCTAssertEqual(decide("curl -s \"localhost:3010/public/menu\" > menu.json"), .allow)
+        XCTAssertEqual(decide("i=1; head -3 lines.txt | while read -r body; do echo $body; done < old.txt"), .allow)
+        XCTAssertEqual(decide("pnpm audit --json | python3 -c \"import json,sys; print(json.load(sys.stdin))\""), .allow)
+        // `cd` is followed: back up to the project root after going into a subfolder.
+        XCTAssertEqual(decide("cd /repo/apps/backend && pnpm test; cd .. && ls"), .allow)
+        if case .allow = decide("cd /repo/apps && cd ../.. && ls") { XCTFail("going above the project should ask") }
+        // Removing scratch files is fine; removing project files still asks.
+        XCTAssertEqual(decide("cd /private/tmp/claude-501/x/scratchpad && rm -f jar.txt"), .allow)
+        if case .allow = decide("rm -f jar.txt") { XCTFail("rm in the project should ask") }
+        if case .allow = decide("cd /private/tmp/x && rm -rf ../../Users") { XCTFail("rm leaving temp should ask") }
+        // Risky parts still ask inside loops, groups and wrappers.
+        if case .allow = decide("for b in a c; do git push origin $b; done") { XCTFail("push in a loop should ask") }
+        if case .allow = decide("(rm -rf build)") { XCTFail("rm in a subshell should ask") }
+        if case .allow = decide("timeout 5 rm -rf build") { XCTFail("rm behind timeout should ask") }
+        if case .allow = decide("env X=1 rm -rf build") { XCTFail("rm behind env should ask") }
+        if case .allow = decide("docker exec web sh") { XCTFail("docker exec should ask") }
+        if case .allow = decide("OUT=/Users/someone/Desktop; cp a.png $OUT/") { XCTFail("a write outside through a variable should ask") }
+    }
+
     func testLeavingTheProjectAsks() {
         let roots = ["/ws", "/repos/web-fix"]
         func decide(_ command: String) -> ApprovalDecision {
@@ -159,6 +217,26 @@ final class CodingTests: XCTestCase {
         let standard = CommandBuilder.arguments(for: RunCommandInput(agent: Agent(name: "A", workspaceDir: "/ws"), prompt: "hi",
                                                                      systemPrompt: "s", resumeId: nil, workspace: "/ws", mcpConfig: "{}"))
         XCTAssertFalse(standard.contains("--permission-prompt-tool"))
+    }
+
+    func testAutoModeUsesClaudesClassifierAndKeepsEnvFilesDenied() {
+        var agent = Agent(name: "Builder", permission: .developer, workspaceDir: "/ws")
+        func args() -> [String] {
+            CommandBuilder.arguments(for: RunCommandInput(agent: agent, prompt: "hi", systemPrompt: "s", resumeId: nil,
+                                                          workspace: "/repo", mcpConfig: "{}"))
+        }
+        XCTAssertEqual(args()[args().firstIndex(of: "--permission-mode")! + 1], "acceptEdits")
+        XCTAssertFalse(args().contains("Edit(**/.env)"))
+        agent.autoMode = true
+        let auto = args()
+        XCTAssertEqual(auto[auto.firstIndex(of: "--permission-mode")! + 1], "auto")
+        XCTAssertTrue(auto.contains("--permission-prompt-tool"), "what auto mode would ask still reaches the Allow card")
+        XCTAssertTrue(auto.contains("Edit(**/.env)"))
+        XCTAssertTrue(auto.contains("Write(**/.env.local)"))
+        XCTAssertFalse(auto.contains { $0.contains(".env.example") })
+        // Only Developer agents use it.
+        agent.permission = .full
+        XCTAssertEqual(args()[args().firstIndex(of: "--permission-mode")! + 1], "bypassPermissions")
     }
 
     func testDeveloperCodexRunsMayReachTheNetwork() {

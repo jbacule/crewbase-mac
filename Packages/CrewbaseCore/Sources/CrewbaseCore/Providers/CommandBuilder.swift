@@ -47,6 +47,10 @@ public enum CommandBuilder {
     /// Turns on Codex's update_plan tool, which `codex exec` (0.167) leaves out by default.
     public static let codexPlanToolConfig = "tools.update_plan={enabled=true}"
     public static let planClaudeTools = ["TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TodoWrite"]
+    /// Secret `.env` files no tool may change; templates (`.env.example`) stay editable.
+    public static let envDenyRules: [String] = [".env", ".env.local", ".env.*.local", ".env.development",
+                                                ".env.production", ".env.staging", ".env.test"]
+        .flatMap { name in ["Edit(**/\(name))", "Write(**/\(name))"] }
 
     public static func arguments(for input: RunCommandInput) -> [String] {
         let agent = input.agent
@@ -65,14 +69,19 @@ public enum CommandBuilder {
                 args += ["--permission-mode", "bypassPermissions"]
             case .developer:
                 // Commands and writes outside the allowed tools go through Crewbase's permission tool,
-                // which runs safe ones at once and asks the person about the rest (PRD 7.18).
-                args += ["--permission-mode", "acceptEdits", "--allowedTools"] + standardClaudeTools + planClaudeTools
+                // which runs safe ones at once and asks the person about the rest (PRD 7.18). In Auto Mode,
+                // Claude Code's classifier decides first; what it would still ask about reaches the same tool.
+                args += ["--permission-mode", agent.autoMode ? "auto" : "acceptEdits", "--allowedTools"]
+                    + standardClaudeTools + planClaudeTools
                 if input.mcpConfig != nil { args += ["--permission-prompt-tool", CommandApprovalTools.claudeName] }
             case .standard:
                 args += ["--permission-mode", "acceptEdits", "--allowedTools"] + standardClaudeTools
             }
             for dir in input.addedDirs { args += ["--add-dir", dir] }
-            let deny = input.excludedDirs.flatMap(FolderAccess.claudeDenyRules(for:))
+            var deny = input.excludedDirs.flatMap(FolderAccess.claudeDenyRules(for:))
+            // Auto mode approves edits in the project without asking Crewbase's permission tool, which is
+            // where `.env` writes are refused; deny rules hold in every mode.
+            if agent.permission == .developer, agent.autoMode { deny += CommandBuilder.envDenyRules }
             if !deny.isEmpty { args += ["--disallowedTools"] + deny }
             if let resume = input.resumeId { args += ["--resume", resume] }
             if input.promptSuggestions { args.append("--prompt-suggestions") }
