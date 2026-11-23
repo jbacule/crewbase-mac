@@ -18,6 +18,8 @@ public enum ThreadSource: String, Codable, Sendable {
     /// A Side Question about another chat (PRD 7.3.6): hidden from tabs, lists and search, and removed
     /// when its pane tab closes. Its runs are recorded with source `chat`.
     case side
+    /// Run rows only: a next-prompt suggestion call (PRD 7.24), shown on the Usage page as "Suggestions".
+    case suggestion
 }
 
 public enum RunStatus: String, Codable, Sendable {
@@ -274,6 +276,8 @@ public struct MessageMeta: Codable, Sendable, Hashable {
     public var kind: MessageKind?
     /// The message a user message replies to (Reply in the message actions).
     public var replyTo: MessageReplyRef?
+    /// A finished reply: the suggested next prompt (PRD 7.24), from the CLI or a fast-model call.
+    public var suggestion: String?
 
     public init(streaming: Bool? = nil, steps: [Step]? = nil, attachments: [String]? = nil,
                 runId: String? = nil, model: String? = nil, provider: ProviderID? = nil,

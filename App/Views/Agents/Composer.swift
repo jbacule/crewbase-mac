@@ -38,6 +38,8 @@ struct ComposerConfig {
     var onCancel: (() -> Bool)?
     /// Which composer dictation writes to (PRD 7.21); nil derives it: the dock's, or the chat's.
     var dictationKey: String?
+    /// Whose suggested next prompt shows as ghost text (`NextPromptKey`, PRD 7.24); nil shows none.
+    var nextPromptKey: String?
 }
 
 /// What the composer's "+" menu offers. Side Question and New Chat are nil where they don't apply.
@@ -78,6 +80,14 @@ struct Composer: View {
     }
     private var dictating: Bool { model.speech.isActive(dictationKey) }
     private var busy: Bool { config.busy ?? model.isThreadBusy(config.threadId) }
+    private var pendingFiles: [URL] {
+        allowsAttachments ? attachmentKey.flatMap { model.pendingAttachments[$0] } ?? [] : []
+    }
+    /// The suggested next prompt, shown only while the composer is empty and the chat is idle (PRD 7.24).
+    private var suggestion: String? {
+        guard text.isEmpty, !busy, !dictating, pendingFiles.isEmpty else { return nil }
+        return model.nextPrompt(for: config.nextPromptKey)
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -182,21 +192,29 @@ struct Composer: View {
                 }
                 ZStack(alignment: .topLeading) {
                     if text.isEmpty {
-                        Text(config.placeholder ?? String(localized: "Message \(name)"))
-                            .font(.system(size: 14))
-                            .foregroundStyle(Theme.faint)
-                            .lineLimit(1)
-                            .padding(.top, 2)
-                            .allowsHitTesting(false)
+                        if let suggestion {
+                            NextPromptGhost(text: suggestion)
+                                .padding(.top, 2)
+                                .allowsHitTesting(false)
+                        } else {
+                            Text(config.placeholder ?? String(localized: "Message \(name)"))
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.faint)
+                                .lineLimit(1)
+                                .padding(.top, 2)
+                                .allowsHitTesting(false)
+                        }
                     }
                     ComposerTextView(text: $text, height: $height, focused: $focused, focusToken: config.focusToken,
                                      onCommandSubmit: config.sendInBackground == nil ? nil : { submitInBackground() },
-                                     onTab: config.onTab, onArrow: config.onArrow, onCancel: { cancelPressed() },
+                                     onTab: config.onTab, onTabKey: { acceptSuggestion() }, onArrow: config.onArrow,
+                                     onCancel: { cancelPressed() },
                                      onPaste: allowsAttachments ? { handlePaste($0) } : nil) {
                         submit()
                     }
                     .frame(height: height)
                     .accessibilityLabel(config.placeholder ?? String(localized: "Message \(name)"))
+                    .accessibilityHint(suggestion.map { String(localized: "Suggested: \($0). Press Tab to use it.") } ?? "")
                 }
                 .padding(.vertical, 6)
                 .padding(.leading, allowsAttachments ? 0 : 6)
@@ -276,7 +294,15 @@ struct Composer: View {
         .onChange(of: text) { _, value in
             model.speech.composerEdited(dictationKey, text: value)
             registerDictation()
+            // Typing or pasting dismisses the suggestion (Tab already took it).
+            if !value.isEmpty { model.dismissNextPrompt(config.nextPromptKey) }
         }
+        .onChange(of: model.nextPrompt(for: config.nextPromptKey)) { _, value in
+            // One that arrives after the person started writing is dismissed right away.
+            if value != nil, !text.isEmpty || !pendingFiles.isEmpty { model.dismissNextPrompt(config.nextPromptKey) }
+        }
+        .onChange(of: dictating) { _, value in if value { model.dismissNextPrompt(config.nextPromptKey) } }
+        .onChange(of: pendingFiles.count) { _, count in if count > 0 { model.dismissNextPrompt(config.nextPromptKey) } }
         .onChange(of: focused) { _, value in model.speech.focusChanged(key: dictationKey, focused: value) }
         .frame(maxWidth: 760)
         .padding(.horizontal, config.compact ? 12 : 24)
@@ -357,13 +383,25 @@ struct Composer: View {
                                               send: { Self.send(model: model, config: config, attachmentKey: files, text: binding, dictationKey: key) }))
     }
 
-    /// Esc: cancels dictation first, then whatever the composer's owner does.
+    /// Esc: cancels dictation first, then dismisses the suggestion, then whatever the composer's owner does.
     private func cancelPressed() -> Bool {
         if dictating {
             model.speech.cancel()
             return true
         }
+        if suggestion != nil {
+            model.dismissNextPrompt(config.nextPromptKey)
+            return true
+        }
         return config.onCancel?() ?? false
+    }
+
+    /// Tab: puts the suggestion into the composer as real text, ready to edit or send. Never sends.
+    private func acceptSuggestion() -> Bool {
+        guard let suggestion else { return false }
+        model.dismissNextPrompt(config.nextPromptKey)
+        text = suggestion
+        return true
     }
 
     /// Return: stops dictation (the words stay to edit), else sends.
@@ -420,6 +458,8 @@ struct ComposerTextView: NSViewRepresentable {
     /// ⌘Return; returns true when handled.
     var onCommandSubmit: (() -> Bool)?
     var onTab: (() -> Bool)?
+    /// The Tab key only (not Return), after `onTab`: accepts the suggested next prompt.
+    var onTabKey: (() -> Bool)?
     var onArrow: ((Bool) -> Bool)?
     /// Esc; returns true when handled. (NSTextView's own Esc opens word completion.)
     var onCancel: (() -> Bool)?
@@ -477,6 +517,8 @@ struct ComposerTextView: NSViewRepresentable {
         guard let textView = context.coordinator.textView else { return }
         if textView.string != text {
             textView.string = text
+            // Text put in from outside (a suggestion, dictation) leaves the caret at its end.
+            textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
             context.coordinator.recalculateHeight()
         }
         if context.coordinator.lastFocusToken != focusToken {
@@ -508,7 +550,11 @@ struct ComposerTextView: NSViewRepresentable {
         }
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            if selector == #selector(NSResponder.insertTab(_:)) { return parent.onTab?() ?? false }
+            if selector == #selector(NSResponder.insertTab(_:)) {
+                if parent.onTab?() == true { return true }
+                // Then the suggested next prompt; with neither, Tab works as before.
+                return parent.onTabKey?() ?? false
+            }
             if selector == #selector(NSResponder.moveUp(_:)) { return parent.onArrow?(true) ?? false }
             if selector == #selector(NSResponder.moveDown(_:)) { return parent.onArrow?(false) ?? false }
             if selector == #selector(NSResponder.cancelOperation(_:)) { return parent.onCancel?() ?? false }
@@ -751,5 +797,28 @@ extension NSImage {
     func pngData() -> Data? {
         guard let tiff = tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return nil }
         return rep.representation(using: .png, properties: [:])
+    }
+}
+
+/// A suggested next prompt in an empty composer (PRD 7.24): faint text and a small Tab key.
+struct NextPromptGhost: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(text)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.faint)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Text("Tab")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.faint)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Theme.line))
+                .fixedSize()
+        }
+        .accessibilityHidden(true)
     }
 }

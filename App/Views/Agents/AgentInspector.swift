@@ -208,6 +208,19 @@ private struct InspectorMain: View {
                 InspectorRow(title: String(localized: "Notify Me"), value: agent.notifyLevel.title) {
                     model.inspectorPage = .notifyMe
                 }
+                CBDivider()
+                HStack {
+                    Text("Suggest Next Prompt").font(.system(size: 13.5))
+                    Spacer()
+                    CBSelect(label: String(localized: "Suggest Next Prompt"),
+                             selection: Binding(get: { model.nextPromptSettings.mode(agentId: agent.id) },
+                                                set: { model.setSuggestNextPrompt($0, agentId: agent.id) }),
+                             options: NextPromptMode.allCases.map { ($0, nextPromptTitle($0)) },
+                             width: 120)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .help(String(localized: "After a reply, show one suggested next prompt in the composer. Default follows Settings › General."))
             }
 
             CBCard {
@@ -232,6 +245,15 @@ private struct InspectorMain: View {
         .task(id: agent.id) { await observeSkills() }
         .onAppear {
             model.refreshLibrary()
+        }
+    }
+
+    private func nextPromptTitle(_ mode: NextPromptMode) -> String {
+        switch mode {
+        case .default:
+            model.nextPromptSettings.enabled ? String(localized: "Default (On)") : String(localized: "Default (Off)")
+        case .on: String(localized: "On")
+        case .off: String(localized: "Off")
         }
     }
 

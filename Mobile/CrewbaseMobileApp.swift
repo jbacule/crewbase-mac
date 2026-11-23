@@ -23,6 +23,14 @@ struct CrewbaseMobileApp: App {
                     }
                 }
                 .onAppear {
+                    #if DEBUG
+                    // `-debugPairLink <crewbase-dev://pair?d=…>`: pairs like opening the link, without the
+                    // system's Open prompt (Simulator checks without tapping).
+                    if let link = UserDefaults.standard.string(forKey: "debugPairLink"), store.pairing == nil,
+                       let url = URL(string: link), let offer = PairingOffer(url: url) {
+                        store.pair(with: offer)
+                    }
+                    #endif
                     delegate.store = store
                     if let token = delegate.pendingToken { store.setAPNSToken(token) }
                 }
@@ -99,6 +107,17 @@ struct RootView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
+        #if DEBUG
+        // `-debugOpenChat <agent name>`: opens that agent's main chat once the Mac's snapshot arrives
+        // (Simulator checks without tapping).
+        .task(id: store.snapshot?.agents.count) {
+            guard let name = UserDefaults.standard.string(forKey: "debugOpenChat"), store.openChat == nil,
+                  let agent = store.snapshot?.agents.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })
+            else { return }
+            let target = ChatTarget.agent(agentId: agent.id, threadId: agent.mainThreadId)
+            if sizeClass == .regular { store.open(target) } else { open(target) }
+        }
+        #endif
         .overlay(alignment: .top) {
             if let error = store.error {
                 Text(error).font(.system(size: 13.5)).foregroundStyle(Theme.text)

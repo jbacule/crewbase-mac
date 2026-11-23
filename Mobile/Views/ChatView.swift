@@ -283,17 +283,53 @@ struct ChatView: View {
                     .accessibilityLabel(String(localized: "Add Photos"))
                     .disabled(!store.canSend)
                 }
-                TextField(placeholder, text: $draft, axis: .vertical)
+                let suggestion = self.suggestion
+                TextField(suggestion?.suggestion ?? placeholder, text: $draft, axis: .vertical)
                     .lineLimit(1...6)
                     .focused($focused)
                     .font(.system(size: 15.5))
-                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .padding(.leading, 14).padding(.vertical, 9)
+                    .padding(.trailing, suggestion == nil ? 14 : 62)
                     .background(RoundedRectangle(cornerRadius: 20).stroke(Theme.border))
+                    .overlay(alignment: .trailing) {
+                        if suggestion != nil {
+                            Button(String(localized: "Use"), action: useSuggestion)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.accent)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(Theme.card, in: Capsule())
+                                .padding(.trailing, 6)
+                                .accessibilityLabel(String(localized: "Use Suggestion"))
+                                .accessibilityHint(suggestion?.suggestion ?? "")
+                        }
+                    }
+                    // A swipe right on the composer uses the suggestion too.
+                    .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
+                        guard suggestion != nil, value.translation.width > 60,
+                              abs(value.translation.height) < abs(value.translation.width) / 2 else { return }
+                        useSuggestion()
+                    })
                     .disabled(!store.canSend)
-                    .onChange(of: draft) { _, value in dictation.edited(value) }
+                    .onChange(of: draft) { _, value in
+                        dictation.edited(value)
+                        // Typing ignores the suggestion.
+                        if !value.isEmpty { dismissSuggestion() }
+                    }
+                    .onChange(of: dictation.isActive) { _, active in if active { dismissSuggestion() } }
+                    .onChange(of: photoData.count) { _, count in if count > 0 { dismissSuggestion() } }
+                    // iPad keyboard: Tab uses the suggestion, Esc dismisses it.
+                    .onKeyPress(.tab) {
+                        guard suggestion != nil else { return .ignored }
+                        useSuggestion()
+                        return .handled
+                    }
                     .onKeyPress(.escape) {
-                        guard dictation.isActive else { return .ignored }
-                        dictation.cancel()
+                        if dictation.isActive {
+                            dictation.cancel()
+                            return .handled
+                        }
+                        guard suggestion != nil else { return .ignored }
+                        dismissSuggestion()
                         return .handled
                     }
                     .onKeyPress(.return, phases: .down) { press in
@@ -348,6 +384,25 @@ struct ChatView: View {
         if let channel { return String(localized: "Message # \(channel.name)") }
         if let agent { return String(localized: "Message \(agent.name)") }
         return String(localized: "Message")
+    }
+
+    /// The reply whose suggested next prompt shows in the empty composer (PRD 7.24).
+    private var suggestion: MMessage? {
+        guard draft.isEmpty, photoData.isEmpty, !dictation.isActive, allowCards.isEmpty else { return nil }
+        return store.nextPrompt(for: target)
+    }
+
+    /// Use: fills the composer with the suggestion to edit or send. It's never sent on its own.
+    private func useSuggestion() {
+        guard let message = suggestion, let text = message.suggestion else { return }
+        store.dismissedSuggestions.insert(message.id)
+        draft = text
+        focused = true
+    }
+
+    private func dismissSuggestion() {
+        guard let message = store.nextPrompt(for: target) else { return }
+        store.dismissedSuggestions.insert(message.id)
     }
 
     private var canSendDraft: Bool {

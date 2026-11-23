@@ -54,7 +54,8 @@ struct ChannelChatView: View {
                                       !list.isEmpty else { return false }
                                 highlighted = (min(highlighted, list.count - 1) + (up ? list.count - 1 : 1)) % list.count
                                 return true
-                            }))
+                            },
+                            nextPromptKey: NextPromptKey.channel(channelId)))
                     }
                 }
             }

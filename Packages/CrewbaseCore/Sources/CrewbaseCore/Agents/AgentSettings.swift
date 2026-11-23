@@ -320,7 +320,9 @@ extension AppDatabase {
     /// The latest finished run of a thread.
     public func lastRun(threadId: String) throws -> RunRecord? {
         try writer.read { db in
-            try RunRecord.filter(Column("threadId") == threadId && Column("finishedAt") != nil)
+            // Suggestion calls carry the thread's id but say nothing about its session's size.
+            try RunRecord.filter(Column("threadId") == threadId && Column("finishedAt") != nil
+                                 && Column("source") != ThreadSource.suggestion.rawValue)
                 .order(Column("startedAt").desc).fetchOne(db)
         }
     }

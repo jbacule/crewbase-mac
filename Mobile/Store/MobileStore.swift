@@ -77,6 +77,9 @@ final class MobileStore {
     var files: [String: Data] = [:]
     var openChat: ChatTarget?
     var error: String?
+    /// Replies whose suggested next prompt was used or dismissed here (PRD 7.24). The phone never makes its
+    /// own AI calls; suggestions come from the Mac with each reply.
+    var dismissedSuggestions: Set<String> = []
     var spaceFilter: String? = UserDefaults.standard.string(forKey: "spaceFilter") {
         didSet { UserDefaults.standard.set(spaceFilter, forKey: "spaceFilter") }
     }
@@ -466,6 +469,11 @@ final class MobileStore {
         guard let key = target.ref?.key else { return [] }
         let known = Set(messages(for: target).map(\.id))
         return live.filter { $0.value.chatKey == key && !known.contains($0.key) }.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+    }
+
+    /// The chat's suggested next prompt: on its latest finished reply, while the chat is idle.
+    func nextPrompt(for target: ChatTarget) -> MMessage? {
+        MNextPrompt.current(in: messages(for: target), busy: isBusy(target), dismissed: dismissedSuggestions)
     }
 
     func isBusy(_ target: ChatTarget) -> Bool {

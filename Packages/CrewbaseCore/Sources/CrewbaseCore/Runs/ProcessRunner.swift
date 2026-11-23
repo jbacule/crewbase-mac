@@ -165,3 +165,62 @@ final class LineBuffer: @unchecked Sendable {
         return rest
     }
 }
+
+/// Lines from a pipe, read one at a time with `next()`. Unlike `ProcessRunner.lines`, a reader can stop
+/// and hand the rest to another task without losing lines (Claude's `prompt_suggestion` after `result`).
+/// One reader at a time.
+final class LineSource: @unchecked Sendable {
+    private let lock = NSLock()
+    private let buffer = LineBuffer()
+    private var pending: [String] = []
+    private var finished = false
+    private var waiter: CheckedContinuation<String?, Never>?
+
+    init(_ handle: FileHandle) {
+        handle.readabilityHandler = { [self] h in
+            let data = h.availableData
+            if data.isEmpty {
+                h.readabilityHandler = nil
+                push(buffer.finish().map { [$0] } ?? [], finish: true)
+            } else {
+                push(buffer.append(data), finish: false)
+            }
+        }
+    }
+
+    private func push(_ lines: [String], finish: Bool) {
+        lock.lock()
+        pending.append(contentsOf: lines)
+        if finish { finished = true }
+        var resume: (CheckedContinuation<String?, Never>, String?)?
+        if let waiter {
+            if !pending.isEmpty {
+                resume = (waiter, pending.removeFirst())
+                self.waiter = nil
+            } else if finished {
+                resume = (waiter, nil)
+                self.waiter = nil
+            }
+        }
+        lock.unlock()
+        if let (waiter, line) = resume { waiter.resume(returning: line) }
+    }
+
+    /// The next line, or nil once the pipe is closed and every line was read.
+    func next() async -> String? {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if !pending.isEmpty {
+                let line = pending.removeFirst()
+                lock.unlock()
+                continuation.resume(returning: line)
+            } else if finished {
+                lock.unlock()
+                continuation.resume(returning: nil)
+            } else {
+                waiter = continuation
+                lock.unlock()
+            }
+        }
+    }
+}

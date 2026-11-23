@@ -202,9 +202,13 @@ public struct MMessage: Codable, Sendable, Hashable, Identifiable {
     public var streaming: Bool
     public var error: String?
     public var createdAt: Int64
+    /// A finished reply's suggested next prompt (PRD 7.24); nil when there is none (and from older Macs).
+    public var suggestion: String?
 
     public init(id: String, role: MRole, agentId: String? = nil, text: String, steps: [MStep] = [], plan: [MPlanItem]? = nil, files: [MFile] = [],
-                reactions: [MReaction] = [], streaming: Bool = false, error: String? = nil, createdAt: Int64) {
+                reactions: [MReaction] = [], streaming: Bool = false, error: String? = nil, createdAt: Int64,
+                suggestion: String? = nil) {
+        self.suggestion = suggestion
         self.id = id
         self.role = role
         self.agentId = agentId
@@ -216,6 +220,18 @@ public struct MMessage: Codable, Sendable, Hashable, Identifiable {
         self.streaming = streaming
         self.error = error
         self.createdAt = createdAt
+    }
+}
+
+/// Which suggested next prompt the phone's composer shows (PRD 7.24).
+public enum MNextPrompt {
+    /// The chat's latest message when it is a finished agent reply with a suggestion, the chat is idle and
+    /// the person hasn't dismissed it; nil otherwise.
+    public static func current(in messages: [MMessage], busy: Bool, dismissed: Set<String> = []) -> MMessage? {
+        guard !busy, let last = messages.last, last.role == .agent, !last.streaming, last.error == nil,
+              let text = last.suggestion, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !dismissed.contains(last.id) else { return nil }
+        return last
     }
 }
 

@@ -501,6 +501,7 @@ private struct DockConversation: View {
         config.busyHelper = agent.whileWorking.resolved(appDefault: model.whileWorkingDefault) == .steer
             ? String(localized: "Return stops this reply and sends your message now.")
             : String(localized: "Return queues your message until this reply is done.")
+        config.nextPromptKey = dock.threadId.map(NextPromptKey.thread)
         if let threadId = dock.threadId {
             config.queued = model.queuedMessages[threadId] ?? []
             config.removeQueued = { model.removeQueued(threadId: threadId, at: $0) }
@@ -615,6 +616,7 @@ private struct DockChannelConversation: View {
                 highlighted = (min(highlighted, list.count - 1) + (up ? list.count - 1 : 1)) % list.count
                 return true
             })
+        config.nextPromptKey = NextPromptKey.channel(summary.id)
         config.onCancel = {
             dock.collapse()
             return true

@@ -59,6 +59,17 @@ struct GeneralSettingsView: View {
                           detail: String(localized: "Each agent's workspace, grouped by space."))
             }
 
+            CBSectionLabel(String(localized: "Composer")).padding(.top, 4)
+            CBCard {
+                CBSettingsRow(title: String(localized: "Suggest Next Prompt"),
+                              subtitle: String(localized: "After a reply, the empty composer suggests one next prompt. Tab uses it; it's never sent on its own. Uses a fast model on the agent's account when the CLI has no suggestion of its own.")) {
+                    Toggle(String(localized: "Suggest Next Prompt"),
+                           isOn: Binding(get: { model.nextPromptSettings.enabled }, set: { model.setSuggestNextPrompt($0) }))
+                        .toggleStyle(.cb)
+                        .labelsHidden()
+                }
+            }
+
             CBSectionLabel(String(localized: "Updates")).padding(.top, 4)
             UpdateSettingsCard()
 

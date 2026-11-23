@@ -175,6 +175,9 @@ final class AppModel {
     var live: [String: LiveReply] = [:] // messageId -> reply
     /// The plan of each running thread, for the coding bar, the dock and the island.
     var livePlans: [String: [PlanItem]] = [:] // threadId -> plan
+    /// Suggested next prompts (PRD 7.24) by composer key (`NextPromptKey`), until used or dismissed.
+    var nextPrompts: [String: NextPromptState] = [:]
+    var nextPromptSettings = NextPromptSettings()
 
     // Rich messages (PRD 7.3.6)
     /// The message the composer replies to, per agent (only while that thread shows).
@@ -392,8 +395,10 @@ final class AppModel {
             let maxRuns = (try? db.setting(SettingKey.maxConcurrentRuns, as: Int.self)).flatMap { $0 } ?? 0
             let whisper = WhisperEngine(modelsDir: SpeechSettings.modelsDir(db.paths))
             let queue = RunQueue(database: db, detector: detector, secrets: secrets, maxConcurrent: maxRuns,
-                                 toolServer: toolServer, transcriber: SettingsTranscriber(database: db, whisper: whisper))
+                                 toolServer: toolServer, transcriber: SettingsTranscriber(database: db, whisper: whisper),
+                                 suggestsNextPrompts: true)
             self.queue = queue
+            loadNextPromptSettings(db)
             speech.load(db, whisper: whisper)
             log.info("Database open at \(db.paths.databaseURL.path, privacy: .public)")
             observeAgents(db)
@@ -459,8 +464,10 @@ final class AppModel {
         switch event {
         case let .queued(threadId, agentId):
             busyThreads[threadId] = agentId
+            clearNextPrompt(threadId: threadId)
         case let .started(threadId, agentId, messageId, _):
             busyThreads[threadId] = agentId
+            clearNextPrompt(threadId: threadId)
             runStartedAt[threadId] = nowMillis()
             live[messageId] = LiveReply()
             livePlans[threadId] = nil
@@ -473,6 +480,8 @@ final class AppModel {
         case let .plan(threadId, messageId, items):
             live[messageId, default: LiveReply()].plan = items
             livePlans[threadId] = items
+        case let .suggestion(threadId, messageId, text):
+            nextPrompts[NextPromptKey.thread(threadId)] = NextPromptState(messageId: messageId, text: text)
         case let .finished(threadId, agentId, messageId, status, error):
             busyThreads[threadId] = nil
             runStartedAt[threadId] = nil

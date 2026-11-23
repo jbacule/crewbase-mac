@@ -465,7 +465,8 @@ final class MobileBridge {
         case let .plan(threadId, messageId, items):
             let plan = AppModel.mobilePlan(items)
             for (s, ref) in targets(threadId) { send(.runPlan(chat: ref, messageId: messageId, items: plan), to: s) }
-        case .queued:
+        case .queued, .suggestion:
+            // A suggestion reaches phones through the reply's saved meta (MMessage.suggestion).
             break
         }
     }

@@ -193,6 +193,7 @@ public enum UsageLabel {
         case "routine": "Routine"
         case "workflow": "Workflow"
         case "channel": "Channel"
+        case "suggestion": "Suggestions"
         default: raw.capitalized
         }
     }
