@@ -11,7 +11,7 @@ settings:
     MACOSX_DEPLOYMENT_TARGET: "14.0"
     # The one version for the Mac and iOS apps (Semantic Versioning). scripts/publish-release.sh
     # bumps it; each target's CURRENT_PROJECT_VERSION is its build number and only goes up.
-    MARKETING_VERSION: "0.2.0"
+    MARKETING_VERSION: "0.3.0"
 packages:
   CrewbaseCore:
     path: Packages/CrewbaseCore
@@ -71,7 +71,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.mac
         PRODUCT_NAME: Crewbase
         # Mac build number (CFBundleVersion); scripts/publish-release.sh raises it with each release.
-        CURRENT_PROJECT_VERSION: "2"
+        CURRENT_PROJECT_VERSION: "3"
         CREWBASE_ENVIRONMENT: stable
         ENABLE_HARDENED_RUNTIME: YES
         # The separate debug dylib (used by previews) fails library validation under ad-hoc signing.
