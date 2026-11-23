@@ -67,6 +67,8 @@ enum MainSheet: Identifiable {
     case deleteRoutine(String)
     case connectApp(AppID, spaceId: String?)
     case disconnectApp(AppConnection)
+    /// Every connection of one app (scope, account, date, Disconnect) with Add Account.
+    case appAccounts(AppID)
     /// Install a catalog skill, optionally assigning it to an agent.
     case addSkill(slug: String)
     /// View and edit an installed skill; nil creates one.
@@ -103,6 +105,7 @@ enum MainSheet: Identifiable {
         case .deleteRoutine(let id): "delete-routine-\(id)"
         case let .connectApp(app, space): "connect-\(app.rawValue)-\(space ?? "global")"
         case .disconnectApp(let c): "disconnect-\(c.id)"
+        case .appAccounts(let app): "app-accounts-\(app.rawValue)"
         case .addSkill(let slug): "add-skill-\(slug)"
         case .editSkill(let id): "edit-skill-\(id ?? "new")"
         case .deleteSkill(let id): "delete-skill-\(id)"

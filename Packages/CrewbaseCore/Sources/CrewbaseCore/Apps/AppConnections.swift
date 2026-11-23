@@ -153,6 +153,27 @@ public enum AppResolution {
     }
 }
 
+// MARK: - Listing (Marketplace › Apps)
+
+public enum AppConnectionList {
+    /// Global first, then spaces by name, then oldest first within a scope (the default account first).
+    public static func sorted(_ connections: [AppConnection], scopeName: (String?) -> String) -> [AppConnection] {
+        connections.sorted { a, b in
+            if a.isGlobal != b.isGlobal { return a.isGlobal }
+            let (na, nb) = (scopeName(a.spaceId), scopeName(b.spaceId))
+            if na != nb { return na.localizedStandardCompare(nb) == .orderedAscending }
+            if a.connectedAt != b.connectedAt { return a.connectedAt < b.connectedAt }
+            return a.id < b.id
+        }
+    }
+
+    /// The scopes the connections are in, each once, in `sorted` order: ["Global", "Veritrust", "GUSI"].
+    public static func scopes(_ connections: [AppConnection], scopeName: (String?) -> String) -> [String] {
+        var seen = Set<String>()
+        return sorted(connections, scopeName: scopeName).map { scopeName($0.spaceId) }.filter { seen.insert($0).inserted }
+    }
+}
+
 // MARK: - Store
 
 extension AppDatabase {

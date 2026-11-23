@@ -71,6 +71,21 @@ final class GoogleAccountsTests: XCTestCase {
         }
     }
 
+    func testConnectionListSortsGlobalFirstThenSpacesThenOldest() {
+        let names = ["V": "Veritrust", "G": "GUSI", "A": "acme"]
+        let scopeName = { (id: String?) in id.map { names[$0] ?? "Deleted Space" } ?? "Global" }
+        let all = [c(.github, "V", "v", at: 5), c(.github, "G", "g", at: 1), c(.github, nil, "me", at: 9),
+                   c(.gmail, "V", "support@veritrustglobal.com", at: 4), c(.gmail, "V", "joshue.bacule@veritrustglobal.com", at: 3),
+                   c(.gmail, "A", "a@acme.test", at: 2)]
+        XCTAssertEqual(AppConnectionList.sorted(all, scopeName: scopeName).map(\.account),
+                       ["me", "a@acme.test", "g", "joshue.bacule@veritrustglobal.com", "support@veritrustglobal.com", "v"],
+                       "Global first, spaces by name (case-insensitive), oldest first within a scope")
+        XCTAssertEqual(AppConnectionList.scopes(all.filter { $0.app == .github }, scopeName: scopeName), ["Global", "GUSI", "Veritrust"])
+        XCTAssertEqual(AppConnectionList.scopes(all.filter { $0.app == .gmail }, scopeName: scopeName), ["acme", "Veritrust"],
+                       "each scope once, even with several accounts in it")
+        XCTAssertEqual(AppConnectionList.scopes([], scopeName: scopeName), [])
+    }
+
     // MARK: Migration and store
 
     func testMigrationAllowsSeveralAccountsOnlyForGmailAndChat() throws {

@@ -58,8 +58,7 @@ extension AppModel {
     // MARK: Apps
 
     func connections(for app: AppID) -> [AppConnection] {
-        appConnections.filter { $0.app == app }
-            .sorted { ($0.spaceId == nil ? 0 : 1, space(id: $0.spaceId)?.name ?? "") < ($1.spaceId == nil ? 0 : 1, space(id: $1.spaceId)?.name ?? "") }
+        AppConnectionList.sorted(appConnections.filter { $0.app == app }, scopeName: scopeName)
     }
 
     /// The first (default) connection of an app in one scope.
@@ -71,6 +70,14 @@ extension AppModel {
     /// can have several.
     func connections(_ app: AppID, spaceId: String?) -> [AppConnection] {
         appConnections.filter { $0.app == app && $0.spaceId == spaceId }.sorted { $0.connectedAt < $1.connectedAt }
+    }
+
+    /// The row summary: "Global · jbacule" for one connection, "3 accounts · Global, Veritrust, GUSI" for
+    /// several.
+    func connectionsSummary(_ connections: [AppConnection]) -> String {
+        guard connections.count > 1 else { return connections.first.map(connectionLabel) ?? "" }
+        let scopes = AppConnectionList.scopes(connections, scopeName: scopeName).joined(separator: ", ")
+        return String(localized: "\(connections.count) accounts · \(scopes)")
     }
 
     /// "Global" or the space's name.

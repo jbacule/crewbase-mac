@@ -52,7 +52,7 @@ private struct MarketplaceNav: View {
                     AppMark(app: app, size: 20)
                 } action: {
                     model.marketplacePage = .apps
-                    model.mainSheet = .connectApp(app, spaceId: model.connections(for: app).first?.spaceId)
+                    model.mainSheet = .appAccounts(app)
                 }
                 .help(model.connections(for: app).map(model.connectionLabel).joined(separator: "\n"))
             }
