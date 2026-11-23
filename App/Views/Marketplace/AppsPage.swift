@@ -427,7 +427,7 @@ struct ConnectAppSheet: View {
     static func debugValues(_ app: AppID, token: String) -> [String: String] {
         switch app {
         case .jira: ["site": "https://example-team.atlassian.net", "email": "someone@example.com", "token": token]
-        case .gmail, .googleChat: ["clientId": "example.apps.googleusercontent.com", "clientSecret": token]
+        case .gmail, .googleCalendar, .googleChat: ["clientId": "example.apps.googleusercontent.com", "clientSecret": token]
         default: ["token": token]
         }
     }

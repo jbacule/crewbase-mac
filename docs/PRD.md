@@ -319,6 +319,7 @@ Launched as `Crewbase --mcp-server` with `CREWBASE_AGENT_ID`. Opens the same dat
   - Notion: `notion_search(query)`, `notion_read_page(page_id)`, `notion_create_page(parent_page_id, title, content)`
   - Jira: `jira_search(jql, limit)`, `jira_get_issue(key)` (summary, status, assignee, description and recent comments as text), `jira_create_issue(project, issue_type, summary, description)`, `jira_comment(key, body)`, `jira_transition(key, status)` (moves to the named status through the issue's available transitions). Create, comment and transition only when the person asked.
   - Gmail: `gmail_search(query, limit)`, `gmail_read(id)`, `gmail_create_draft(to, subject, body)`. Never send. When the agent has several Gmail accounts, each tool takes an optional `account` (email) and its description lists the accounts; the oldest is the default.
+  - Google Calendar: `gcal_list_calendars()`, `gcal_list_events(calendar_id, time_min, time_max, query, limit)`, `gcal_free_busy(time_min, time_max, calendar_ids)`, `gcal_create_event(title, start, end, …)`, `gcal_update_event(event_id, …)`, `gcal_delete_event(event_id)`. Scopes `calendar.readonly` and `calendar.events`; writes only when the user asked, and guests are emailed only with `notify`. Takes `account` like Gmail.
   - Google Chat: `gchat_list_spaces(limit)`, `gchat_read_space(space, limit)`. Read-only (user auth, `chat.spaces.readonly` and `chat.messages.readonly`); takes `account` like Gmail.
 Port request shapes from `reference/web/server/apps.js`.
 
@@ -360,7 +361,7 @@ Port request shapes from `reference/web/server/apps.js`.
 - Upload button and drag-and-drop into an agent's `uploads/`. Hidden folders (`.claude`) are excluded.
 
 ### 7.10 Marketplace
-- **Apps:** Gmail, Google Chat, Slack, Jira, Notion, GitHub, grouped Productivity / Documents / Coding. Each app can be connected Globally and/or per client space (a "Connect For" picker in the sheet: Global or a space). Connected rows show where, e.g. "Global · jbacule" and "Acme · acme-bot". Gmail and Google Chat can connect several accounts in the same scope (one row per account, unique on app, scope and lowercased email); the Connect sheet lists the scope's accounts, each with its own Disconnect. A space's own accounts replace Global's for that app. Connect sheet shows setup help, fields, and "Saved only in your Mac's Keychain. Agents get tools for: …".
+- **Apps:** Gmail, Google Calendar, Google Chat, Slack, Jira, Notion, GitHub, grouped Productivity / Documents / Coding. Each app can be connected Globally and/or per client space (a "Connect For" picker in the sheet: Global or a space). Connected rows show where, e.g. "Global · jbacule" and "Acme · acme-bot". Gmail, Google Calendar and Google Chat can connect several accounts in the same scope (one row per account, unique on app, scope and lowercased email); the Connect sheet lists the scope's accounts, each with its own Disconnect. A space's own accounts replace Global's for that app. Connect sheet shows setup help, fields, and "Saved only in your Mac's Keychain. Agents get tools for: …".
   - GitHub: personal access token, verified with `GET /user`.
   - Slack: bot token `xoxb-…`, verified with `auth.test`.
   - Notion: integration secret, verified with `GET /v1/users/me`.

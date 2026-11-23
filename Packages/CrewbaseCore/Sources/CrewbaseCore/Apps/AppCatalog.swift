@@ -2,23 +2,24 @@ import Foundation
 
 /// The apps agents can use (PRD 7.4, 7.10). Raw values are stored in `appConnection.app`.
 public enum AppID: String, Codable, Sendable, CaseIterable, Identifiable {
-    case gmail, googleChat = "gchat", slack, jira, notion, github
+    case gmail, googleCalendar = "gcal", googleChat = "gchat", slack, jira, notion, github
     public var id: String { rawValue }
     public var info: AppInfo { AppCatalog.info(self) }
 
     /// Apps a scope (Global or a space) can connect several accounts of. Their tools take an optional
     /// `account` once an agent has more than one. Must match the partial indexes of the
-    /// "v13-several-accounts" migration.
-    public static let severalAccounts: Set<AppID> = [.gmail, .googleChat]
+    /// "v14-calendar-accounts" migration.
+    public static let severalAccounts: Set<AppID> = [.gmail, .googleCalendar, .googleChat]
     public var allowsSeveralAccounts: Bool { Self.severalAccounts.contains(self) }
 
     /// Signs in with Google (PKCE on 127.0.0.1) instead of a pasted token.
-    public var usesGoogleOAuth: Bool { self == .gmail || self == .googleChat }
+    public var usesGoogleOAuth: Bool { self == .gmail || self == .googleCalendar || self == .googleChat }
 
     /// The OAuth scopes the Google sign-in asks for.
     public var googleScopes: [String] {
         switch self {
         case .gmail: GmailOAuth.scopes
+        case .googleCalendar: GoogleCalendarClient.scopes
         case .googleChat: GoogleChatClient.scopes
         default: []
         }
@@ -77,6 +78,15 @@ public enum AppCatalog {
                              AppField(key: "clientSecret", label: "Client Secret", placeholder: "GOCSPX-…", secret: true)],
                     tools: ["gmail_search", "gmail_read", "gmail_create_draft"],
                     markColor: "#EA4335", markForeground: "#FFFFFF", glyph: "M")
+        case .googleCalendar:
+            AppInfo(id: .googleCalendar, name: "Google Calendar", category: "Productivity", blurb: "Read, schedule and change events",
+                    help: "Use the same Desktop app OAuth client as Gmail. In its Google Cloud project: enable the Google Calendar API, and under Google Auth Platform › Data Access add the calendar.readonly and calendar.events scopes. Then paste the client ID and secret and sign in. Each space can connect several accounts.",
+                    helpURL: "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
+                    fields: [AppField(key: "clientId", label: "Client ID", placeholder: "1234-abc.apps.googleusercontent.com"),
+                             AppField(key: "clientSecret", label: "Client Secret", placeholder: "GOCSPX-…", secret: true)],
+                    tools: ["gcal_list_calendars", "gcal_list_events", "gcal_free_busy", "gcal_create_event",
+                            "gcal_update_event", "gcal_delete_event"],
+                    markColor: "#4285F4", markForeground: "#FFFFFF", glyph: "31")
         case .googleChat:
             AppInfo(id: .googleChat, name: "Google Chat", category: "Productivity", blurb: "Read spaces and messages",
                     help: "Google Workspace accounts only. Use the same Desktop app OAuth client as Gmail. In its Google Cloud project: enable the Google Chat API; open Google Chat API › Configuration, enter an app name, avatar URL and description, leave Interactive Features off, make it available to your own email, and save; under Google Auth Platform › Data Access, add the chat.spaces.readonly and chat.messages.readonly scopes. Then paste the client ID and secret and sign in with your Workspace account.",

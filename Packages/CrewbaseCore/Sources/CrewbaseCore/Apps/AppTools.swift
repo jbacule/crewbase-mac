@@ -20,6 +20,11 @@ public struct AppTools: Sendable {
         self.gmailTokens = gmailTokens
     }
 
+    /// "a@x.com, b@y.com" → ["a@x.com", "b@y.com"].
+    static func list(_ raw: String) -> [String] {
+        raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
     public static func handles(_ name: String) -> Bool { AppCatalog.app(forTool: name) != nil }
 
     // MARK: Specs
@@ -73,6 +78,34 @@ public struct AppTools: Sendable {
              ToolSpec(name: "gmail_read", description: "Read one email by id.", parameters: [("id", "The message id from gmail_search.")]),
              ToolSpec(name: "gmail_create_draft", description: "Save an email as a Gmail draft for the user to review. It is never sent.",
                       parameters: [("to", "Recipient email address."), ("subject", "Subject line."), ("body", "Plain text body.")])]
+        case .googleCalendar:
+            [ToolSpec(name: "gcal_list_calendars", description: "List the Google Calendars the account can see, with their ids and your access role."),
+             ToolSpec(name: "gcal_list_events", description: "List Google Calendar events in a time window (default: the next 7 days), recurring events expanded, by start time. Returns id, start – end, title, location and guests.",
+                      optional: [("calendar_id", "Calendar id from gcal_list_calendars (default primary)."),
+                                 ("time_min", "Start of the window: 2026-11-24, 2026-11-24T09:00 (local time) or RFC 3339."),
+                                 ("time_max", "End of the window, same formats."),
+                                 ("query", "Free-text search in titles, descriptions, locations and guests."),
+                                 ("limit", "How many events (1–250, default 50).")], integers: ["limit"]),
+             ToolSpec(name: "gcal_free_busy", description: "Show busy times in one or more Google Calendars between two times.",
+                      parameters: [("time_min", "Start: 2026-11-24T09:00 (local time) or RFC 3339."), ("time_max", "End, same formats.")],
+                      optional: [("calendar_ids", "Comma-separated calendar ids or emails (default primary).")]),
+             ToolSpec(name: "gcal_create_event", description: "Create a Google Calendar event. Only when the user asked for it. Guests are not emailed unless notify is true.",
+                      parameters: [("title", "The event title."),
+                                   ("start", "2026-11-24T10:00 (local time), RFC 3339, or 2026-11-24 for an all-day event."),
+                                   ("end", "Same format as start. For all-day events, the day after the last day.")],
+                      optional: [("calendar_id", "Calendar id (default primary)."), ("description", "Plain text description."),
+                                 ("location", "Where."), ("attendees", "Comma-separated guest emails."),
+                                 ("notify", "true to email the guests an invitation (default false).")]),
+             ToolSpec(name: "gcal_update_event", description: "Change a Google Calendar event; only the fields given change. Only when the user asked for it.",
+                      parameters: [("event_id", "The event id from gcal_list_events.")],
+                      optional: [("calendar_id", "Calendar id (default primary)."), ("title", "New title."), ("start", "New start."),
+                                 ("end", "New end."), ("description", "New description."), ("location", "New location."),
+                                 ("attendees", "Comma-separated guest emails; replaces the guest list."),
+                                 ("notify", "true to email the guests about the change (default false).")]),
+             ToolSpec(name: "gcal_delete_event", description: "Delete a Google Calendar event. Only when the user asked for it.",
+                      parameters: [("event_id", "The event id from gcal_list_events.")],
+                      optional: [("calendar_id", "Calendar id (default primary)."),
+                                 ("notify", "true to email the guests a cancellation (default false).")])]
         case .googleChat:
             [ToolSpec(name: "gchat_list_spaces", description: "List the Google Chat spaces, group chats and direct messages the account is in, with their names (spaces/…).",
                       optional: [("limit", "How many to list (1–1000, default 100).")], integers: ["limit"]),
@@ -137,6 +170,14 @@ public struct AppTools: Sendable {
                     gmail: (cache: (any GmailTokenCache)?, scope: String) = (nil, GmailTokenScope.key(spaceId: nil)))
         async throws -> String {
         let gmailClient = { GmailClient(credentials: credentials, transport: transport, tokenCache: gmail.cache, cacheScope: gmail.scope) }
+        let calendarClient = { GoogleCalendarClient(credentials: credentials, transport: transport, tokenCache: gmail.cache,
+                                                    cacheScope: gmail.scope) }
+        let notify = { (a.string("notify") ?? "").lowercased() == "true" }
+        let fields = {
+            GoogleCalendarClient.EventFields(summary: a.string("title"), start: a.string("start"), end: a.string("end"),
+                                             description: a.values["description"], location: a.string("location"),
+                                             attendees: a.string("attendees").map(Self.list))
+        }
         let chatClient = { GoogleChatClient(credentials: credentials, transport: transport, tokenCache: gmail.cache, cacheScope: gmail.scope) }
         switch name {
         case "github_list_repos":
@@ -187,6 +228,24 @@ public struct AppTools: Sendable {
         case "gmail_create_draft":
             return try await gmailClient()
                 .createDraft(to: a.required("to"), subject: a.text("subject"), body: a.text("body"))
+        case "gcal_list_calendars":
+            return try await calendarClient().listCalendars()
+        case "gcal_list_events":
+            return try await calendarClient().listEvents(calendar: a.string("calendar_id"), timeMin: a.string("time_min"),
+                                                         timeMax: a.string("time_max"), query: a.string("query"),
+                                                         limit: a.int("limit", default: 50, range: 1...250))
+        case "gcal_free_busy":
+            return try await calendarClient().freeBusy(calendars: a.string("calendar_ids").map(Self.list) ?? [],
+                                                       timeMin: a.required("time_min"), timeMax: a.required("time_max"))
+        case "gcal_create_event":
+            _ = try a.required("title")
+            return try await calendarClient().createEvent(calendar: a.string("calendar_id"), fields(), notify: notify())
+        case "gcal_update_event":
+            return try await calendarClient().updateEvent(calendar: a.string("calendar_id"), eventId: a.required("event_id"),
+                                                          fields(), notify: notify())
+        case "gcal_delete_event":
+            return try await calendarClient().deleteEvent(calendar: a.string("calendar_id"), eventId: a.required("event_id"),
+                                                          notify: notify())
         case "gchat_list_spaces":
             return try await chatClient().listSpaces(limit: a.int("limit", default: 100, range: 1...1000))
         case "gchat_read_space":
@@ -212,7 +271,7 @@ public enum AppConnector {
         case .slack: return try await SlackClient(credentials: credentials, transport: transport).verify()
         case .notion: return try await NotionClient(credentials: credentials, transport: transport).verify()
         case .jira: return try await JiraClient(credentials: credentials, transport: transport).verify()
-        case .gmail, .googleChat:
+        case .gmail, .googleCalendar, .googleChat:
             guard let email = credentials["email"], credentials["refreshToken"] != nil else {
                 throw AppError.message("Sign in with Google to connect \(app.info.name).")
             }

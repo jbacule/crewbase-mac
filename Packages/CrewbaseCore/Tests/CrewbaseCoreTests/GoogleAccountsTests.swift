@@ -121,7 +121,7 @@ final class GoogleAccountsTests: XCTestCase {
         try db.deleteAppConnection(id: first.id)
         XCTAssertEqual(try db.appConnections().filter { $0.app == .gmail && $0.isGlobal }.map(\.account),
                        ["baculejosh@gmail.com", "third@gmail.com"], "disconnecting one account keeps the others")
-        XCTAssertEqual(AppID.severalAccounts.map(\.rawValue).sorted(), ["gchat", "gmail"],
+        XCTAssertEqual(AppID.severalAccounts.map(\.rawValue).sorted(), ["gcal", "gchat", "gmail"],
                        "matches the migration's partial indexes")
     }
 

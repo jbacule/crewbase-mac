@@ -572,6 +572,18 @@ public final class AppDatabase: Sendable {
                     WHERE app IN ('gmail', 'gchat');
                 """)
         }
+        // Google Calendar joins the apps with several accounts per scope.
+        m.registerMigration("v14-calendar-accounts") { db in
+            try db.execute(sql: """
+                DROP INDEX IF EXISTS appConnection_on_app_space;
+                DROP INDEX IF EXISTS appConnection_on_app_space_account;
+                CREATE UNIQUE INDEX appConnection_on_app_space ON appConnection(app, IFNULL(spaceId, ''))
+                    WHERE app NOT IN ('gmail', 'gcal', 'gchat');
+                CREATE UNIQUE INDEX appConnection_on_app_space_account
+                    ON appConnection(app, IFNULL(spaceId, ''), LOWER(IFNULL(account, '')))
+                    WHERE app IN ('gmail', 'gcal', 'gchat');
+                """)
+        }
         return m
     }
 }
