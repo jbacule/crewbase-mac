@@ -414,6 +414,19 @@ public enum ApprovalPolicy {
 
     static let writeTools: Set<String> = ["Write", "Edit", "MultiEdit", "NotebookEdit"]
 
+    /// `.env`, `.env.local`, `.env.production`…; not the templates (`.env.example`, `.sample`, `.template`).
+    static func isSecretEnv(_ name: String) -> Bool {
+        name == ".env" || name.hasPrefix(".env.") && !["example", "sample", "template"].contains(where: name.hasSuffix)
+    }
+
+    /// The folders a Developer run may write in without asking: the workspace, Shared, added folders and
+    /// the chat's work folder (last, so relative paths resolve there).
+    public static func roots(agent: Agent, workDir: String?, shared: String) -> [String] {
+        var list = [agent.workspaceDir, shared] + agent.extraFolders
+        if let dir = workDir ?? agent.projectPath { list.append(dir) }
+        return list
+    }
+
     /// `input` is the tool's input as JSON. `roots` are the folders the agent may write in freely (its
     /// work folder, workspace and added folders).
     public static func decide(toolName: String, input: String, roots: [String], allowed: [String]) -> ApprovalDecision {
@@ -434,6 +447,10 @@ public enum ApprovalPolicy {
                 if leavesRoots(expanded, roots: roots, base: cwd) {
                     return .ask(summary: command, reason: String(localized: "Works in a folder outside the project."), rule: nil)
                 }
+                // Shell writes to secret `.env` files are refused, as file writes are (templates stay editable).
+                if writeTargets(expanded).contains(where: { isSecretEnv(($0 as NSString).lastPathComponent) }) {
+                    return .deny(String(localized: "Crewbase doesn't let agents change .env files. Tell the person the variable to set instead."))
+                }
                 // Shell writes (`>`, `tee`, `cp`/`mv` targets, `touch`, `mkdir`) outside the project ask, like file writes.
                 if writeTargets(expanded).contains(where: { !inside($0, roots: roots, base: cwd) }) {
                     return .ask(summary: command, reason: String(localized: "Writes a file outside the project."), rule: nil)
@@ -449,7 +466,7 @@ public enum ApprovalPolicy {
         if writeTools.contains(toolName) {
             let path = (object["file_path"] as? String) ?? (object["notebook_path"] as? String) ?? ""
             let name = (path as NSString).lastPathComponent
-            if name == ".env" || name.hasPrefix(".env.") && !["example", "sample", "template"].contains(where: name.hasSuffix) {
+            if isSecretEnv(name) {
                 return .deny(String(localized: "Crewbase doesn't let agents change .env files. Tell the person the variable to set instead."))
             }
             let inside = roots.contains { root in

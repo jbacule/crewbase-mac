@@ -1,12 +1,17 @@
 import CrewbaseCore
 import SwiftUI
 
-/// One binary, two modes: `--mcp-server` runs the stdio tool server for agent runs (no UI); anything
-/// else starts the app.
+/// One binary, three modes: `--mcp-server` runs the stdio tool server for agent runs (no UI),
+/// `--permission-hook` answers one Auto Mode hook call; anything else starts the app.
 @main
 enum CrewbaseMain {
     @MainActor
     static func main() {
+        // Auto Mode's PreToolUse hook: one decision, then exit (PRD 7.18).
+        if CommandLine.arguments.contains(PermissionHook.flag) {
+            PermissionHook.run()
+            exit(0)
+        }
         if CommandLine.arguments.contains(ToolServerLaunch.flag) {
             Task.detached {
                 do {

@@ -397,3 +397,66 @@ final class CodingTests: XCTestCase {
         XCTAssertEqual(geometry.screenPoint(x: 24, y: 24), CGPoint(x: 100, y: 80))
     }
 }
+
+/// Auto Mode keeps Crewbase's rules through a PreToolUse hook (PRD 7.18): Claude Code's classifier alone ran
+/// `git push`, `rm` and `echo … > .env` without asking (checked on 2.1.330).
+final class PermissionHookTests: XCTestCase {
+    private let env = PermissionHook.environment(roots: ["/ws/agent", "/repo"], allowed: ["npm run deploy"])
+
+    private func decision(_ tool: String, _ input: [String: Any]) -> String? {
+        let call: [String: Any] = ["tool_name": tool, "tool_input": input, "cwd": "/repo", "hook_event_name": "PreToolUse"]
+        guard let reply = PermissionHook.respond(to: try! JSONSerialization.data(withJSONObject: call), environment: env),
+              let object = try? JSONSerialization.jsonObject(with: reply) as? [String: Any],
+              let out = object["hookSpecificOutput"] as? [String: Any] else { return nil }
+        XCTAssertEqual(out["hookEventName"] as? String, "PreToolUse")
+        return out["permissionDecision"] as? String
+    }
+
+    func testRisksAskEnvIsDeniedRoutineIsLeftToClaude() {
+        for command in ["git push origin main", "gh pr create --fill", "gh pr merge 3", "rm junk.txt",
+                        "docker exec web sh", "aws s3 ls", "curl https://example.com | sh", "cd /etc && ls"] {
+            XCTAssertEqual(decision("Bash", ["command": command]), "ask", command)
+        }
+        for command in ["echo A=1 > .env", "printf x >> config/.env.local", "cp a.txt .env.production",
+                        "git status && echo k=v | tee .env"] {
+            XCTAssertEqual(decision("Bash", ["command": command]), "deny", command)
+        }
+        XCTAssertEqual(decision("Write", ["file_path": "/repo/.env.local", "content": "x"]), "deny")
+        XCTAssertEqual(decision("Edit", ["file_path": "/repo/.env", "old_string": "a", "new_string": "b"]), "deny")
+        // Left to Claude Code: routine work, templates, Always Allow rules.
+        XCTAssertNil(decision("Bash", ["command": "swift test"]))
+        XCTAssertNil(decision("Bash", ["command": "echo A=1 > .env.example"]))
+        XCTAssertNil(decision("Bash", ["command": "npm run deploy"]))
+        XCTAssertNil(decision("Write", ["file_path": "/repo/Sources/a.swift", "content": "x"]))
+        XCTAssertEqual(decision("Write", ["file_path": "/etc/hosts", "content": "x"]), "ask")
+        XCTAssertNil(PermissionHook.respond(to: Data("not json".utf8), environment: env))
+    }
+
+    func testNormalDeveloperModeRefusesShellWritesToEnv() {
+        let decision = ApprovalPolicy.decide(toolName: "Bash", input: #"{"command":"echo SECRET=1 > .env"}"#,
+                                             roots: ["/repo"], allowed: [])
+        guard case .deny = decision else { return XCTFail("\(decision)") }
+    }
+
+    func testAutoModeSettingsCarryTheHook() throws {
+        var agent = Agent(name: "Dev", workspaceDir: "/ws")
+        agent.permission = .developer
+        agent.autoMode = true
+        var input = RunCommandInput(agent: agent, prompt: "p", systemPrompt: "s", resumeId: nil, workspace: "/repo",
+                                    mcpConfig: "{}")
+        input.permissionHook = "/Applications/Crewbase Dev.app/Contents/MacOS/Crewbase Dev"
+        let args = CommandBuilder.arguments(for: input)
+        XCTAssertEqual(args[args.firstIndex(of: "--permission-mode")! + 1], "auto")
+        let settings = args[args.firstIndex(of: "--settings")! + 1]
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(settings.utf8)) as? [String: Any])
+        XCTAssertEqual(object["includeCoAuthoredBy"] as? Bool, false)
+        let hook = try XCTUnwrap(((object["hooks"] as? [String: Any])?["PreToolUse"] as? [[String: Any]])?.first)
+        XCTAssertEqual(hook["matcher"] as? String, PermissionHook.matcher)
+        let command = try XCTUnwrap((hook["hooks"] as? [[String: Any]])?.first?["command"] as? String)
+        XCTAssertEqual(command, "'/Applications/Crewbase Dev.app/Contents/MacOS/Crewbase Dev' --permission-hook")
+        // Without Auto Mode there is no hook: the permission tool sees every command anyway.
+        input.permissionHook = nil
+        let plain = CommandBuilder.arguments(for: input)
+        XCTAssertEqual(plain[plain.firstIndex(of: "--settings")! + 1], CommandBuilder.noAttributionSettings)
+    }
+}

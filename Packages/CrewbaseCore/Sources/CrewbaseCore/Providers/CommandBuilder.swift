@@ -24,6 +24,9 @@ public struct RunCommandInput: Sendable {
     /// Claude: the prompt goes to stdin as stream-json (`ClaudeStreamInput`), which stays open so messages
     /// sent while the run works reach it between steps (PRD 7.25).
     public var streamInput = false
+    /// Developer agents in Auto Mode: the executable Claude Code runs as its `PreToolUse` hook
+    /// (`PermissionHook`), so Crewbase's rules still apply.
+    public var permissionHook: String?
 
     public init(agent: Agent, prompt: String, systemPrompt: String, resumeId: String?, workspace: String,
                 history: [(role: MessageRole, content: String)] = [], useMyClaudeSetup: Bool = false,
@@ -55,6 +58,16 @@ public enum CommandBuilder {
                                                 ".env.production", ".env.staging", ".env.test"]
         .flatMap { name in ["Edit(**/\(name))", "Write(**/\(name))"] }
 
+    /// `--settings` for Developer and Full Access runs: no attribution, and Auto Mode's permission hook.
+    static func settings(hook: String?) -> String {
+        guard let hook,
+              var object = try? JSONSerialization.jsonObject(with: Data(noAttributionSettings.utf8)) as? [String: Any]
+        else { return noAttributionSettings }
+        object["hooks"] = PermissionHook.settings(executable: hook)
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
     public static func arguments(for input: RunCommandInput) -> [String] {
         let agent = input.agent
         switch agent.provider {
@@ -69,7 +82,7 @@ public enum CommandBuilder {
                         "--append-system-prompt", input.systemPrompt]
             if let effort = agent.effort, !effort.isEmpty { args += ["--effort", effort] }
             // Claude Code signs commits and PRs by default; Crewbase's coding agents never add attribution.
-            if agent.permission != .standard { args += ["--settings", CommandBuilder.noAttributionSettings] }
+            if agent.permission != .standard { args += ["--settings", CommandBuilder.settings(hook: input.permissionHook)] }
             if let mcp = input.mcpConfig { args += ["--mcp-config", mcp] }
             if !input.useMyClaudeSetup { args += ["--setting-sources", "project,local", "--strict-mcp-config"] }
             switch agent.permission {
