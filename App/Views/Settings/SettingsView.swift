@@ -70,6 +70,7 @@ struct SettingsView: View {
                 case .agentDock: AgentDockSettingsView()
                 case .keyboardShortcuts: KeyboardShortcutsSettingsView()
                 case .computerUse: ComputerUseSettingsView()
+                case .voice: VoiceSettingsView()
                 case .mobile: MobileSettingsView()
                 case .vault: VaultSettingsView()
                 case .agentDefaults: AgentDefaultsSettingsView()

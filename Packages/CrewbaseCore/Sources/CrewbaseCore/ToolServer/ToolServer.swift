@@ -1,3 +1,4 @@
+import CrewbaseSpeech
 import Foundation
 import GRDB
 import Logging
@@ -71,11 +72,12 @@ public enum ToolServer {
         let dev = DevTools(database: database, agentId: agentId,
                            threadId: environment["CREWBASE_THREAD_ID"].flatMap { $0.isEmpty ? nil : $0 },
                            messageId: environment["CREWBASE_MESSAGE_ID"].flatMap { $0.isEmpty ? nil : $0 })
+        let transcribe = TranscribeTools(database: database, agentId: agentId)
         let server = Server(name: ToolServerLaunch.serverName, version: "0.1.0",
                             capabilities: .init(tools: .init(listChanged: false)))
         await server.withMethodHandler(ListTools.self) { _ in
             .init(tools: (tools.tools() + threads.tools() + messages.tools() + apps.tools() + computer.tools()
-                           + approval.tools() + dev.tools())
+                           + approval.tools() + dev.tools() + transcribe.tools())
                 .map(Self.mcpTool))
         }
         await server.withMethodHandler(CallTool.self) { params in
@@ -84,7 +86,9 @@ public enum ToolServer {
                 arguments[key] = value.stringValue ?? Self.describe(value)
             }
             let reply: ToolReply
-            if DevTools.handles(params.name) {
+            if TranscribeTools.handles(params.name) {
+                reply = await transcribe.call(params.name, arguments: arguments)
+            } else if DevTools.handles(params.name) {
                 reply = await dev.call(params.name, arguments: arguments)
             } else if CommandApprovalTools.handles(params.name) {
                 reply = await approval.call(arguments: arguments)

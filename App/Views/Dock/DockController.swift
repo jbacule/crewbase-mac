@@ -132,6 +132,8 @@ final class DockController {
 
     @ObservationIgnored private var tabPanel: DockPanel?
     @ObservationIgnored private var chatPanel: DockPanel?
+    /// The quick chat's window, for push to talk.
+    var panelWindow: NSWindow? { chatPanel }
     @ObservationIgnored private var tabHost: DockHostingView<AnyView>?
     @ObservationIgnored private var monitors: [Any] = []
     @ObservationIgnored private var screenTimer: Timer?

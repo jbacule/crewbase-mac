@@ -215,6 +215,7 @@ struct IslandStatus: View {
 
     static func label(_ item: IslandItem) -> String {
         switch item.kind {
+        case .listening: String(localized: "Listening…")
         case .computerUse: String(localized: "using your computer")
         case .working: String(localized: "Working…")
         case .needsYou: String(localized: "Needs You")
@@ -226,6 +227,9 @@ struct IslandStatus: View {
     var body: some View {
         HStack(spacing: 5) {
             switch item.kind {
+            case .listening:
+                IslandListeningMeter()
+                Text(Self.label(item)).foregroundStyle(Theme.accent)
             case .working:
                 IslandSpinner()
                 Text(Self.label(item)).foregroundStyle(Theme.working)
@@ -253,12 +257,22 @@ private struct IslandStatusIcon: View {
 
     var body: some View {
         switch kind {
+        case .listening: IslandListeningMeter()
         case .working: IslandSpinner()
         case .needsYou: Circle().fill(Theme.accent).frame(width: 8, height: 8)
         case .finished: Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.success)
         case .unread: Circle().fill(IslandStyle.secondary).frame(width: 7, height: 7)
         case .computerUse: Image(systemName: "cursorarrow.rays").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.waiting)
         }
+    }
+}
+
+/// The level meter while dictation listens (PRD 7.21).
+struct IslandListeningMeter: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        LevelMeter(level: model.speech.level, barWidth: 2, maxHeight: 11)
     }
 }
 

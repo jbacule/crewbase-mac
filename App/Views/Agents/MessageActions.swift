@@ -92,6 +92,19 @@ struct MessageMenu: View {
                 CBMenuRow(title: String(localized: "Copy Message"), symbol: "doc.on.doc") {
                     model.copyToPasteboard(message.content)
                 }
+                if message.role == .assistant, model.speech.settings.readAloud.enabled {
+                    let reading = model.speech.reader.speakingId == message.id
+                    CBMenuRow(title: reading ? String(localized: "Stop Reading") : String(localized: "Read Aloud"),
+                              symbol: reading ? "stop.circle" : "speaker.wave.2") {
+                        if reading {
+                            model.speech.reader.stop()
+                        } else {
+                            model.speech.reader.speak(message.content, id: message.id,
+                                                      settings: model.speech.settings.readAloud,
+                                                      localeIdentifier: model.speech.settings.localeIdentifier)
+                        }
+                    }
+                }
                 CBMenuPageRow(title: String(localized: "React"), symbol: "face.smiling") { page = .react }
                 CBMenuPageRow(title: String(localized: "Send to Channel"), symbol: "number") { page = .channels }
                 CBMenuSeparator()

@@ -48,6 +48,8 @@ public struct IslandSettings: Codable, Sendable, Equatable {
 
 /// What one island row shows.
 public enum IslandItemKind: String, Sendable, Equatable, Comparable {
+    /// Dictation is listening (PRD 7.21): "Listening…" with a level meter.
+    case listening
     /// "<Agent> is using your computer" with Stop.
     case computerUse
     /// A question, an approval or a Needs You task.
@@ -59,6 +61,7 @@ public enum IslandItemKind: String, Sendable, Equatable, Comparable {
 
     var rank: Int {
         switch self {
+        case .listening: -1
         case .computerUse: 0
         case .needsYou: 1
         case .working: 2
@@ -168,7 +171,7 @@ public enum IslandItems {
     /// Whether a chat's Notify Me level lets an item of `kind` show. Mute and Nothing hide everything but
     /// the computer-use pill (a safeguard); Needs Me hides finished work and unread replies.
     public static func allows(_ chat: IslandChat, _ kind: IslandItemKind) -> Bool {
-        if kind == .computerUse { return true }
+        if kind == .computerUse || kind == .listening { return true }
         if chat.muted || chat.notifyLevel == .nothing { return false }
         if chat.notifyLevel == .needsMe { return kind == .needsYou || kind == .working }
         return true

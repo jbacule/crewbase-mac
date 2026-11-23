@@ -8,11 +8,12 @@ Product spec: `docs/PRD.md` (mobile is section 7.20, coding agents 7.18). Design
 
 | Path | What |
 |---|---|
-| `App/` | Mac app target `Crewbase` (bundle `app.crewbase.mac`). `AppModel.swift` plus feature models, `Views/`, `DesignSystem/` (`Theme`, controls), `Coding/`, `Workflows/`, `Rich/`, `ThisComputer/`, `Background/` |
+| `App/` | Mac app target `Crewbase` (bundle `app.crewbase.mac`). `AppModel.swift` plus feature models, `Views/`, `DesignSystem/` (`Theme`, controls), `Coding/`, `Workflows/`, `Rich/`, `ThisComputer/`, `Background/`, `Speech/` (`SpeechModel`: composer dictation, push to talk) |
 | `App/Mobile/` | Mac side of mobile: `MobileBridge` (relay, pairing, sessions, snapshots), `MobileLANServer`, `MobileMapping`, `MobileState` |
 | `App/Debug*.swift` | `#if DEBUG` launch-argument automation used for smoke tests (see Debug Harness) |
 | `Mobile/` | iOS app target `CrewbaseMobile`: `CrewbaseMobileApp.swift`, `Store/MobileStore.swift`, `Views/` (own `Theme.swift`) |
 | `Packages/CrewbaseCore` | Mac-only core: database (GRDB), providers, runs, scheduler, workflows, apps, tool server. XCTest suite |
+| `Packages/CrewbaseSpeech` | On-device speech to text. Product `CrewbaseSpeech` (both apps and CrewbaseCore): `LiveDictation`, `AppleFileTranscriber`, `DictationText`, voice options, permissions; `SpeechAnalyzer` on macOS/iOS 26+, `SFSpeechRecognizer` (on-device only) before. Product `CrewbaseWhisper` (Mac only): Whisper models through WhisperKit 1.1.1, downloaded into `<data folder>/Speech Models`. Settings live in Settings › This Computer › Voice (`SpeechSettings` in CrewbaseCore). Tested in `CrewbaseCoreTests/SpeechTests.swift` |
 | `Packages/CrewbaseMobileKit` | Shared by both apps: `Frames.swift` (`MFrame`, `MCommand`), `Models.swift`, `Pairing.swift`, `Secure.swift`, sockets. Swift Testing |
 | `relay/` | Cloudflare Worker (plain JS, `src/index.js`) plus a Durable Object per room; `wrangler.toml` |
 | `site/` | Website at `crewbase.jbacule.com`: Astro pages in `src/pages/`, version in `src/data/release.json` (also builds `/latest.json`), changelog in `src/data/changelog.json`, redirects in `public/_redirects`. Deployed as the Worker `crewbase-site`: static assets plus `worker/index.js`, which serves `/download/latest` and `/download/<version>` from the R2 bucket `crewbase-releases` |
@@ -41,6 +42,8 @@ xcodebuild -project Crewbase.xcodeproj -scheme CrewbaseMobile -configuration Deb
 # Tests
 (cd Packages/CrewbaseCore && swift test)        # ~360 XCTest tests; read the "Executed N tests" line, the Swift Testing summary after it says 0
 (cd Packages/CrewbaseMobileKit && swift test)
+(cd Packages/CrewbaseCore && CREWBASE_SPEECH_LIVE=1 swift test --filter testAppleTranscriberLive)   # live on-device transcription of a `say` file
+(cd Packages/CrewbaseCore && CREWBASE_WHISPER_LIVE=/tmp/whisper swift test --filter testWhisperLive)  # downloads Whisper Tiny (~75 MB) there first
 git checkout -- Packages/CrewbaseCore/Package.resolved   # swift test rewrites it
 
 # Relay integration tests (needs the local relay running: cd relay && npm run dev)
@@ -80,6 +83,7 @@ Skills in `.claude/skills/` cover the longer routines: `worktree-and-build`, `re
 Debug builds read launch arguments (UserDefaults argument domain) to drive the app without clicking. The full list is in the doc comments of `App/DebugAutomation.swift` and `App/DebugPhase*.swift`. Useful ones:
 
 - `-debugP15Steps "step ;; step ;; …"` (`App/DebugPhase15.swift`): coding runs, e.g. `agent:Dev|<repo path>|<copy file>`, `answer:allow`, `coding:Dev|worktree|<task>`, `send:<text>`, `plan`, `snap:/tmp/x.png`, `wait:<ms>`, `log`.
+- `-debugP18Steps "…"` (`App/DebugPhase18.swift`): dictation, e.g. `agent:Name`, `dictate:Name`, `return`, `cancel`, `ptt:down`, `ptt:up`, `attach:Name|<file>`, `send:Name|<text>`, `draft:Name`. Add `-debugSpeechFile <audio>` (Mac and iOS) so dictation plays that file through the live recognizer instead of the microphone.
 - `-debugMobileRelay <url>`, `-debugMobileOfferFile <path>` (writes the `crewbase-dev://pair?d=…` link in Debug builds), `-debugMobileAutoAllow YES`, `-debugMobileShowSettings YES`, `-debugMobileRemoveAfter <s>` (`App/Mobile/MobileBridge.swift`).
 
 Launch with `open "build/Build/Products/Debug/Crewbase Dev.app" --args -debugX value …`; logs go to the unified log (`log stream --predicate 'subsystem == "app.crewbase.mac"'`; harness lines start with `debug:`).
@@ -88,6 +92,7 @@ Launch with `open "build/Build/Products/Debug/Crewbase Dev.app" --args -debugX v
 
 - Debug builds are **Crewbase Dev** (`app.crewbase.mac.dev`): their own data in `~/Library/Application Support/Crewbase Dev/`, `~/Crewbase Dev/` workspaces, `app.crewbase.mac.dev` Keychain items and the dev relay, so they run beside the installed stable app. See `docs/ENVIRONMENTS.md`. `scripts/dev-seed.sh` copies stable data into Dev without app connections. Release builds (`scripts/release.sh`) are stable and use the user's real data. Harness cleanup arguments (`-debugDeleteAgents`, …) delete Dev data in Debug builds; still ask before using them.
 - Coding agents' project folders are real repos in both environments.
+- Dictation needs microphone and speech recognition permission (`NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription` and the `com.apple.security.device.audio-input` entitlement in `project.yml`). Ask the user before triggering the permission prompt; use `-debugSpeechFile` to test without the microphone.
 - Ad-hoc signed builds get a new signature each time, so macOS asks for Keychain access again after every rebuild. `Config/Signing.local.xcconfig` (copied from the `.example`) fixes that; it is gitignored, and each new worktree needs a copy before `xcodegen generate`.
 - `Config/MobileSigning.xcconfig` includes `Signing.local.xcconfig` too, so Simulator builds need the explicit `CODE_SIGN_*` overrides above.
 - After adding or removing Swift files, run `xcodegen generate -q` again or the build won't see them.

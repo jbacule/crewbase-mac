@@ -1,3 +1,4 @@
+import CrewbaseSpeech
 import Foundation
 import GRDB
 import OSLog
@@ -75,6 +76,10 @@ public actor RunQueue {
     private let detector: ProviderDetector
     private let secrets: any SecretStore
     private let toolServer: ToolServerLaunch?
+    /// Transcribes attached audio and video for the prompt (PRD 7.21); nil leaves them as plain files.
+    private let transcriber: (any FileTranscriber)?
+    /// The speech language (a locale identifier); nil is the system language.
+    private var speechLocale: String?
     private var queue: [Job] = []
     private var active: [String: Active] = [:]
     private var subscribers: [UUID: AsyncStream<RunEvent>.Continuation] = [:]
@@ -87,12 +92,18 @@ public actor RunQueue {
 
     /// `toolServer` is how Claude runs start Crewbase's MCP tool server; nil runs without memory tools.
     public init(database: AppDatabase, detector: ProviderDetector, secrets: any SecretStore = KeychainStore(),
-                maxConcurrent: Int = 0, toolServer: ToolServerLaunch? = nil) {
+                maxConcurrent: Int = 0, toolServer: ToolServerLaunch? = nil,
+                transcriber: (any FileTranscriber)? = nil) {
         self.database = database
+        self.transcriber = transcriber
         self.detector = detector
         self.secrets = secrets
         self.maxConcurrent = maxConcurrent
         self.toolServer = toolServer
+    }
+
+    public func setSpeechLocale(_ identifier: String?) {
+        speechLocale = identifier
     }
 
     public func setMaxConcurrent(_ n: Int) {
@@ -170,9 +181,17 @@ public actor RunQueue {
         var images: [String] = []
         if !attachments.isEmpty, let agent = try database.agent(id: agentId) {
             prompt += LibraryScanner.attachmentNote(attachments, workspace: agent.workspaceDir)
+            prompt += await audioNote(attachments, workspace: agent.workspaceDir)
             images = LibraryScanner.imagePaths(attachments, workspace: agent.workspaceDir)
         }
         return try await enqueue(agentId: agentId, threadId: threadId, prompt: prompt, source: source, images: images)
+    }
+
+    /// Transcripts of attached audio and video, for the prompt only.
+    private func audioNote(_ attachments: [String], workspace: String) async -> String {
+        guard let transcriber, attachments.contains(where: AudioFiles.isTranscribable) else { return "" }
+        return await AudioTranscripts.note(attachments, workspace: workspace, transcriber: transcriber,
+                                           localeIdentifier: speechLocale)
     }
 
     /// Steer: stops the thread's current run, then resumes the same session at once with the new message,
@@ -214,6 +233,7 @@ public actor RunQueue {
         var images: [String] = []
         if let files = last?.meta.attachments, !files.isEmpty {
             prompt += LibraryScanner.attachmentNote(files, workspace: agent.workspaceDir)
+            prompt += await audioNote(files, workspace: agent.workspaceDir)
             images = LibraryScanner.imagePaths(files, workspace: agent.workspaceDir)
         }
         let note = BackupPolicy.continuationNote(fromModel: agent.provider.info.shortModelName(agent.model), kind: kind,

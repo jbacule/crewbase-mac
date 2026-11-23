@@ -34,5 +34,9 @@
 	<string></string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Crewbase lets your paired iPhone or iPad connect directly on the same network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Crewbase listens while you dictate a message to an agent. Your speech is turned into text on this Mac.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Crewbase turns your dictation and attached audio into text on this Mac. Nothing is sent until you send it.</string>
 </dict>
 </plist>

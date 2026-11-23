@@ -222,7 +222,13 @@ extension AppModel {
         #if DEBUG
         if let forced = debugIslandItems { return forced }
         #endif
-        return IslandItems.derive(islandInput)
+        var items = IslandItems.derive(islandInput)
+        // Dictation leads while it listens (PRD 7.21).
+        if speech.isActive, let key = speech.activeKey {
+            items.insert(IslandItem(kind: .listening, chatId: "speech:\(key)", name: speech.activeName ?? "Crewbase",
+                                    at: nowMillis()), at: 0)
+        }
+        return items
     }
 
     /// True while an agent waits for the person (the dock strip's teal wash).
@@ -236,6 +242,11 @@ extension AppModel {
     /// Opens what an island item is about: its chat in the main window, or the dock's quick chat when the
     /// main window is closed.
     func openIslandItem(_ item: IslandItem) {
+        if item.kind == .listening {
+            // Back to the composer that listens.
+            if speech.activeKey == DictationKeys.dock, let id = dock?.agentId { dock?.open(agentId: id) } else if speech.activeKey != DictationKeys.dock { showMainWindow() }
+            return
+        }
         if item.chatId.hasPrefix("workflow:") {
             area = .workflows
             showMainWindow()
