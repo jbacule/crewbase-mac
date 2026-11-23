@@ -139,4 +139,41 @@ import Testing
         #expect(PairingOffer.appScheme == "crewbase")
         #expect(offer.url.scheme == "crewbase")
     }
+    // MARK: Next prompt suggestion (PRD 7.24)
+
+    @Test func suggestionFieldIsOptionalBothWays() throws {
+        let message = MMessage(id: "m", role: .agent, text: "Done.", createdAt: 5, suggestion: "Run the tests again")
+        let frame = MFrame.messages(.thread(agentId: "a", threadId: "t"), upserts: [message], removed: [])
+        #expect(try FrameCoding.decode(FrameCoding.encode(frame)) == frame)
+
+        // A Mac without the field: the phone decodes the message with no suggestion.
+        var json = try #require(String(data: JSONEncoder().encode(message), encoding: .utf8))
+        json = json.replacingOccurrences(of: #","suggestion":"Run the tests again""#, with: "")
+        #expect(!json.contains("suggestion"))
+        let old = try JSONDecoder().decode(MMessage.self, from: Data(json.utf8))
+        #expect(old.suggestion == nil)
+        #expect(old.text == "Done.")
+
+        // An older phone's own copy of MMessage (no field) still decodes the new payload.
+        struct OldMessage: Decodable { var id: String; var text: String; var createdAt: Int64 }
+        let decoded = try JSONDecoder().decode(OldMessage.self, from: JSONEncoder().encode(message))
+        #expect(decoded.id == "m")
+    }
+
+    @Test func composerShowsOnlyTheLatestFinishedReplysSuggestion() {
+        let user = MMessage(id: "u", role: .user, text: "Fix it", createdAt: 1)
+        let reply = MMessage(id: "r", role: .agent, text: "Fixed.", createdAt: 2, suggestion: "Open a PR")
+        #expect(MNextPrompt.current(in: [user, reply], busy: false)?.suggestion == "Open a PR")
+        #expect(MNextPrompt.current(in: [user, reply], busy: true) == nil)
+        #expect(MNextPrompt.current(in: [user, reply], busy: false, dismissed: ["r"]) == nil)
+        #expect(MNextPrompt.current(in: [reply, user], busy: false) == nil)
+        var streaming = reply
+        streaming.streaming = true
+        #expect(MNextPrompt.current(in: [user, streaming], busy: false) == nil)
+        var failed = reply
+        failed.error = "Couldn't run"
+        #expect(MNextPrompt.current(in: [user, failed], busy: false) == nil)
+        let plain = MMessage(id: "p", role: .agent, text: "Hi", createdAt: 3)
+        #expect(MNextPrompt.current(in: [user, plain], busy: false) == nil)
+    }
 }

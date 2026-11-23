@@ -97,7 +97,8 @@ extension AppModel {
         return MMessage(id: m.id, role: role, text: m.content,
                         steps: (m.meta.steps ?? []).map { MStep(name: $0.name, detail: $0.detail) },
                         plan: m.meta.plan.map(mobilePlan), files: files,
-                        reactions: reactions, streaming: m.isStreaming, error: m.meta.error, createdAt: m.createdAt)
+                        reactions: reactions, streaming: m.isStreaming, error: m.meta.error, createdAt: m.createdAt,
+                        suggestion: m.meta.suggestion)
     }
 
     static func mobilePlan(_ items: [PlanItem]) -> [MPlanItem] {
@@ -120,7 +121,8 @@ extension AppModel {
         let streaming = m.meta.status == .running || m.meta.status == .queued
         return MMessage(id: m.id, role: role, agentId: m.agentId, text: m.content,
                         steps: (m.meta.steps ?? []).map { MStep(name: $0.name, detail: $0.detail) },
-                        streaming: streaming, error: m.meta.error, createdAt: m.createdAt)
+                        streaming: streaming, error: m.meta.error, createdAt: m.createdAt,
+                        suggestion: m.meta.suggestion)
     }
 
     static func mobileFile(_ path: String) -> MFile {

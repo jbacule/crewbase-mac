@@ -115,6 +115,7 @@ struct ChatView: View {
                 skillHighlight = (min(skillHighlight, list.count - 1) + (up ? list.count - 1 : 1)) % list.count
                 return true
             })
+        config.nextPromptKey = threadId.map(NextPromptKey.thread)
         let onMain = !model.isOnSideThread(agent.id)
         config.plusMenu = ComposerPlusMenu(
             useSkill: {

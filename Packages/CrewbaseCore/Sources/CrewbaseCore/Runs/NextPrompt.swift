@@ -287,3 +287,19 @@ public struct NextPromptService: Sendable {
         return cleaned
     }
 }
+
+extension AppDatabase {
+    /// Saves a channel's suggestion on its latest reply (for the phone); false when a newer row came in.
+    @discardableResult
+    public func setChannelSuggestion(channelId: String, messageId: String, text: String) throws -> Bool {
+        try writer.write { db in
+            guard var message = try ChannelMessage.fetchOne(db, key: messageId),
+                  let last = try ChannelMessage.filter(Column("channelId") == channelId)
+                      .order(Column("createdAt").desc).fetchOne(db),
+                  last.id == messageId else { return false }
+            message.meta.suggestion = text
+            try message.update(db)
+            return true
+        }
+    }
+}

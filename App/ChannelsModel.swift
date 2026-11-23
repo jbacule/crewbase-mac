@@ -259,6 +259,7 @@ extension AppModel {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let db = database, let queue, !isChannelBusy(channelId) else { return }
         channelError = nil
+        nextPrompts[NextPromptKey.channel(channelId)] = nil
         let replyTo = channelReplyTo.removeValue(forKey: channelId)
         channelSending.insert(channelId)
         var service = ChannelService(database: db, queue: queue)
@@ -274,6 +275,7 @@ extension AppModel {
                 }
                 log.info("Channel \(channelId, privacy: .public) route=\(result.route.reason.rawValue, privacy: .public) agents=\(result.route.agentIds.count) replies=\(result.replies.count)")
                 self?.channelReplied(channelId)
+                self?.suggestForChannel(channelId, request: text, replies: result.replies)
             } catch {
                 self?.channelError = error.localizedDescription
             }
