@@ -29,9 +29,14 @@ struct ComposerConfig {
     /// Return still sends while the thread runs (Queue or Steer, PRD 7.3.4); `busyHelper` says which.
     var sendsWhileBusy = false
     var busyHelper: String?
-    /// Messages waiting in Queue mode, and how to drop one.
-    var queued: [String] = []
-    var removeQueued: ((Int) -> Void)?
+    /// Messages waiting in Queue mode, and what each row offers (PRD 7.25): remove, Send Now, edit in place.
+    var queued: [QueuedMessage] = []
+    var removeQueued: ((String) -> Void)?
+    var sendQueuedNow: ((String) -> Void)?
+    var editQueued: ((_ id: String, _ text: String) -> Void)?
+    /// ⌘Return while busy: sends the message now instead of queueing it (PRD 7.25). Idle, ⌘Return keeps
+    /// `sendInBackground`.
+    var sendNow: ((String) -> Void)?
     /// The "+" menu (PRD 7.3.6); nil shows a plain attach button.
     var plusMenu: ComposerPlusMenu?
     /// Esc in the field; returns true when handled (the dock collapses). Nil keeps the text view's own Esc.
@@ -99,30 +104,16 @@ struct Composer: View {
             }
             if !config.queued.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(config.queued.enumerated()), id: \.offset) { index, text in
-                        HStack(spacing: 7) {
-                            Image(systemName: "clock").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
-                            Text("Queued").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.muted)
-                            Text(text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 12)).foregroundStyle(Theme.text)
-                                .lineLimit(1).truncationMode(.tail)
-                            Spacer(minLength: 4)
-                            if let remove = config.removeQueued {
-                                Button { remove(index) } label: {
-                                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                                }
-                                .buttonStyle(CBIconButtonStyle(size: 20))
-                                .help("Remove from Queue")
-                                .accessibilityLabel("Remove Queued Message")
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.cardRaised))
+                    ForEach(config.queued) { item in
+                        QueuedMessageRow(item: item, compact: config.compact, remove: config.removeQueued,
+                                         sendNow: config.sendQueuedNow, edit: config.editQueued)
                     }
                 }
             }
-            let files = allowsAttachments ? attachmentKey.flatMap { model.pendingAttachments[$0] } ?? [] : []
-            let images = files.filter { AttachmentKind.of($0.path) == .image }
+            let pending = allowsAttachments ? attachmentKey.flatMap { model.pendingAttachments[$0] } ?? [] : []
+            let images = pending.filter { AttachmentKind.of($0.path) == .image }
+            // Images show as thumbnails only (with [Image #N] in the text); other files keep their chips.
+            let files = pending.filter { AttachmentKind.of($0.path) != .image }
             // Chips sit beside the text only when there's room: in the narrow dock (compact) they'd squeeze
             // the text view to nothing, so they take their own row there, as they do past two files.
             let chipsInline = !config.compact && files.count <= 2
@@ -135,8 +126,8 @@ struct Composer: View {
             if !images.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(images, id: \.self) { url in
-                            ComposerThumbnail(url: url) { remove(url) }
+                        ForEach(Array(images.enumerated()), id: \.element) { index, url in
+                            ComposerThumbnail(url: url, number: index + 1, open: { openImage(url) }) { remove(url) }
                         }
                     }
                     .padding(.top, 6)
@@ -206,10 +197,11 @@ struct Composer: View {
                         }
                     }
                     ComposerTextView(text: $text, height: $height, focused: $focused, focusToken: config.focusToken,
-                                     onCommandSubmit: config.sendInBackground == nil ? nil : { submitInBackground() },
+                                     onCommandSubmit: config.sendInBackground == nil && config.sendNow == nil
+                                         ? nil : { submitCommandReturn() },
                                      onTab: config.onTab, onTabKey: { acceptSuggestion() }, onArrow: config.onArrow,
                                      onCancel: { cancelPressed() },
-                                     onPaste: allowsAttachments ? { handlePaste($0) } : nil) {
+                                     onPaste: allowsAttachments ? { handlePaste($0, before: $1) } : nil) {
                         submit()
                     }
                     .frame(height: height)
@@ -246,7 +238,7 @@ struct Composer: View {
                     .help("Stop")
                     .accessibilityLabel("Stop")
                 } else {
-                    let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty
+                    let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pending.isEmpty
                     Button(action: submit) {
                         // Empty, it's a plain gray circle: a faded teal one read as broken.
                         Image(systemName: "arrow.up")
@@ -318,8 +310,18 @@ struct Composer: View {
         }
     }
 
+    /// ✕ on a file. For an image, its `[Image #N]` mentions go too and later images move up a number.
     private func remove(_ url: URL) {
-        if let key = attachmentKey { model.discardAttachment(url, agentId: key) }
+        guard let key = attachmentKey else { return }
+        let images = (model.pendingAttachments[key] ?? []).filter { AttachmentKind.of($0.path) == .image }
+        if let index = images.firstIndex(of: url) { text = ImageTokens.removing(index + 1, from: text) }
+        model.discardAttachment(url, agentId: key)
+    }
+
+    /// A click on a thumbnail shows the image large.
+    private func openImage(_ url: URL) {
+        let workspace = attachmentKey.flatMap { model.agent(id: $0)?.workspaceDir } ?? url.deletingLastPathComponent().path
+        model.openViewer(.image(source: url.path, workspace: workspace))
     }
 
     private func plusMenu(_ plus: ComposerPlusMenu) -> some View {
@@ -349,18 +351,36 @@ struct Composer: View {
         }
     }
 
-    /// ⌘V: files on the pasteboard attach; an image (with no text) is saved as a pasted PNG.
-    private func handlePaste(_ pasteboard: NSPasteboard) -> Bool {
-        guard let key = attachmentKey else { return false }
-        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-           !urls.isEmpty {
+    /// ⌘V or Edit › Paste: files copied in Finder attach; image data (a screenshot, Preview, a browser's Copy
+    /// Image) is saved as a pasted PNG and attached like a dropped image; text pastes as text (PRD 7.25).
+    /// Returns what to type at the caret: `[Image #N]` for each image, as Claude Code's CLI does ("" when the
+    /// paste only attached files), or nil to paste as text.
+    private func handlePaste(_ pasteboard: NSPasteboard, before previous: Character?) -> String? {
+        guard let key = attachmentKey else { return nil }
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        var added: [URL] = []
+        switch FocusTextView.pasteChoice(pasteboard) {
+        case .files:
+            let before = Set(model.pendingAttachments[key] ?? [])
             model.attach(urls, agentId: key)
-            return true
+            added = (model.pendingAttachments[key] ?? []).filter { !before.contains($0) }
+        case .image:
+            // Several images copied at once (Photos, Preview's sidebar) each become an attachment.
+            added = FocusTextView.pastedPNGs(pasteboard).compactMap { model.pasteImage($0, agentId: key) }
+            guard !added.isEmpty else { return nil }
+        case .text:
+            return nil
         }
-        guard pasteboard.string(forType: .string) == nil,
-              let image = NSImage(pasteboard: pasteboard), let png = image.pngData() else { return false }
-        model.pasteImage(png, agentId: key)
-        return true
+        let images = (model.pendingAttachments[key] ?? []).filter { AttachmentKind.of($0.path) == .image }
+        var insert = ""
+        var last = previous
+        for url in added {
+            guard let index = images.firstIndex(of: url) else { continue }
+            let token = ImageTokens.insertion(index + 1, after: last)
+            insert += token
+            last = token.last
+        }
+        return insert
     }
 
     private var micHelp: String {
@@ -432,9 +452,11 @@ struct Composer: View {
         config.send(value)
     }
 
-    /// ⌘Return: hand the text off as a background task. Returns false when there is nothing to send.
-    private func submitInBackground() -> Bool {
-        guard let sendInBackground = config.sendInBackground else { return false }
+    /// ⌘Return: while a reply runs, sends the message now (PRD 7.25); otherwise hands the text off as a
+    /// background task. Returns false when the composer has neither.
+    private func submitCommandReturn() -> Bool {
+        let action = busy ? config.sendNow : config.sendInBackground
+        guard let action else { return false }
         // Dictating: ⌘Return stops first (the last words are still coming in); press it again to send.
         if dictating {
             model.speech.stop()
@@ -444,8 +466,96 @@ struct Composer: View {
         let hasFiles = allowsAttachments && !(attachmentKey.flatMap { model.pendingAttachments[$0] } ?? []).isEmpty
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasFiles else { return true }
         text = ""
-        sendInBackground(value)
+        model.speech.composerSent(dictationKey)
+        action(value)
         return true
+    }
+}
+
+/// One queued message above the composer (PRD 7.25): click the text to edit it (Return saves, Esc
+/// cancels), Send Now to send just this one, ✕ to remove it. Once sent it shows Sending… until the agent
+/// reads it.
+struct QueuedMessageRow: View {
+    let item: QueuedMessage
+    var compact = false
+    var remove: ((String) -> Void)?
+    var sendNow: ((String) -> Void)?
+    var edit: ((String, String) -> Void)?
+    @State private var editing = false
+    @State private var draft = ""
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if item.sending {
+                ProgressView().controlSize(.mini).frame(width: 12, height: 12)
+                Text("Sending").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent)
+            } else {
+                Image(systemName: "clock").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
+                Text("Queued").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.muted)
+            }
+            if !item.attachments.isEmpty {
+                Image(systemName: "paperclip").font(.system(size: 10)).foregroundStyle(Theme.faint)
+                    .help(item.attachments.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))
+            }
+            if editing {
+                TextField("", text: $draft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.text)
+                    .focused($fieldFocused)
+                    .onSubmit(save)
+                    .onExitCommand { editing = false }
+                    .onChange(of: fieldFocused) { _, focused in if !focused, editing { save() } }
+                    .accessibilityLabel("Edit Queued Message")
+            } else {
+                Text(item.text.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 12)).foregroundStyle(Theme.text)
+                    .lineLimit(1).truncationMode(.tail)
+                    .contentShape(Rectangle())
+                    .onTapGesture { startEditing() }
+                    .help(edit != nil && !item.sending ? String(localized: "Click to edit") : item.text)
+            }
+            Spacer(minLength: 4)
+            if !item.sending, !editing {
+                if let sendNow {
+                    Button { sendNow(item.id) } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrow.up").font(.system(size: 9, weight: .bold))
+                            if !compact { Text("Send Now").font(.system(size: 11, weight: .semibold)) }
+                        }
+                    }
+                    .buttonStyle(.cb(.secondary, .small))
+                    .help("Send Now")
+                    .accessibilityLabel("Send Now")
+                }
+                if let remove {
+                    Button { remove(item.id) } label: {
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                    }
+                    .buttonStyle(CBIconButtonStyle(size: 20))
+                    .help("Remove from Queue")
+                    .accessibilityLabel("Remove Queued Message")
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.cardRaised))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(editing ? Theme.accent : .clear))
+    }
+
+    private func startEditing() {
+        guard edit != nil, !item.sending else { return }
+        draft = item.text
+        editing = true
+        DispatchQueue.main.async { fieldFocused = true }
+    }
+
+    private func save() {
+        guard editing else { return }
+        editing = false
+        if draft != item.text { edit?(item.id, draft) }
     }
 }
 
@@ -463,8 +573,9 @@ struct ComposerTextView: NSViewRepresentable {
     var onArrow: ((Bool) -> Bool)?
     /// Esc; returns true when handled. (NSTextView's own Esc opens word completion.)
     var onCancel: (() -> Bool)?
-    /// ⌘V; returns true when it took the pasteboard (images and files).
-    var onPaste: ((NSPasteboard) -> Bool)?
+    /// ⌘V with the character before the caret; returns the text to insert when it took the pasteboard
+    /// (images and files), nil to paste as text.
+    var onPaste: ((NSPasteboard, Character?) -> String?)?
     var onSubmit: () -> Void
 
     static let minHeight: CGFloat = 22
@@ -481,8 +592,11 @@ struct ComposerTextView: NSViewRepresentable {
         textView.onCommandReturn = { [weak coordinator = context.coordinator] in
             coordinator?.parent.onCommandSubmit?() ?? false
         }
-        textView.onPaste = { [weak coordinator = context.coordinator] pasteboard in
-            coordinator?.parent.onPaste?(pasteboard) ?? false
+        textView.onPaste = { [weak coordinator = context.coordinator] pasteboard, previous in
+            coordinator?.parent.onPaste?(pasteboard, previous)
+        }
+        textView.takesPastedAttachments = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.onPaste != nil
         }
         textView.delegate = context.coordinator
         textView.isRichText = false
@@ -589,12 +703,54 @@ final class FocusTextView: NSTextView {
     var onFocusChange: ((Bool) -> Void)?
     /// ⌘Return; returns true when handled.
     var onCommandReturn: (() -> Bool)?
-    /// ⌘V; returns true when the pasteboard was taken (an image or files).
-    var onPaste: ((NSPasteboard) -> Bool)?
+    /// ⌘V with the character before the caret; returns what to insert when the pasteboard was taken (an image
+    /// or files), nil to paste it as text.
+    var onPaste: ((NSPasteboard, Character?) -> String?)?
+    /// Whether this composer attaches pasted images and files (channels don't).
+    var takesPastedAttachments: (() -> Bool)?
 
     override func paste(_ sender: Any?) {
-        if onPaste?(NSPasteboard.general) == true { return }
+        let range = selectedRange()
+        let text = string as NSString
+        let previous = range.location > 0 && range.location <= text.length
+            ? Character(text.substring(with: NSRange(location: range.location - 1, length: 1))) : nil
+        if let insert = onPaste?(NSPasteboard.general, previous) {
+            // Typed like text, so undo and the composer's binding follow.
+            if !insert.isEmpty { insertText(insert, replacementRange: range) }
+            return
+        }
         super.paste(sender)
+    }
+
+    /// PNG data for every image on the pasteboard, one per pasteboard item: PNG as it is, anything else
+    /// (TIFF from a screenshot or Preview, JPEG, HEIC) converted.
+    static func pastedPNGs(_ pasteboard: NSPasteboard) -> [Data] {
+        let images = (pasteboard.pasteboardItems ?? []).compactMap { item -> Data? in
+            if let png = item.data(forType: .png) { return png }
+            for type in item.types where PasteDecision.imageTypes.contains(type.rawValue) {
+                if let data = item.data(forType: type), let png = NSImage(data: data)?.pngData() { return png }
+            }
+            return nil
+        }
+        if !images.isEmpty { return images }
+        return NSImage(pasteboard: pasteboard)?.pngData().map { [$0] } ?? []
+    }
+
+    /// What a paste would do with the pasteboard.
+    static func pasteChoice(_ pasteboard: NSPasteboard) -> PasteChoice {
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return PasteDecision.decide(types: (pasteboard.types ?? []).map(\.rawValue), hasFileURLs: !urls.isEmpty,
+                                    string: pasteboard.string(forType: .string))
+    }
+
+    /// A plain-text view disables Paste (and so ⌘V) when the pasteboard holds only an image: it can't read
+    /// image types. A composer that takes attachments keeps Paste on for images and files (PRD 7.25).
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)), takesPastedAttachments?() == true, isEditable,
+           Self.pasteChoice(NSPasteboard.general) != .text {
+            return true
+        }
+        return super.validateUserInterfaceItem(item)
     }
 
     /// Files dropped on the text go to the chat's drop target, which attaches them, instead of being
@@ -737,9 +893,12 @@ struct AttachmentChip: View {
     }
 }
 
-/// A pending image in the composer: a small thumbnail with ✕ on hover.
+/// A pending image in the composer (PRD 7.25): a thumbnail with its number (the text's `[Image #N]`) and ✕ at
+/// its top right; a click shows it large.
 struct ComposerThumbnail: View {
     let url: URL
+    var number: Int?
+    var open: (() -> Void)?
     let remove: () -> Void
     @State private var image: NSImage?
     @State private var hovering = false
@@ -752,25 +911,44 @@ struct ComposerThumbnail: View {
                 Theme.cardRaised
             }
         }
-        .frame(width: 52, height: 40)
+        .frame(width: 56, height: 44)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.lineStrong))
-        .overlay(alignment: .topTrailing) {
-            if hovering {
-                Button(action: remove) {
-                    Image(systemName: "xmark").font(.system(size: 7.5, weight: .bold)).foregroundStyle(Theme.text)
-                        .frame(width: 16, height: 16)
-                        .background(Circle().fill(Theme.lineStrong))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
-                .offset(x: 6, y: -6)
-                .accessibilityLabel("Remove \(url.lastPathComponent)")
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(hovering && open != nil ? Theme.accent : Theme.lineStrong))
+        .overlay(alignment: .bottomLeading) {
+            if let number {
+                Text("#\(number)")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Theme.panel.opacity(0.85)))
+                    .padding(3)
+                    .allowsHitTesting(false)
             }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { open?() }
+        .overlay(alignment: .topTrailing) {
+            Button(action: remove) {
+                Image(systemName: "xmark").font(.system(size: 7.5, weight: .bold)).foregroundStyle(Theme.text)
+                    .frame(width: 16, height: 16)
+                    .background(Circle().fill(Theme.lineStrong))
+                    .overlay(Circle().strokeBorder(Theme.card, lineWidth: 1.5))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled()
+            .offset(x: 6, y: -6)
+            .help("Remove Image")
+            .accessibilityLabel(number.map { String(localized: "Remove Image \($0)") } ?? String(localized: "Remove \(url.lastPathComponent)"))
+        }
         .onHover { hovering = $0 }
-        .help(url.lastPathComponent)
+        .help(open != nil ? String(localized: "Click to enlarge") : url.lastPathComponent)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(number.map { String(localized: "Image \($0)") } ?? url.lastPathComponent)
+        .accessibilityAddTraits(open != nil ? .isButton : [])
+        .accessibilityAction { open?() }
         .task(id: url) { image = await ImageStore.loadLocal(url, maxSize: 160) }
     }
 }

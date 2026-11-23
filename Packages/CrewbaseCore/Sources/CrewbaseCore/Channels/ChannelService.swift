@@ -22,8 +22,11 @@ public struct ChannelService: Sendable {
     }
 
     /// `onThread` is called with each member's channel thread before its run starts.
+    /// Send Now's stop-and-resume (PRD 7.25) passes `routeTo` (the members that were replying), `steer` (the
+    /// Steer line before the message) and `existing`, the person's message already posted.
     @discardableResult
     public func send(channelId: String, text raw: String, replyTo: ChannelReplyRef? = nil,
+                     routeTo: [String]? = nil, steer: Bool = false, existing: ChannelMessage? = nil,
                      onThread: @escaping @Sendable (_ threadId: String, _ agentId: String) async -> Void = { _, _ in })
         async throws -> SendResult {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -31,9 +34,16 @@ public struct ChannelService: Sendable {
         let agents = try database.channelMembers(channelId: channelId)
         guard agents.count >= Channel.memberRange.lowerBound else { throw ChannelError.memberCount }
         let members = agents.map(ChannelMemberInfo.init)
-        let user = try database.addChannelMessage(ChannelMessage(channelId: channelId, role: .user, content: text,
-                                                                 meta: ChannelMessageMeta(replyTo: replyTo)))
+        let user = try existing ?? database.addChannelMessage(ChannelMessage(channelId: channelId, role: .user, content: text,
+                                                                             meta: ChannelMessageMeta(replyTo: replyTo)))
         try database.markChannelRead(id: channelId)
+        if let routeTo {
+            let ids = routeTo.filter { id in agents.contains { $0.id == id } }
+            try database.markChannelMessageDelivered(id: user.id, to: ids)
+            let replies = await runAll(ids, channel: channel, agents: agents, user: user, steer: steer, onThread: onThread)
+            return SendResult(userMessageId: user.id, route: ChannelRoute(agentIds: ids, reason: user.meta.reason ?? .mention),
+                              replies: replies)
+        }
         let route = ChannelRouting.decide(text: text, replyToAgentId: replyTo?.agentId, members: members,
                                           leadId: channel.leadAgentId)
         try database.markChannelMessageDelivered(id: user.id, to: route.agentIds, reason: route.reason)
@@ -81,13 +91,13 @@ public struct ChannelService: Sendable {
         var meta: MessageMeta
     }
 
-    private func runAll(_ ids: [String], channel: Channel, agents: [Agent], user: ChannelMessage,
+    private func runAll(_ ids: [String], channel: Channel, agents: [Agent], user: ChannelMessage, steer: Bool = false,
                         onThread: @escaping @Sendable (String, String) async -> Void) async -> [ChannelMessage] {
         await withTaskGroup(of: ChannelMessage?.self) { group in
             for id in ids {
                 group.addTask {
                     let turn = await runMember(id, asLead: false, channel: channel, agents: agents, user: user,
-                                               onThread: onThread)
+                                               steer: steer, onThread: onThread)
                     return try? post(turn, channelId: channel.id, agent: agents.first { $0.id == id })
                 }
             }
@@ -99,7 +109,7 @@ public struct ChannelService: Sendable {
 
     /// One member's turn in its channel thread, with the channel preamble and what it hasn't seen yet.
     func runMember(_ agentId: String, asLead: Bool, channel: Channel, agents: [Agent], user: ChannelMessage,
-                   onThread: @escaping @Sendable (String, String) async -> Void) async -> Turn {
+                   steer: Bool = false, onThread: @escaping @Sendable (String, String) async -> Void) async -> Turn {
         do {
             let thread = try database.channelThread(channelId: channel.id, agentId: agentId)
             await onThread(thread.id, agentId)
@@ -115,7 +125,8 @@ public struct ChannelService: Sendable {
                                                    "\($0.name) (\(URL(fileURLWithPath: $0.projectPath ?? "").lastPathComponent))"
                                                        + ($0.id == agentId ? ", that's you: assign coding work to yourself to do it" : "")
                                                })
-            let prompt = ChannelPrompt.build(context, unseen: unseen, message: user.content, replyTo: user.meta.replyTo)
+            let message = steer ? SteerPrompt.build(user.content) : user.content
+            let prompt = ChannelPrompt.build(context, unseen: unseen, message: message, replyTo: user.meta.replyTo)
             try database.addUserMessage(threadId: thread.id, text: user.content)
             let result: RunResult
             do {
@@ -141,6 +152,32 @@ public struct ChannelService: Sendable {
         let text = agent.map { ChannelReplyText.stripNamePrefix(turn.text, name: $0.name) } ?? turn.text
         return try database.addChannelMessage(ChannelMessage(channelId: channelId, role: .agent, agentId: turn.agentId,
                                                              content: text, meta: meta))
+    }
+
+    /// Send Now in a channel (PRD 7.25): posts the person's message and hands it to the members replying now
+    /// (`agentIds`). A member whose CLI takes input mid-run reads it at its next step and its one reply
+    /// covers both; the rest come back in `missed` for the caller to stop and resume with
+    /// `send(routeTo:steer:existing:)`.
+    public func deliverNow(channelId: String, text raw: String, to agentIds: [String],
+                           replyTo: ChannelReplyRef? = nil) async throws -> (user: ChannelMessage, missed: [String]) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard try database.channel(id: channelId) != nil else { throw ChannelError.notFound }
+        let user = try database.addChannelMessage(ChannelMessage(channelId: channelId, role: .user, content: text,
+                                                                 meta: ChannelMessageMeta(replyTo: replyTo)))
+        try database.markChannelRead(id: channelId)
+        var delivered: [String] = []
+        var missed: [String] = []
+        let prompt = SteerPrompt.build(replyTo.map { "(Replying to \($0.agentName): \"\($0.excerpt)\")\n\(text)" } ?? text)
+        for agentId in agentIds {
+            let thread = try database.channelThread(channelId: channelId, agentId: agentId)
+            if await queue.deliverLive(agentId: agentId, threadId: thread.id, text: text, prompt: prompt) != nil {
+                delivered.append(agentId)
+            } else {
+                missed.append(agentId)
+            }
+        }
+        try database.markChannelMessageDelivered(id: user.id, to: delivered)
+        return (user, missed)
     }
 
     /// Stops every run in the channel.

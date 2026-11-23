@@ -83,7 +83,8 @@ extension AppModel {
     }
 
     func isChannelBusy(_ channelId: String) -> Bool {
-        channelSending.contains(channelId) || !workingMembers(channelId: channelId).isEmpty
+        channelSending.contains(channelId) || steeringChannels.contains(channelId)
+            || !workingMembers(channelId: channelId).isEmpty
     }
 
     /// Every agent and channel in a visible space, as the filter and sort see them.
@@ -255,9 +256,17 @@ extension AppModel {
     }
 
     /// Sends the person's message to a channel; members answer in parallel within the agents-at-once limit.
-    func sendToChannel(_ raw: String, channelId: String) {
+    /// While the channel answers, the message waits in its queue; `now` (⌘Return) sends it to the members
+    /// replying now (PRD 7.25).
+    func sendToChannel(_ raw: String, channelId: String, now: Bool = false) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let db = database, let queue, !isChannelBusy(channelId) else { return }
+        guard !text.isEmpty, let db = database, let queue else { return }
+        if isChannelBusy(channelId) {
+            let item = QueuedMessage(text: text, channelReply: channelReplyTo.removeValue(forKey: channelId))
+            queuedChannelMessages[channelId, default: []].append(item)
+            if now { sendChannelQueuedNow(channelId: channelId, id: item.id) }
+            return
+        }
         channelError = nil
         nextPrompts[NextPromptKey.channel(channelId)] = nil
         let replyTo = channelReplyTo.removeValue(forKey: channelId)
@@ -281,6 +290,7 @@ extension AppModel {
             }
             self?.channelSending.remove(channelId)
             self?.channelSendTasks[channelId] = nil
+            self?.sendNextChannelQueued(channelId)
         }
     }
 

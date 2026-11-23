@@ -15,11 +15,14 @@ public enum RunEvent: Sendable, Equatable {
     case finished(threadId: String, agentId: String, messageId: String, status: RunStatus, error: String?)
     /// A finished reply's suggested next prompt (PRD 7.24), saved on the reply's meta too.
     case suggestion(threadId: String, messageId: String, text: String)
+    /// The running CLI read a message sent with Send Now (PRD 7.25). In a chat the reply so far was closed
+    /// and the person's message stored after it; `messageId` is the reply that continues the run.
+    case inputDelivered(threadId: String, inputId: String, previousMessageId: String, messageId: String)
 
     public var threadId: String {
         switch self {
         case let .queued(t, _), let .started(t, _, _, _), let .delta(t, _, _), let .step(t, _, _),
-             let .plan(t, _, _), let .suggestion(t, _, _),
+             let .plan(t, _, _), let .suggestion(t, _, _), let .inputDelivered(t, _, _, _),
              let .finished(t, _, _, _, _): t
         }
     }
@@ -46,6 +49,18 @@ public struct RunResult: Sendable {
     public var status: RunStatus
     public var runId: String?
     public var error: String?
+    /// Send Now inputs the CLI read during the run (PRD 7.25); any others it never saw.
+    public var readInputs: [String] = []
+}
+
+/// A message handed to a running CLI with Send Now (PRD 7.25), until the CLI reads it.
+struct LiveInput: Sendable {
+    var id: String
+    /// What the chat shows.
+    var text: String
+    var attachments: [String]
+    var kind: MessageKind?
+    var replyTo: MessageReplyRef?
 }
 
 /// Runs every agent turn. One CLI process per run; runs beyond the concurrency limit wait in a queue.
@@ -72,6 +87,17 @@ public actor RunQueue {
     private final class Active {
         var process: RunningProcess?
         var stopped = false
+        /// The reply being written; a message read mid-run starts a new one in chats (PRD 7.25).
+        var messageId = ""
+        var flusher: Flusher?
+        /// Chats show a message read mid-run between two replies; channel and task threads keep one reply.
+        var splitsReplies = false
+        /// Claude's stdin while it takes stream-json input; closed once its last turn ends.
+        var input: FileHandle?
+        var inputClosed = false
+        /// Sent with Send Now and not read yet.
+        var pendingInputs: [LiveInput] = []
+        var readInputs: [String] = []
     }
 
     private let database: AppDatabase
@@ -108,6 +134,8 @@ public actor RunQueue {
         self.secrets = secrets
         self.maxConcurrent = maxConcurrent
         self.toolServer = toolServer
+        // A CLI that exits while Crewbase writes to its stdin must not take the app down with it.
+        signal(SIGPIPE, SIG_IGN)
     }
 
     public func setSpeechLocale(_ identifier: String?) {
@@ -212,6 +240,36 @@ public actor RunQueue {
         await waitUntilIdle(threadId: threadId)
         return try await send(agentId: agentId, threadId: threadId, text: text, attachments: attachments, steer: true,
                               kind: kind, replyTo: replyTo, promptNote: promptNote)
+    }
+
+    /// Send Now (PRD 7.25): hands the message to the thread's running CLI, which reads it at its next step
+    /// and keeps its progress. Returns the input's id, or nil when the run can't take it (a provider without
+    /// live input, a run that hasn't started or has finished its reply); the caller then steers or queues.
+    /// The chat stores the message when the CLI reads it (`inputDelivered`); one never read (the run
+    /// stopped first) is the caller's to send again.
+    public func deliverLive(agentId: String, threadId: String, text: String, attachments: [String] = [],
+                            kind: MessageKind? = nil, replyTo: MessageReplyRef? = nil,
+                            promptNote: String? = nil, prompt promptOverride: String? = nil) async -> String? {
+        guard let agent = try? database.agent(id: agentId), agent.provider.info.liveInput,
+              let entry = active[threadId], entry.input != nil, !entry.inputClosed, !entry.stopped else { return nil }
+        var prompt = promptOverride ?? SteerPrompt.build(replyTo.map { ReplyPrompt.build(text, replyTo: $0) } ?? text)
+        if let promptNote, !promptNote.isEmpty { prompt += "\n\n" + promptNote }
+        if !attachments.isEmpty {
+            prompt += LibraryScanner.attachmentNote(attachments, workspace: agent.workspaceDir)
+            prompt += await audioNote(attachments, workspace: agent.workspaceDir)
+        }
+        // The run may have moved on while the transcripts were made.
+        guard active[threadId] === entry, let input = entry.input, !entry.inputClosed, !entry.stopped else { return nil }
+        let id = UUID().uuidString.lowercased()
+        do {
+            try input.write(contentsOf: ClaudeStreamInput.line(prompt, uuid: id))
+        } catch {
+            log("Live input to thread \(threadId) failed: \(error.localizedDescription)")
+            return nil
+        }
+        entry.pendingInputs.append(LiveInput(id: id, text: text, attachments: attachments, kind: kind, replyTo: replyTo))
+        log("Live input \(id) sent to thread \(threadId)")
+        return id
     }
 
     /// Agent Starts New Chats: when the main chat's last run carried more than 150,000 input plus cache
@@ -365,18 +423,20 @@ public actor RunQueue {
                             source: job.source == .side ? .chat : job.source, provider: runAgent.provider, model: runAgent.model,
                             skills: ((try? database.assignedSkills(agentId: agent.id)) ?? []).map(\.name),
                             agentName: agent.name, spaceName: spaceName)
-        let messageId = newID()
+        let firstMessageId = newID()
         let streamingMeta = MessageMeta(streaming: true, steps: [], runId: run.id, model: runAgent.model,
                                         provider: runAgent.provider, switchedTo: switchedTo)
         try await database.writer.write { db in
             try run.insert(db)
-            try ChatMessage(id: messageId, threadId: thread.id, role: .assistant, content: "", meta: streamingMeta).insert(db)
+            try ChatMessage(id: firstMessageId, threadId: thread.id, role: .assistant, content: "", meta: streamingMeta).insert(db)
             try db.execute(sql: "UPDATE thread SET updatedAt = ? WHERE id = ?", arguments: [nowMillis(), thread.id])
         }
-        emit(.started(threadId: thread.id, agentId: agent.id, messageId: messageId, runId: run.id))
+        emit(.started(threadId: thread.id, agentId: agent.id, messageId: firstMessageId, runId: run.id))
+        entry.messageId = firstMessageId
+        entry.splitsReplies = job.source == .chat && !job.ephemeral
 
         var attempt = await runAttempt(agent: runAgent, account: firstAccount, thread: thread, prompt: job.prompt,
-                                       resume: resumeId, messageId: messageId, meta: streamingMeta, entry: entry,
+                                       resume: resumeId, messageId: firstMessageId, meta: streamingMeta, entry: entry,
                                        allowForcedLimit: backupState == nil, images: job.images, suggests: suggests)
         var errorText = Self.failure(attempt)
         var limitNotice: LimitNotice?
@@ -413,14 +473,14 @@ public actor RunQueue {
                 let partial = !Self.trimmed(attempt.state.text).isEmpty
                 let note = BackupPolicy.continuationNote(fromModel: agent.provider.info.shortModelName(agent.model),
                                                          kind: kind, partial: partial)
-                var meta = streamingMeta
+                var meta = entry.flusher?.meta ?? streamingMeta
                 meta.model = runAgent.model
                 meta.provider = runAgent.provider
                 meta.switchedTo = switchedTo
                 let account = try? database.resolveAccount(for: runAgent)
                 log("Run \(run.id) switched to backup \(backup.provider.rawValue):\(backup.model) until \(until) after \(kind.rawValue)")
                 attempt = await runAttempt(agent: runAgent, account: account, thread: thread,
-                                           prompt: note + "\n\n" + job.prompt, resume: nil, messageId: messageId,
+                                           prompt: note + "\n\n" + job.prompt, resume: nil, messageId: entry.messageId,
                                            meta: meta, entry: entry, allowForcedLimit: false, carry: attempt.state,
                                            images: job.images, suggests: suggests)
                 errorText = Self.failure(attempt)
@@ -429,6 +489,11 @@ public actor RunQueue {
 
         // A stopped run isn't an error: SIGTERM's exit code says nothing about the reply.
         if entry.stopped { errorText = attempt.state.error }
+        // The reply that continues after the last message read mid-run.
+        let messageId = entry.messageId
+        if !entry.pendingInputs.isEmpty {
+            log("Run \(run.id) ended with \(entry.pendingInputs.count) live input(s) not read")
+        }
         let finalStatus: RunStatus = entry.stopped ? .stopped : (errorText == nil ? .done : .error)
         let state = attempt.state
         let trimmed = Self.trimmed(state.text)
@@ -509,7 +574,8 @@ public actor RunQueue {
         } else {
             attempt.suggestionTail?.cancel()
         }
-        return RunResult(text: finalText, status: finalStatus, runId: run.id, error: errorText)
+        return RunResult(text: finalText, status: finalStatus, runId: run.id, error: errorText,
+                         readInputs: entry.readInputs)
     }
 
     /// One CLI run of `agent` (the agent itself, or the agent on a backup model) into `messageId`.
@@ -576,14 +642,19 @@ public actor RunQueue {
         }
         // A branched thread's first session starts with the transcript it was branched from.
         let seed = thread.seedTranscript
+        let liveInput = provider.info.liveInput
+        func promptText(resume: String?) -> String {
+            resume == nil ? ChatTranscript.seeded(prompt, seed: seed) : prompt
+        }
         func arguments(resume: String?) -> [String] {
             var input = RunCommandInput(
-                agent: agent, prompt: resume == nil ? ChatTranscript.seeded(prompt, seed: seed) : prompt,
+                agent: agent, prompt: promptText(resume: resume),
                 systemPrompt: assembled.system, resumeId: resume, workspace: runDir,
                 history: history, useMyClaudeSetup: settings.useMyClaudeSetup, mcpConfig: mcpConfig,
                 addedDirs: addedDirs, excludedDirs: excludedDirs)
             input.images = images
             input.promptSuggestions = cliSuggests
+            input.streamInput = liveInput
             return CommandBuilder.arguments(for: input)
         }
 
@@ -604,11 +675,11 @@ public actor RunQueue {
         } else if let startError {
             result.state.error = startError
         } else if !entry.stopped, let path = status.path {
-            let flusher = Flusher(database: database, messageId: messageId, meta: meta)
+            entry.flusher = Flusher(database: database, messageId: messageId, meta: meta)
             (result.state, result.exitCode, result.stderr, result.suggestionTail) = await runProcess(
                 path: path, args: arguments(resume: resume), env: env, workspace: runDir, provider: provider,
-                initial: result.state, threadId: thread.id, messageId: messageId, entry: entry, flusher: flusher,
-                handOffAfterResult: cliSuggests)
+                initial: result.state, threadId: thread.id, entry: entry,
+                stdinPrompt: liveInput ? promptText(resume: resume) : nil, handOffAfterResult: cliSuggests)
             // A saved Claude session can disappear (e.g. its folder moved); start the chat fresh instead.
             if resume != nil, !entry.stopped, Self.trimmed(result.state.text) == Self.trimmed(carry?.text ?? ""),
                (result.stderr + (result.state.error ?? "")).localizedCaseInsensitiveContains("no conversation found") {
@@ -618,10 +689,10 @@ public actor RunQueue {
                 result.suggestionTail?.cancel()
                 (result.state, result.exitCode, result.stderr, result.suggestionTail) = await runProcess(
                     path: path, args: arguments(resume: nil), env: env, workspace: runDir, provider: provider,
-                    initial: fresh, threadId: thread.id, messageId: messageId, entry: entry, flusher: flusher,
-                    handOffAfterResult: cliSuggests)
+                    initial: fresh, threadId: thread.id, entry: entry,
+                    stdinPrompt: liveInput ? promptText(resume: nil) : nil, handOffAfterResult: cliSuggests)
             }
-            await flusher.cancel()
+            await entry.flusher?.cancel()
         }
         return result
     }
@@ -650,16 +721,28 @@ extension RunQueue {
     /// With `handOffAfterResult`, a successful Claude `result` ends the run at once: the CLI keeps going to
     /// write its `prompt_suggestion`, which the returned task reads (at most `NextPrompt.cliWait` seconds),
     /// so the suggestion never holds the reply up.
+    /// With `stdinPrompt` (Claude's stream input), the prompt is written to stdin, which stays open for
+    /// Send Now (PRD 7.25) until a turn ends with no message waiting.
     private func runProcess(path: String, args: [String], env: [String: String], workspace: String,
-                            provider: ProviderID, initial: RunState, threadId: String, messageId: String,
-                            entry: Active, flusher: Flusher,
+                            provider: ProviderID, initial: RunState, threadId: String,
+                            entry: Active, stdinPrompt: String? = nil,
                             handOffAfterResult: Bool = false) async -> (RunState, Int32, String, Task<String?, Never>?) {
         var state = initial
         state.error = nil
+        state.turns = 0
+        state.resultSeen = false
         do {
-            let (process, stdout, stderr) = try ProcessRunner.launch(path, args, env: env,
-                                                                     cwd: URL(fileURLWithPath: workspace))
+            let (process, stdout, stderr, stdin) = try ProcessRunner.launch(path, args, env: env,
+                                                                            cwd: URL(fileURLWithPath: workspace),
+                                                                            openStdin: stdinPrompt != nil)
             entry.process = process
+            entry.input = stdin
+            entry.inputClosed = stdin == nil
+            if let stdin, let stdinPrompt {
+                // A CLI that already exited (a fake one in tests) leaves the write failing; its output says why.
+                try? stdin.write(contentsOf: ClaudeStreamInput.line(stdinPrompt, uuid: UUID().uuidString.lowercased()))
+            }
+            defer { closeInput(entry) }
             if entry.stopped { process.terminate() }
             let stderrTask = Task.detached { () -> String in
                 var tail = ""
@@ -672,10 +755,17 @@ extension RunQueue {
             let parser = Parsers.parser(for: provider)
             let source = LineSource(stdout)
             while let line = await source.next() {
+                let turnsBefore = state.turns
                 let outputs = parser.consume(line, into: &state)
+                if state.turns > turnsBefore, !entry.inputClosed {
+                    // A turn ended. A message sent meanwhile starts the next turn in the same process;
+                    // with none waiting, stdin closes so the CLI can exit (and later sends steer or queue).
+                    if entry.pendingInputs.isEmpty { closeInput(entry) } else { state.resultSeen = false }
+                }
+                let messageId = entry.messageId
                 if handOffAfterResult, state.resultSeen, state.error == nil, !entry.stopped {
                     for case .delta(let text) in outputs { emit(.delta(threadId: threadId, messageId: messageId, text: text)) }
-                    await flusher.update(text: state.text, steps: state.steps, plan: state.plan)
+                    await entry.flusher?.update(text: state.text, steps: state.steps, plan: state.plan)
                     suggestionProcesses[threadId] = process
                     // The stderr task keeps draining until the CLI exits; only failed runs read it.
                     return (state, 0, "", Self.suggestionTail(source: source, process: process, parser: parser, state: state))
@@ -689,9 +779,11 @@ extension RunQueue {
                         emit(.step(threadId: threadId, messageId: messageId, step: step))
                     case .plan(let items):
                         emit(.plan(threadId: threadId, messageId: messageId, items: items))
+                    case .userInput(let uuid):
+                        await inputRead(uuid, threadId: threadId, entry: entry, state: &state)
                     }
                 }
-                await flusher.update(text: state.text, steps: state.steps, plan: state.plan)
+                await entry.flusher?.update(text: state.text, steps: state.steps, plan: state.plan)
             }
             let code = await process.waitForExit()
             return (state, code, await stderrTask.value, nil)
@@ -699,6 +791,61 @@ extension RunQueue {
             state.error = error.localizedDescription
             return (state, -1, "", nil)
         }
+    }
+
+    private func closeInput(_ entry: Active) {
+        guard let input = entry.input else { return }
+        entry.input = nil
+        entry.inputClosed = true
+        try? input.close()
+    }
+
+    /// The CLI read a message sent with Send Now. In a chat, the reply so far is closed, the person's
+    /// message is stored after it and a new reply continues the run; elsewhere the message is stored and
+    /// the one reply goes on (a channel posts it whole when the run ends).
+    private func inputRead(_ uuid: String, threadId: String, entry: Active, state: inout RunState) async {
+        guard let index = entry.pendingInputs.firstIndex(where: { $0.id == uuid }) else { return }
+        let input = entry.pendingInputs.remove(at: index)
+        entry.readInputs.append(uuid)
+        let previous = entry.messageId
+        let userMeta = MessageMeta(attachments: input.attachments.isEmpty ? nil : input.attachments, kind: input.kind,
+                                   replyTo: input.replyTo)
+        guard entry.splitsReplies, let flusher = entry.flusher else {
+            try? await database.writer.write { db in
+                try ChatMessage(threadId: threadId, role: .user, content: input.text, meta: userMeta).insert(db)
+            }
+            emit(.inputDelivered(threadId: threadId, inputId: uuid, previousMessageId: previous, messageId: previous))
+            return
+        }
+        await flusher.cancel()
+        let streaming = flusher.meta
+        let next = newID()
+        let closed = MessageMeta(steps: state.steps, runId: streaming.runId, model: streaming.model,
+                                 provider: streaming.provider, status: .done, switchedTo: streaming.switchedTo,
+                                 plan: state.plan)
+        let text = Self.trimmed(state.text)
+        do {
+            try await database.writer.write { db in
+                if var message = try ChatMessage.fetchOne(db, key: previous) {
+                    message.content = text
+                    message.meta = closed
+                    try message.update(db)
+                }
+                let now = nowMillis()
+                try ChatMessage(threadId: threadId, role: .user, content: input.text, meta: userMeta, createdAt: now).insert(db)
+                try ChatMessage(id: next, threadId: threadId, role: .assistant, content: "", meta: streaming,
+                                createdAt: now + 1).insert(db)
+                try db.execute(sql: "UPDATE thread SET updatedAt = ? WHERE id = ?", arguments: [now, threadId])
+            }
+        } catch {
+            log("Couldn't split the reply for live input \(uuid): \(error.localizedDescription)")
+            return
+        }
+        state.text = ""
+        state.steps = []
+        entry.messageId = next
+        entry.flusher = Flusher(database: database, messageId: next, meta: streaming)
+        emit(.inputDelivered(threadId: threadId, inputId: uuid, previousMessageId: previous, messageId: next))
     }
 
     /// Reads the rest of a finished Claude run's output for its `prompt_suggestion`, then lets the CLI exit
@@ -775,7 +922,8 @@ extension RunQueue {
 actor Flusher {
     private let database: AppDatabase
     private let messageId: String
-    private let meta: MessageMeta
+    /// The streaming reply's meta (run, model, provider), which a reply continued after Send Now keeps.
+    let meta: MessageMeta
     private var pending: (String, [Step], [PlanItem]?)?
     private var timer: Task<Void, Never>?
     private var lastWrite: ContinuousClock.Instant?

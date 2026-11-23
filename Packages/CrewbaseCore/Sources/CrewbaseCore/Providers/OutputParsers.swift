@@ -79,6 +79,9 @@ public struct RunState: Sendable {
     public var resultSeen = false
     /// The CLI's own next-prompt suggestion (Claude Code's `prompt_suggestion`, PRD 7.24).
     public var promptSuggestion: String?
+    /// `result` events seen in this process. A message sent while Claude works can start another turn in
+    /// the same process (PRD 7.25); its usage adds up, while `total_cost_usd` is already the running total.
+    public var turns = 0
     var seenToolIds = Set<String>()
     /// Claude TaskCreate calls waiting for their result, which carries the new task's id: tool use id → plan index.
     var pendingTaskCreates: [String: Int] = [:]
@@ -93,6 +96,8 @@ public enum ParserOutput: Sendable, Equatable {
     case step(Step)
     /// The whole plan after a change.
     case plan([PlanItem])
+    /// Claude read a user message from stdin (`--replay-user-messages` echoes it with its `uuid`).
+    case userInput(String)
 }
 
 /// Turns CLI stdout lines into text deltas, steps, usage and session ids.
@@ -284,6 +289,12 @@ public struct ClaudeStreamParser: OutputParser {
         case "user":
             guard !isSubAgent else { break }
             ClaudePlanTools.applyResult(event: ev, to: &state)
+            if let uuid = ev["uuid"] as? String, let message = ev["message"] as? JSONObject,
+               let content = message["content"] as? [JSONObject],
+               content.contains(where: { $0["type"] as? String == "text" }),
+               !content.contains(where: { $0["type"] as? String == "tool_result" }) {
+                out.append(.userInput(uuid))
+            }
         case "rate_limit_event":
             guard let info = ev["rate_limit_info"] as? JSONObject,
                   let windows = info["unifiedWindows"] as? JSONObject else { break }
@@ -300,10 +311,18 @@ public struct ClaudeStreamParser: OutputParser {
             state.costUsd = (ev["total_cost_usd"] as? NSNumber)?.doubleValue ?? 0
             let u = ev["usage"] as? JSONObject ?? [:]
             let cacheWrite = int(u["cache_creation_input_tokens"])
-            state.usage = TokenUsage(input: int(u["input_tokens"]) + cacheWrite,
-                                     output: int(u["output_tokens"]),
-                                     cacheRead: int(u["cache_read_input_tokens"]),
-                                     cacheWrite: cacheWrite)
+            let usage = TokenUsage(input: int(u["input_tokens"]) + cacheWrite,
+                                   output: int(u["output_tokens"]),
+                                   cacheRead: int(u["cache_read_input_tokens"]),
+                                   cacheWrite: cacheWrite)
+            if state.turns == 0 {
+                state.usage = usage
+            } else {
+                state.usage = TokenUsage(input: state.usage.input + usage.input, output: state.usage.output + usage.output,
+                                         cacheRead: state.usage.cacheRead + usage.cacheRead,
+                                         cacheWrite: state.usage.cacheWrite + usage.cacheWrite)
+            }
+            state.turns += 1
             if ev["is_error"] as? Bool == true {
                 state.error = (ev["result"] as? String) ?? (ev["subtype"] as? String) ?? "Claude error"
             }

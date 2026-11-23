@@ -195,9 +195,11 @@ private struct UserBubble: View {
             Spacer(minLength: compact ? 36 : 80)
             VStack(alignment: .leading, spacing: 7) {
                 if let reply = message.meta.replyTo { ReplyQuote(ref: reply, textColor: textColor.opacity(0.75)) }
-                if !files.isEmpty {
+                // Images show above the bubble; only other files get a chip (PRD 7.25).
+                let others = files.filter { AttachmentKind.of($0.path) != .image }
+                if !others.isEmpty {
                     FlowRow(spacing: 5) {
-                        ForEach(files, id: \.self) { url in
+                        ForEach(others, id: \.self) { url in
                             FileChip(name: url.lastPathComponent,
                                      symbol: AttachmentKind.of(url.path) == .image ? "photo" : "doc",
                                      size: Self.size(url))

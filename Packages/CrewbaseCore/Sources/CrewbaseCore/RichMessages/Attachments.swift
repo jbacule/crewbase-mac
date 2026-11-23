@@ -1,6 +1,81 @@
 import Foundation
 
 /// ⌘V images (PRD 7.3.6): saved straight into the agent's `uploads/` as `pasted-<timestamp>.png`.
+/// What ⌘V in a composer does with the pasteboard (PRD 7.25).
+public enum PasteChoice: Sendable, Equatable {
+    /// Files copied in Finder attach as they are.
+    case files
+    /// Image data (a screenshot, an image from Preview or a browser) is saved as a pasted PNG.
+    case image
+    /// Everything else pastes as text, as the text view always did.
+    case text
+}
+
+public enum PasteDecision {
+    /// Pasteboard type identifiers that carry image data.
+    public static let imageTypes: Set<String> = ["public.png", "public.tiff", "public.jpeg", "public.heic",
+                                                 "com.compuserve.gif", "NeXT TIFF v4.0 pasteboard type",
+                                                 "Apple PNG pasteboard type"]
+
+    /// `types` are the pasteboard's types, `string` its plain text. An image wins when there's no text, or
+    /// when the text is only the image's address (a browser's Copy Image); real text (a document that also
+    /// puts a picture of the selection on the pasteboard) stays text.
+    public static func decide(types: [String], hasFileURLs: Bool, string: String?) -> PasteChoice {
+        if hasFileURLs { return .files }
+        guard types.contains(where: imageTypes.contains) else { return .text }
+        let text = string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if text.isEmpty || isLink(text) { return .image }
+        return .text
+    }
+
+    /// One web, data or file address and nothing else.
+    static func isLink(_ text: String) -> Bool {
+        guard !text.contains(where: \.isWhitespace) else { return false }
+        let lower = text.lowercased()
+        return ["http://", "https://", "file://", "data:image/"].contains { lower.hasPrefix($0) }
+    }
+}
+
+/// `[Image #N]` in a composer's text, as Claude Code's CLI shows a pasted image (PRD 7.25): N is the image's
+/// place among the message's images, so the agent knows which file each mention means.
+public enum ImageTokens {
+    public static func token(_ number: Int) -> String { "[Image #\(number)]" }
+
+    /// The token to insert at the caret: a space before it unless the caret starts a word, one after it.
+    public static func insertion(_ number: Int, after previous: Character?) -> String {
+        let lead = previous.map { $0.isWhitespace ? "" : " " } ?? ""
+        return lead + token(number) + " "
+    }
+
+    /// The numbers mentioned in `text`, in order of first mention.
+    public static func numbers(in text: String) -> [Int] {
+        var seen: [Int] = []
+        for match in text.matches(of: #/\[Image #(\d+)\]/#) {
+            if let n = Int(match.1), !seen.contains(n) { seen.append(n) }
+        }
+        return seen
+    }
+
+    /// Image `number` was removed: its mentions go (with one space beside each) and later images move up.
+    public static func removing(_ number: Int, from text: String) -> String {
+        var out = text.replacing(token(number) + " ", with: "").replacing(" " + token(number), with: "")
+            .replacing(token(number), with: "")
+        for n in (number + 1)...max(number + 1, (numbers(in: out).max() ?? 0)) {
+            out = out.replacing(token(n), with: token(n - 1))
+        }
+        return out
+    }
+
+    /// For the prompt only: which file each mentioned image is (`images` are the message's image paths in
+    /// order). Nil when the text mentions none.
+    public static func promptNote(for text: String, images: [String]) -> String? {
+        let lines = numbers(in: text).filter { $0 >= 1 && $0 <= images.count }.sorted()
+            .map { "\(token($0)) is \(images[$0 - 1])" }
+        guard !lines.isEmpty else { return nil }
+        return "Images mentioned above: " + lines.joined(separator: "; ") + "."
+    }
+}
+
 public enum PastedImage {
     public static let prefix = "pasted-"
 

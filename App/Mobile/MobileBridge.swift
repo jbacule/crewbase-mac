@@ -465,6 +465,14 @@ final class MobileBridge {
         case let .plan(threadId, messageId, items):
             let plan = AppModel.mobilePlan(items)
             for (s, ref) in targets(threadId) { send(.runPlan(chat: ref, messageId: messageId, items: plan), to: s) }
+        case let .inputDelivered(threadId, _, previous, messageId):
+            // Send Now split the reply: the first part is done and a new one streams (older phones too). The
+            // person's message arrives with the message diff.
+            guard previous != messageId, let agentId = model.busyThreads[threadId] else { break }
+            for (s, ref) in targets(threadId) {
+                send(.runFinished(chat: ref, messageId: previous, error: nil), to: s)
+                send(.runStarted(chat: ref, messageId: messageId, agentId: agentId), to: s)
+            }
         case .queued, .suggestion:
             // A suggestion reaches phones through the reply's saved meta (MMessage.suggestion).
             break

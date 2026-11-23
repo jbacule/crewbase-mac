@@ -35,7 +35,7 @@ struct ChannelChatView: View {
                                 .frame(maxWidth: 760)
                                 .padding(.horizontal, 24)
                         }
-                        Composer(name: summary.channel.name, attachmentKey: nil, text: $draft, config: ComposerConfig(
+                        Composer(name: summary.channel.name, attachmentKey: nil, text: $draft, config: channelConfig(ComposerConfig(
                             threadId: nil, focusToken: model.composerFocusToken, error: model.channelError,
                             allowsAttachments: false,
                             send: { model.sendToChannel($0, channelId: channelId) },
@@ -55,7 +55,7 @@ struct ChannelChatView: View {
                                 highlighted = (min(highlighted, list.count - 1) + (up ? list.count - 1 : 1)) % list.count
                                 return true
                             },
-                            nextPromptKey: NextPromptKey.channel(channelId)))
+                            nextPromptKey: NextPromptKey.channel(channelId)), channelId: channelId))
                     }
                 }
             }
@@ -72,6 +72,12 @@ struct ChannelChatView: View {
             ContentUnavailableView("Channel Not Found", systemImage: "number",
                                    description: Text("It may have been deleted."))
         }
+    }
+
+    private func channelConfig(_ base: ComposerConfig, channelId: String) -> ComposerConfig {
+        var config = base
+        model.configureChannelQueue(&config, channelId: channelId)
+        return config
     }
 
     private func accept(_ item: MentionSuggestion) {
