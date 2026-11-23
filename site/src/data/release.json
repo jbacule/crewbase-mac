@@ -1,13 +1,13 @@
 {
-  "version": "0.2.0",
+  "version": "0.3.0",
   "date": "2026-11-23",
   "minimumSystem": "macOS 14 Sonoma or later",
   "architectures": [
     "Apple silicon",
     "Intel"
   ],
-  "downloadUrl": "https://crewbase.jbacule.com/download/0.2.0",
-  "sha256": "947547e39b370edef54ae651110c320e6eaee33bfdfda5ee8b4d51d66608e835",
-  "size": "20.8 MB",
-  "notes": "2 new features, including: add versioned releases, r2 downloads and update checks."
+  "downloadUrl": "https://crewbase.jbacule.com/download/0.3.0",
+  "sha256": "43c28d4f716bccf5956de8483c3f9ed8a81e0c807dada3ff8356f5421f81830f",
+  "size": "22.4 MB",
+  "notes": "1 new feature and 1 fix, including: add on-device speech to text and voice settings."
 }
