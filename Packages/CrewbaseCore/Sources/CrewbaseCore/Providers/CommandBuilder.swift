@@ -19,6 +19,8 @@ public struct RunCommandInput: Sendable {
     /// Absolute paths of attached raster images. Codex gets them as `-i`; Claude reads them from the
     /// paths listed in the prompt.
     public var images: [String] = []
+    /// Claude: `--prompt-suggestions`, so the CLI writes its own next-prompt suggestion after the reply.
+    public var promptSuggestions = false
 
     public init(agent: Agent, prompt: String, systemPrompt: String, resumeId: String?, workspace: String,
                 history: [(role: MessageRole, content: String)] = [], useMyClaudeSetup: Bool = false,
@@ -73,6 +75,7 @@ public enum CommandBuilder {
             let deny = input.excludedDirs.flatMap(FolderAccess.claudeDenyRules(for:))
             if !deny.isEmpty { args += ["--disallowedTools"] + deny }
             if let resume = input.resumeId { args += ["--resume", resume] }
+            if input.promptSuggestions { args.append("--prompt-suggestions") }
             return args
 
         case .codex:

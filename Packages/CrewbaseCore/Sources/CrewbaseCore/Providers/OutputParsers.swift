@@ -74,6 +74,11 @@ public struct RunState: Sendable {
     public var rateLimit: RateLimitSnapshot?
     /// The latest plan the agent keeps with its todo tool.
     public var plan: [PlanItem]?
+    /// Claude's `result` event arrived: the reply is complete, though the CLI may still write a
+    /// `prompt_suggestion` before it exits.
+    public var resultSeen = false
+    /// The CLI's own next-prompt suggestion (Claude Code's `prompt_suggestion`, PRD 7.24).
+    public var promptSuggestion: String?
     var seenToolIds = Set<String>()
     /// Claude TaskCreate calls waiting for their result, which carries the new task's id: tool use id → plan index.
     var pendingTaskCreates: [String: Int] = [:]
@@ -306,6 +311,9 @@ public struct ClaudeStreamParser: OutputParser {
             if state.text.isEmpty, let result = ev["result"] as? String, state.error == nil {
                 state.append(result, &out)
             }
+            state.resultSeen = true
+        case "prompt_suggestion":
+            if let text = nonEmpty(ev["suggestion"]) { state.promptSuggestion = text }
         default:
             break
         }

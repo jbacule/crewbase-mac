@@ -141,6 +141,8 @@ public struct ChannelMessageMeta: Codable, Sendable, Hashable {
     public var codingThreadId: String?
     /// Which round of the lead's review this row belongs to.
     public var handoffRound: Int?
+    /// `agent` rows: the suggested next prompt for the channel (PRD 7.24), on its latest reply.
+    public var suggestion: String?
 
     public init(runId: String? = nil, model: String? = nil, provider: ProviderID? = nil, status: RunStatus? = nil,
                 error: String? = nil, errorDetail: String? = nil, durationMs: Int64? = nil, steps: [Step]? = nil,

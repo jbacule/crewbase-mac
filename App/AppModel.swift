@@ -392,7 +392,8 @@ final class AppModel {
             let maxRuns = (try? db.setting(SettingKey.maxConcurrentRuns, as: Int.self)).flatMap { $0 } ?? 0
             let whisper = WhisperEngine(modelsDir: SpeechSettings.modelsDir(db.paths))
             let queue = RunQueue(database: db, detector: detector, secrets: secrets, maxConcurrent: maxRuns,
-                                 toolServer: toolServer, transcriber: SettingsTranscriber(database: db, whisper: whisper))
+                                 toolServer: toolServer, transcriber: SettingsTranscriber(database: db, whisper: whisper),
+                                 suggestsNextPrompts: true)
             self.queue = queue
             speech.load(db, whisper: whisper)
             log.info("Database open at \(db.paths.databaseURL.path, privacy: .public)")

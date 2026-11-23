@@ -13,11 +13,13 @@ public enum RunEvent: Sendable, Equatable {
     /// The run's plan changed; `items` is the whole plan, in order.
     case plan(threadId: String, messageId: String, items: [PlanItem])
     case finished(threadId: String, agentId: String, messageId: String, status: RunStatus, error: String?)
+    /// A finished reply's suggested next prompt (PRD 7.24), saved on the reply's meta too.
+    case suggestion(threadId: String, messageId: String, text: String)
 
     public var threadId: String {
         switch self {
         case let .queued(t, _), let .started(t, _, _, _), let .delta(t, _, _), let .step(t, _, _),
-             let .plan(t, _, _),
+             let .plan(t, _, _), let .suggestion(t, _, _),
              let .finished(t, _, _, _, _): t
         }
     }
@@ -89,11 +91,17 @@ public actor RunQueue {
     private var forcedLimits: Set<String> = []
     /// 0 means no limit.
     private var maxConcurrent: Int
+    /// Claude CLIs still writing a finished reply's suggestion, by thread; the thread's next run stops its
+    /// own so two processes never share a session.
+    private var suggestionProcesses: [String: RunningProcess] = [:]
+    /// Next prompt suggestions (PRD 7.24) as Settings allow; the app turns them on, tests opt in.
+    private let suggestsNextPrompts: Bool
 
     /// `toolServer` is how Claude runs start Crewbase's MCP tool server; nil runs without memory tools.
     public init(database: AppDatabase, detector: ProviderDetector, secrets: any SecretStore = KeychainStore(),
                 maxConcurrent: Int = 0, toolServer: ToolServerLaunch? = nil,
-                transcriber: (any FileTranscriber)? = nil) {
+                transcriber: (any FileTranscriber)? = nil, suggestsNextPrompts: Bool = false) {
+        self.suggestsNextPrompts = suggestsNextPrompts
         self.database = database
         self.transcriber = transcriber
         self.detector = detector
@@ -312,6 +320,8 @@ public actor RunQueue {
         var skills: [Skill]
         var toolServerAvailable: Bool
         var forced = false
+        /// Reads Claude's `prompt_suggestion` after the reply finished; nil when none was asked for.
+        var suggestionTail: Task<String?, Never>?
     }
 
     private func execute(_ job: Job, entry: Active) async throws -> RunResult {
@@ -321,6 +331,7 @@ public actor RunQueue {
             throw RunQueueError.agentNotFound
         }
         guard let thread = try database.thread(id: job.threadId) else { throw RunQueueError.threadNotFound }
+        suggestionProcesses.removeValue(forKey: thread.id)?.terminate()
 
         // Backup models (PRD 7.3.4): a backup picked on the limit card, or one still in use.
         var backupState: ActiveBackup?
@@ -346,6 +357,8 @@ public actor RunQueue {
         let resumeId = backupState.map { $0.sessions[thread.id] } ?? ownResume
 
         let firstAccount = try database.resolveAccount(for: runAgent)
+        // Next prompt suggestions (PRD 7.24): only for the person's own chats.
+        let suggests = suggestsNextPrompts && job.source == .chat && !job.ephemeral && database.nextPromptSettings().isOn(agentId: agent.id)
         let spaceName = try agent.spaceId.flatMap { try database.space(id: $0)?.name }
         // Side Questions count as chat in Usage (older builds sharing the database don't know "side").
         let run = RunRecord(agentId: agent.id, spaceId: agent.spaceId, threadId: thread.id, accountId: firstAccount?.id,
@@ -364,7 +377,7 @@ public actor RunQueue {
 
         var attempt = await runAttempt(agent: runAgent, account: firstAccount, thread: thread, prompt: job.prompt,
                                        resume: resumeId, messageId: messageId, meta: streamingMeta, entry: entry,
-                                       allowForcedLimit: backupState == nil, images: job.images)
+                                       allowForcedLimit: backupState == nil, images: job.images, suggests: suggests)
         var errorText = Self.failure(attempt)
         var limitNotice: LimitNotice?
 
@@ -409,7 +422,7 @@ public actor RunQueue {
                 attempt = await runAttempt(agent: runAgent, account: account, thread: thread,
                                            prompt: note + "\n\n" + job.prompt, resume: nil, messageId: messageId,
                                            meta: meta, entry: entry, allowForcedLimit: false, carry: attempt.state,
-                                           images: job.images)
+                                           images: job.images, suggests: suggests)
                 errorText = Self.failure(attempt)
             }
         }
@@ -489,6 +502,13 @@ public actor RunQueue {
         }
         emit(.finished(threadId: thread.id, agentId: agent.id, messageId: messageId, status: finalStatus,
                        error: errorText))
+        if suggests, finalStatus == .done, limitNotice == nil, !trimmed.isEmpty {
+            let tail = attempt.suggestionTail
+            Task { await self.suggestNext(agent: finalAgent, owner: agent, thread: thread, messageId: messageId,
+                                          reply: finalText, cli: tail) }
+        } else {
+            attempt.suggestionTail?.cancel()
+        }
         return RunResult(text: finalText, status: finalStatus, runId: run.id, error: errorText)
     }
 
@@ -496,12 +516,16 @@ public actor RunQueue {
     /// `carry` keeps the text and steps of an earlier attempt that a backup continues.
     private func runAttempt(agent: Agent, account: Account?, thread: ChatThread, prompt: String, resume: String?,
                             messageId: String, meta: MessageMeta, entry: Active, allowForcedLimit: Bool,
-                            carry: RunState? = nil, images: [String] = []) async -> Attempt {
+                            carry: RunState? = nil, images: [String] = [], suggests: Bool = false) async -> Attempt {
         let provider = agent.provider
         let status = await detector.status(provider)
         var env = RunEnvironment.assemble(base: await detector.runEnvironment(), provider: provider,
                                           account: account, apiKey: secrets.apiKey(for: provider),
                                           agentId: agent.id, vault: database.vaultValues(secrets: secrets))
+        // Claude Code writes its own next-prompt suggestion after `result` when asked (2.1.330: the flag and
+        // the variable together; it skips a chat's first turn).
+        let cliSuggests = suggests && provider == .claude
+        if cliSuggests { env["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"] = "1" }
         let workspace = agent.workspaceDir
         try? FileManager.default.createDirectory(atPath: workspace, withIntermediateDirectories: true)
         // Shared (`~/Crewbase/Shared`) is created on demand; added folders that no longer exist are skipped.
@@ -559,6 +583,7 @@ public actor RunQueue {
                 history: history, useMyClaudeSetup: settings.useMyClaudeSetup, mcpConfig: mcpConfig,
                 addedDirs: addedDirs, excludedDirs: excludedDirs)
             input.images = images
+            input.promptSuggestions = cliSuggests
             return CommandBuilder.arguments(for: input)
         }
 
@@ -580,18 +605,21 @@ public actor RunQueue {
             result.state.error = startError
         } else if !entry.stopped, let path = status.path {
             let flusher = Flusher(database: database, messageId: messageId, meta: meta)
-            (result.state, result.exitCode, result.stderr) = await runProcess(
+            (result.state, result.exitCode, result.stderr, result.suggestionTail) = await runProcess(
                 path: path, args: arguments(resume: resume), env: env, workspace: runDir, provider: provider,
-                initial: result.state, threadId: thread.id, messageId: messageId, entry: entry, flusher: flusher)
+                initial: result.state, threadId: thread.id, messageId: messageId, entry: entry, flusher: flusher,
+                handOffAfterResult: cliSuggests)
             // A saved Claude session can disappear (e.g. its folder moved); start the chat fresh instead.
             if resume != nil, !entry.stopped, Self.trimmed(result.state.text) == Self.trimmed(carry?.text ?? ""),
                (result.stderr + (result.state.error ?? "")).localizedCaseInsensitiveContains("no conversation found") {
                 result.resumeUsed = nil
                 var fresh = carry ?? RunState()
                 fresh.sessionId = nil
-                (result.state, result.exitCode, result.stderr) = await runProcess(
+                result.suggestionTail?.cancel()
+                (result.state, result.exitCode, result.stderr, result.suggestionTail) = await runProcess(
                     path: path, args: arguments(resume: nil), env: env, workspace: runDir, provider: provider,
-                    initial: fresh, threadId: thread.id, messageId: messageId, entry: entry, flusher: flusher)
+                    initial: fresh, threadId: thread.id, messageId: messageId, entry: entry, flusher: flusher,
+                    handOffAfterResult: cliSuggests)
             }
             await flusher.cancel()
         }
@@ -619,9 +647,13 @@ public actor RunQueue {
 extension RunQueue {
     /// Runs one CLI process to the end, streaming its output as run events. `initial` holds what an
     /// earlier attempt already wrote (a backup continuing the same reply).
+    /// With `handOffAfterResult`, a successful Claude `result` ends the run at once: the CLI keeps going to
+    /// write its `prompt_suggestion`, which the returned task reads (at most `NextPrompt.cliWait` seconds),
+    /// so the suggestion never holds the reply up.
     private func runProcess(path: String, args: [String], env: [String: String], workspace: String,
                             provider: ProviderID, initial: RunState, threadId: String, messageId: String,
-                            entry: Active, flusher: Flusher) async -> (RunState, Int32, String) {
+                            entry: Active, flusher: Flusher,
+                            handOffAfterResult: Bool = false) async -> (RunState, Int32, String, Task<String?, Never>?) {
         var state = initial
         state.error = nil
         do {
@@ -638,8 +670,16 @@ extension RunQueue {
                 return tail
             }
             let parser = Parsers.parser(for: provider)
-            for await line in ProcessRunner.lines(stdout) {
+            let source = LineSource(stdout)
+            while let line = await source.next() {
                 let outputs = parser.consume(line, into: &state)
+                if handOffAfterResult, state.resultSeen, state.error == nil, !entry.stopped {
+                    for case .delta(let text) in outputs { emit(.delta(threadId: threadId, messageId: messageId, text: text)) }
+                    await flusher.update(text: state.text, steps: state.steps, plan: state.plan)
+                    suggestionProcesses[threadId] = process
+                    // The stderr task keeps draining until the CLI exits; only failed runs read it.
+                    return (state, 0, "", Self.suggestionTail(source: source, process: process, parser: parser, state: state))
+                }
                 guard !outputs.isEmpty else { continue }
                 for output in outputs {
                     switch output {
@@ -654,11 +694,71 @@ extension RunQueue {
                 await flusher.update(text: state.text, steps: state.steps, plan: state.plan)
             }
             let code = await process.waitForExit()
-            return (state, code, await stderrTask.value)
+            return (state, code, await stderrTask.value, nil)
         } catch {
             state.error = error.localizedDescription
-            return (state, -1, "")
+            return (state, -1, "", nil)
         }
+    }
+
+    /// Reads the rest of a finished Claude run's output for its `prompt_suggestion`, then lets the CLI exit
+    /// (or stops it after `NextPrompt.cliWait` seconds).
+    private static func suggestionTail(source: LineSource, process: RunningProcess, parser: any OutputParser,
+                                       state: RunState) -> Task<String?, Never> {
+        let timer = Task {
+            try await Task.sleep(for: .seconds(NextPrompt.cliWait))
+            process.terminate()
+        }
+        return Task.detached {
+            var state = state
+            while let line = await source.next() {
+                _ = parser.consume(line, into: &state)
+                if state.promptSuggestion != nil { break }
+            }
+            timer.cancel()
+            // Nothing else to read; the CLI exits on its own once it wrote the suggestion.
+            Task.detached { while await source.next() != nil {} }
+            return state.promptSuggestion
+        }
+    }
+
+    /// After a finished chat reply: the CLI's own suggestion if it wrote one, else one fast-model call.
+    /// Saved on the reply and emitted, unless the chat moved on meanwhile.
+    private func suggestNext(agent: Agent, owner: Agent, thread: ChatThread, messageId: String, reply: String,
+                             cli: Task<String?, Never>?) async {
+        var text = NextPrompt.clean(await cli?.value)
+        if cli != nil, !isBusy(threadId: thread.id) { suggestionProcesses[thread.id] = nil }
+        let fromCLI = text != nil
+        if text == nil {
+            guard !isBusy(threadId: thread.id) else { return }
+            let messages = (try? database.messages(threadId: thread.id)) ?? []
+            let lastRequest = messages.last { $0.role == .user }?.content ?? ""
+            let repo = NextPromptRepo.read(thread: thread)
+            var caller = agent
+            caller.id = owner.id
+            caller.spaceId = owner.spaceId
+            text = await NextPromptService(database: database, detector: detector, secrets: secrets)
+                .suggest(agent: caller, threadId: thread.id,
+                         request: NextPromptRequest(lastRequest: lastRequest, reply: reply, repo: repo))
+        }
+        guard let text, !isBusy(threadId: thread.id) else { return }
+        do {
+            let saved = try await database.writer.write { db -> Bool in
+                // Only the chat's latest reply carries a suggestion.
+                guard var message = try ChatMessage.fetchOne(db, key: messageId),
+                      let last = try ChatMessage.filter(Column("threadId") == thread.id)
+                          .order(Column("createdAt").desc).fetchOne(db),
+                      last.id == messageId else { return false }
+                message.meta.suggestion = text
+                try message.update(db)
+                return true
+            }
+            guard saved else { return }
+        } catch {
+            return
+        }
+        log("Suggestion for thread \(thread.id) from \(fromCLI ? "cli" : "fast model")")
+        emit(.suggestion(threadId: thread.id, messageId: messageId, text: text))
     }
 
     /// The text behind "Show Details": the error plus the last 40 lines of stderr.
