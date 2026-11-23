@@ -172,7 +172,10 @@ PR_URL="$(gh pr create --base main --head "$BRANCH" --title "chore(release): $VE
   --body "Release $VERSION: version bump (project.yml) and website data. Built, notarized and stapled by scripts/publish-release.sh.")"
 note "$PR_URL"
 BRANCH_HEAD="$(git rev-parse HEAD)"
-gh pr merge "$PR_URL" --squash --delete-branch --subject "chore(release): $VERSION" >/dev/null
+# No --delete-branch: gh would then check out main locally, which fails when main is checked out in
+# another worktree. The remote branch is deleted below instead.
+gh pr merge "$PR_URL" --squash --subject "chore(release): $VERSION" >/dev/null
+git push --quiet origin --delete "$BRANCH" || note "couldn't delete origin/$BRANCH; delete it by hand"
 git fetch --quiet origin main
 MERGED="$(git rev-parse origin/main)"
 # The tag must hold exactly what was built (main may not have moved in between).
