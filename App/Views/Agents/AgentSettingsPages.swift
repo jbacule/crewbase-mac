@@ -428,7 +428,7 @@ struct FoldersPage: View {
             CBCard {
                 FolderRow(title: String(localized: "Workspace"), path: agent.workspaceDir, onRemove: nil)
                 CBDivider()
-                FolderRow(title: String(localized: "Shared"), path: model.database?.paths.sharedDir.path ?? "~/\(AppEnvironment.current.folderName)/Shared",
+                FolderRow(title: String(localized: "Shared"), path: model.database?.paths.sharedDir.path ?? "\(AppInstance.current.workspaceDisplayPath)/Shared",
                           onRemove: nil)
             }
             PageSection(title: String(localized: "Added"))

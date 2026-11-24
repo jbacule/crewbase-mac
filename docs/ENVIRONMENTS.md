@@ -16,6 +16,29 @@ Crewbase has two environments so you can build and try changes without touching 
 
 Both can run at the same time. A Dev phone pairs only with Crewbase Dev, and the TestFlight app only with stable.
 
+## One Crewbase Dev per Worktree
+
+A Debug build made inside a Claude Code worktree (`.claude/worktrees/<name>/`) is its own Dev instance, so agents in different worktrees can each run their Dev build at the same time instead of waiting for one another:
+
+| | Default Dev | Worktree Dev (`<name>`) |
+|---|---|---|
+| Bundle ID | `app.crewbase.mac.dev` | `app.crewbase.mac.dev.<name>` (so its own UserDefaults and notifications) |
+| Menu bar name | Crewbase Dev | Crewbase Dev (`<name>`) |
+| Data | `~/Library/Application Support/Crewbase Dev/` | `~/Library/Application Support/Crewbase Dev Instances/<name>/` |
+| Agent folders | `~/Crewbase Dev/` | `~/Crewbase Dev Instances/<name>/` |
+| Keychain service | `app.crewbase.mac.dev` | `app.crewbase.mac.dev.<name>` (its own relay room and pairing identity) |
+| Distributed notifications | `app.crewbase.mac.dev.…` | `app.crewbase.mac.dev.<name>.…` |
+
+The product is still `build/Build/Products/Debug/Crewbase Dev.app`, so launch commands don't change. `<name>` is the worktree folder's name, lowercased, with anything other than letters, digits and hyphens turned into a hyphen. The tool server and the permission hook run the same binary, so they find the same instance.
+
+- Builds in the main checkout, and stable Release builds, are unchanged.
+- Elsewhere (for example `../crewbase-mac-<name>`), add `CREWBASE_INSTANCE=<name>` to the `xcodebuild` line. `CREWBASE_INSTANCE=` (empty) builds the shared default Dev from a worktree.
+- A new instance starts empty. Seed it from stable with `scripts/dev-seed.sh --instance <name>`; other Dev instances can keep running.
+- Still shared: the webhook port (4317; the second app shows it as in use, and Settings › General › Webhooks picks another), global shortcuts (first app wins), and the `crewbase-dev://` link scheme.
+- Remove an old instance by deleting its two folders and, if you want, its `app.crewbase.mac.dev.<name>` Keychain items.
+
+How it works: project.yml sets `CREWBASE_INSTANCE` from `$(SRCROOT)` when its parent folder is `worktrees`, and the Info.plist key `CrewbaseInstance` carries it into the app, where `AppInstance.current` (CrewbaseCore) reads it.
+
 ## How It Works
 
 The build sets `CREWBASE_ENVIRONMENT` (`stable` for Release, `dev` for Debug) in `project.yml`, and the Info.plist key `CrewbaseEnvironment` carries it into the app. `AppEnvironment.current` (CrewbaseCore) reads it and drives the data folders (`AppPaths.standard`), Keychain services, notification names and folder labels. On iOS, `PairingOffer.appScheme` reads the same key. A build without the key is stable, as are the tests.

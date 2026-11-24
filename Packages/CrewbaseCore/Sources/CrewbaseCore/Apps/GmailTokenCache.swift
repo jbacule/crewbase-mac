@@ -38,7 +38,7 @@ public enum GmailTokenScope {
 
 public struct KeychainGmailTokenCache: GmailTokenCache {
     /// Not `KeychainStore.service`: access tokens live apart from every other secret.
-    public static let service = AppEnvironment.current.namespaced("app.crewbase.mac.gmail-access-tokens")
+    public static let service = AppInstance.current.namespaced("app.crewbase.mac.gmail-access-tokens")
 
     public init() {}
 

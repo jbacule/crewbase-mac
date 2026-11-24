@@ -116,7 +116,7 @@ private struct MoveAgentSheet: View {
         let target = model.space(id: spaceId)
         let from = agent.flatMap { model.space(for: $0) }
         let targetName = target?.name ?? String(localized: "Personal")
-        let folder = "~/\(AppEnvironment.current.folderName)/\(target?.slug ?? WorkspacePaths.personalFolder)/"
+        let folder = "\(AppInstance.current.workspaceDisplayPath)/\(target?.slug ?? WorkspacePaths.personalFolder)/"
         CBSheetPanel(title: String(localized: "Move to \(targetName)"), width: 460, close: { model.mainSheet = nil }) {
             if let agent {
                 HStack(spacing: 10) {
@@ -202,7 +202,7 @@ struct NewSpaceSheet: View {
             CBFieldLabel(title: String(localized: "Color")) {
                 CBSwatchPicker(selection: $color, colors: Space.swatches)
             }
-            Text(verbatim: "Folder: ~/\(AppEnvironment.current.folderName)/\(slug)/").font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.faint)
+            Text(verbatim: "Folder: \(AppInstance.current.workspaceDisplayPath)/\(slug)/").font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.faint)
         } footer: {
             Button("Cancel", action: close).buttonStyle(.cbGhost)
             Button("Create Space", action: create)

@@ -77,7 +77,7 @@ private struct SpaceSettingsPage: View {
                         CBSectionLabel(String(localized: "Folder"))
                         CBCard {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text(verbatim: "~/\(AppEnvironment.current.folderName)/\(space.slug)/")
+                                Text(verbatim: "\(AppInstance.current.workspaceDisplayPath)/\(space.slug)/")
                                     .font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Theme.text)
                                     .lineLimit(2).textSelection(.enabled)
                                 Button(String(localized: "Reveal in Finder")) {
@@ -330,7 +330,7 @@ struct DeleteSpaceSheet: View {
             Text("Delete \(space.name)?").font(.system(size: 14, weight: .medium))
             Text(count == 0
                  ? String(localized: "Its brief and shared memories are deleted. Its empty folder is removed.")
-                 : String(localized: "\(space.name) still has \(count) agent(s). Move them to Personal first; their folders move to ~/\(AppEnvironment.current.folderName)/Personal/ and their chats stay."))
+                 : String(localized: "\(space.name) still has \(count) agent(s). Move them to Personal first; their folders move to \(AppInstance.current.workspaceDisplayPath)/Personal/ and their chats stay."))
                 .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if let error { Text(error).font(.system(size: 12)).foregroundStyle(Theme.error) }
