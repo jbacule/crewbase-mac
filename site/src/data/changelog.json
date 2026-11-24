@@ -2,6 +2,41 @@
   "$comment": "Newest first. scripts/publish-release.sh adds each release from its Conventional Commit subjects.",
   "releases": [
     {
+      "version": "0.5.0",
+      "date": "2026-11-24",
+      "summary": "2 new features, including: add auto mode with crewbase's permission hook.",
+      "changes": [
+        {
+          "pr": 73,
+          "type": "feat",
+          "scope": "coding",
+          "title": "add auto mode with crewbase's permission hook",
+          "date": "2026-11-24"
+        },
+        {
+          "pr": 72,
+          "type": "feat",
+          "scope": null,
+          "title": "send now for queued messages and pasted images (phase 22)",
+          "date": "2026-11-24"
+        },
+        {
+          "pr": 70,
+          "type": "chore",
+          "scope": "ios",
+          "title": "bump build number to 8",
+          "date": "2026-11-24"
+        },
+        {
+          "pr": 69,
+          "type": "docs",
+          "scope": "prd",
+          "title": "add phase 22 send now for queued messages",
+          "date": "2026-11-24"
+        }
+      ]
+    },
+    {
       "version": "0.4.0",
       "date": "2026-11-24",
       "summary": "2 new features, including: add auto mode and ask less for everyday commands.",

@@ -1,13 +1,13 @@
 {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "date": "2026-11-24",
   "minimumSystem": "macOS 14 Sonoma or later",
   "architectures": [
     "Apple silicon",
     "Intel"
   ],
-  "downloadUrl": "https://crewbase.jbacule.com/download/0.4.0",
-  "sha256": "0a54051782098e9713df880dd62e884068f723bbc07e4d24c366ab72de0e4bac",
-  "size": "22.5 MB",
-  "notes": "2 new features, including: add auto mode and ask less for everyday commands."
+  "downloadUrl": "https://crewbase.jbacule.com/download/0.5.0",
+  "sha256": "5f9f14c2cd439cdc686eacf8660a05e415346c364e648d59894b1178ce426ef2",
+  "size": "22.7 MB",
+  "notes": "2 new features, including: add auto mode with crewbase's permission hook."
 }
