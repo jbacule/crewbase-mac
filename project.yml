@@ -44,11 +44,12 @@ targets:
     info:
       path: App/Resources/Info.plist
       properties:
-        CFBundleName: $(PRODUCT_NAME)
-        CFBundleDisplayName: $(PRODUCT_NAME)
+        CFBundleName: $(CREWBASE_DISPLAY_NAME)
+        CFBundleDisplayName: $(CREWBASE_DISPLAY_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CrewbaseEnvironment: $(CREWBASE_ENVIRONMENT)
+        CrewbaseInstance: $(CREWBASE_INSTANCE_ID)
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: "14.0"
         NSHumanReadableCopyright: ""
@@ -73,6 +74,9 @@ targets:
         # Mac build number (CFBundleVersion); scripts/publish-release.sh raises it with each release.
         CURRENT_PROJECT_VERSION: "6"
         CREWBASE_ENVIRONMENT: stable
+        # Named Dev instances only (see the Debug config); empty for stable.
+        CREWBASE_INSTANCE_ID: ""
+        CREWBASE_DISPLAY_NAME: $(PRODUCT_NAME)
         ENABLE_HARDENED_RUNTIME: YES
         # The separate debug dylib (used by previews) fails library validation under ad-hoc signing.
         ENABLE_DEBUG_DYLIB: NO
@@ -88,10 +92,25 @@ targets:
       # so they run beside the installed stable app without touching it (see docs/ENVIRONMENTS.md).
       configs:
         Debug:
-          PRODUCT_BUNDLE_IDENTIFIER: app.crewbase.mac.dev
           PRODUCT_NAME: Crewbase Dev
           CREWBASE_ENVIRONMENT: dev
           ASSETCATALOG_COMPILER_APPICON_NAME: AppIconDev
+          # One Crewbase Dev per worktree (docs/ENVIRONMENTS.md): built inside `.claude/worktrees/<name>/`,
+          # the app gets the instance `<name>`, so its bundle ID, data, Keychain and relay room are its own.
+          # `CREWBASE_INSTANCE=<name>` on the xcodebuild line picks a name anywhere; `CREWBASE_INSTANCE=`
+          # builds the shared default Dev. Xcode settings have no `if`, so a NONE/SOME flag picks the values.
+          CREWBASE_WORKTREE_PARENT: $(SRCROOT:dir:standardizepath:file)
+          CREWBASE_INSTANCE_IN_worktrees: $(SRCROOT:file)
+          CREWBASE_INSTANCE: $(CREWBASE_INSTANCE_IN_$(CREWBASE_WORKTREE_PARENT))
+          CREWBASE_INSTANCE_ID: $(CREWBASE_INSTANCE:rfc1034identifier:lower)
+          CREWBASE_INSTANCE_FLAG_NONE: NONE
+          CREWBASE_INSTANCE_FLAG: $(CREWBASE_INSTANCE_FLAG_$(CREWBASE_INSTANCE_ID:default=NONE):default=SOME)
+          CREWBASE_DEV_BUNDLE_ID_NONE: app.crewbase.mac.dev
+          CREWBASE_DEV_BUNDLE_ID_SOME: app.crewbase.mac.dev.$(CREWBASE_INSTANCE_ID)
+          PRODUCT_BUNDLE_IDENTIFIER: $(CREWBASE_DEV_BUNDLE_ID_$(CREWBASE_INSTANCE_FLAG))
+          CREWBASE_DEV_NAME_NONE: Crewbase Dev
+          CREWBASE_DEV_NAME_SOME: Crewbase Dev ($(CREWBASE_INSTANCE_ID))
+          CREWBASE_DISPLAY_NAME: $(CREWBASE_DEV_NAME_$(CREWBASE_INSTANCE_FLAG))
   # Crewbase Mobile (PRD 7.20): iPhone and iPad, distributed with TestFlight.
   CrewbaseMobile:
     type: application

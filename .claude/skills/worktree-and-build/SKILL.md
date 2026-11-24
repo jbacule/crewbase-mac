@@ -35,7 +35,7 @@ Run `xcodegen generate -q` again whenever files are added or removed or `project
 xcodebuild -project Crewbase.xcodeproj -scheme Crewbase -configuration Debug -derivedDataPath build build -quiet
 ```
 
-Product: `build/Build/Products/Debug/Crewbase Dev.app`.
+Product: `build/Build/Products/Debug/Crewbase Dev.app`. Built inside `.claude/worktrees/<name>/` it is the Dev instance `<name>` (bundle `app.crewbase.mac.dev.<name>`, own data and Keychain), so it runs beside other worktrees' Dev builds; for a worktree elsewhere add `CREWBASE_INSTANCE=<name>` to this line. A new instance starts empty: `scripts/dev-seed.sh --instance <name>` copies stable data in. Quit only your own instance (`osascript -e 'tell application id "app.crewbase.mac.dev.<name>" to quit'`).
 
 ## 4. Build the iOS App for the Simulator
 

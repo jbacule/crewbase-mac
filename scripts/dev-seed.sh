@@ -3,6 +3,8 @@
 #
 #   scripts/dev-seed.sh            # refuses if Dev already has data
 #   scripts/dev-seed.sh --force    # replaces Dev's data (the old copy is kept as a backup)
+#   scripts/dev-seed.sh --instance <name> [--force]   # seeds the Dev build of worktree <name> instead
+#                                  # (~/Library/Application Support/Crewbase Dev Instances/<name>)
 #
 # What's copied: agents, spaces, channels, memories, chats, skills, routines and settings (a consistent
 # SQLite backup, safe while stable Crewbase is running), plus the agent folders in ~/Crewbase.
@@ -19,15 +21,33 @@ set -euo pipefail
 DEV_RELAY="https://crewbase-relay-dev.jbacule.workers.dev"
 SUPPORT="$HOME/Library/Application Support"
 SRC="$SUPPORT/Crewbase"
-DST="$SUPPORT/Crewbase Dev"
-SRC_WS="$HOME/Crewbase"
-DST_WS="$HOME/Crewbase Dev"
-
 force=0
-[[ "${1:-}" == "--force" ]] && force=1
+instance=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --force) force=1 ;;
+        --instance) instance="${2:-}"; shift ;;
+        *) echo "Unknown option: $1" >&2; exit 1 ;;
+    esac
+    shift
+done
 
-if pgrep -f "Crewbase Dev.app/Contents/MacOS/Crewbase Dev" >/dev/null; then
-    echo "Quit Crewbase Dev first." >&2
+# Same rules as AppInstance.sanitized and Xcode's rfc1034identifier: lowercase, letters, digits, hyphens.
+if [[ -n "$instance" ]]; then
+    instance=$(print -r -- "$instance" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9-]+/-/g; s/-+/-/g; s/^-//; s/-$//' | cut -c1-60)
+    [[ -n "$instance" ]] || { echo "Give --instance a worktree name." >&2; exit 1; }
+    DST="$SUPPORT/Crewbase Dev Instances/$instance"
+    DST_WS="$HOME/Crewbase Dev Instances/$instance"
+    APP_NAME="Crewbase Dev ($instance)"
+else
+    DST="$SUPPORT/Crewbase Dev"
+    DST_WS="$HOME/Crewbase Dev"
+    APP_NAME="Crewbase Dev"
+fi
+
+# The running app keeps its database open; other Dev instances use other files and may keep running.
+if [[ -f "$DST/crewbase.sqlite" ]] && lsof -t "$DST/crewbase.sqlite" >/dev/null 2>&1; then
+    echo "Quit $APP_NAME first." >&2
     exit 1
 fi
 if [[ ! -f "$SRC/crewbase.sqlite" ]]; then
@@ -35,7 +55,7 @@ if [[ ! -f "$SRC/crewbase.sqlite" ]]; then
     exit 1
 fi
 if [[ -f "$DST/crewbase.sqlite" && $force -eq 0 ]]; then
-    echo "Crewbase Dev already has data. Run with --force to replace it (the old copy is kept)." >&2
+    echo "$APP_NAME already has data. Run with --force to replace it (the old copy is kept)." >&2
     exit 1
 fi
 
@@ -72,7 +92,7 @@ SQL
 
 agents=$(sqlite3 "$DST/crewbase.sqlite" "select count(*) from agent")
 left=$(sqlite3 "$DST/crewbase.sqlite" "select count(*) from agent where workspaceDir like '$SRC_WS/%'")
-echo "Crewbase Dev seeded from stable: $agents agents, app connections removed, relay set to $DEV_RELAY."
+echo "$APP_NAME seeded from stable: $agents agents, app connections removed, relay set to $DEV_RELAY."
 if [[ "$left" != "0" ]]; then
     echo "Note: $left agent folder(s) still point at $SRC_WS." >&2
 fi
